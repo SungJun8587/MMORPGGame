@@ -1,0 +1,9 @@
+obj/
+bin/
+AssemblyInfo.cs
+.vs/
+AdminTool
+DBSchema
+PushAgent
+DotNetMVC
+Game/GameData/Maps/

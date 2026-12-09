@@ -1,0 +1,36 @@
+﻿2026-12-08 15:38:58.025 [stdout] [2026-12-08 15:38:58] # --------------- [Zone Server Setting] ---------------
+2026-12-08 15:38:58.025 [stdout] [2026-12-08 15:38:58] # ServerName : ZoneServer
+2026-12-08 15:38:58.025 [stdout] [2026-12-08 15:38:58] # ZoneId : 1, ZoneKind : 1, Capacity : 500, TickIntervalMs : 50
+2026-12-08 15:38:58.025 [stdout] [2026-12-08 15:38:58] # MaxInboxSize : 65536, MaxJobsPerTick : 2048
+2026-12-08 15:38:58.025 [stdout] [2026-12-08 15:38:58] # Bounds : (0, 0) - (1000, 1000), CellSize : 50, Spawn : (100, 100)
+2026-12-08 15:38:58.025 [stdout] [2026-12-08 15:38:58] # RespawnDelayMs : 5000, RespawnInvulnMs : 3000, AllowPvp : False, AllowDuel : True (�⺻��. �� ��Ģ�� ������ �װ��� ����)
+2026-12-08 15:38:58.025 [stdout] [2026-12-08 15:38:58] # GameDataDir : GameData, MonsterThinkIntervalMs : 100, MaxMonsterCount : 20000
+2026-12-08 15:38:58.025 [stdout] [2026-12-08 15:38:58] # MetricsIntervalMs : 30000, RequestGuardEnabled : True, AdminCommands : True
+2026-12-08 15:38:58.544 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. heroes=4, skills=58, statuses=19
+2026-12-08 15:38:58.551 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. monsters=54, spawns=8
+2026-12-08 15:38:58.580 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. bosses=5
+2026-12-08 15:38:58.598 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. drops=265
+2026-12-08 15:38:58.612 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. levels=100, monsterExp=54
+2026-12-08 15:38:58.631 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. currencies=3, monsterRewards=54
+2026-12-08 15:38:58.636 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. consumables=12
+2026-12-08 15:38:58.654 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. petTiers=5, petLevels=70, petFood=2
+2026-12-08 15:38:58.660 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. shopProducts=6, shopPackages=3
+2026-12-08 15:38:58.667 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. attendanceEvents=5
+2026-12-08 15:38:58.668 [stdout] [2026-12-08 15:38:58] # [GameData] Growth.json not found. treated as empty. dir=GameData
+2026-12-08 15:38:58.668 [stdout] [2026-12-08 15:38:58] # [GameData] GrowthReward.json not found. treated as empty. dir=GameData
+2026-12-08 15:38:58.668 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. growthEvents=0
+2026-12-08 15:38:58.670 [stdout] [2026-12-08 15:38:58] # [GameData] Enhance.json not found. treated as empty. dir=GameData
+2026-12-08 15:38:58.670 [stdout] [2026-12-08 15:38:58] # [GameData] EquipUpgrade.json not found. treated as empty. dir=GameData
+2026-12-08 15:38:58.670 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. enhanceLevels=0, equipUpgrades=0
+2026-12-08 15:38:58.689 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. npcs=6
+2026-12-08 15:38:58.703 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. ranks=20
+2026-12-08 15:38:58.706 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. equips=30
+2026-12-08 15:38:58.708 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. equipDrops=82
+2026-12-08 15:38:58.711 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. accessories=36
+2026-12-08 15:38:58.713 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. accessoryDrops=82
+2026-12-08 15:38:58.729 [stdout] [2026-12-08 15:38:58] # [GameData] loaded. quests=50
+2026-12-08 15:38:58.740 [stdout] [2026-12-08 15:38:58] # [BlockMap] loaded. zoneId=1, shapes=860, margin=0.50, blockedCells=25684
+2026-12-08 15:38:58.749 [stdout] [2026-12-08 15:38:58] # [ZoneServer] AdminCommands �� ���� �ֽ��ϴ�: ������ ������ ��ȭ/������/������ �ٲ� �� �ֽ��ϴ�. � ���������� ���� �մϴ�.
+2026-12-08 15:38:58.752 [stdout] [2026-12-08 15:38:58] # [ZoneServerMain] game data does not fit the zone. zoneId=1, reason=spawn[7] zone 1: center (430.0, 245.0) of monster 101 is inside an obstacle
+2026-12-08 15:38:58.752 [stdout] [2026-12-08 15:38:58] # ZoneServerMain.Start failed. zoneId=1
+Process exit code: -1

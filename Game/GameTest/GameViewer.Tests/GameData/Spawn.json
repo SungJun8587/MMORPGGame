@@ -1,0 +1,60 @@
+{
+  "Spawn": [
+    {
+      "ZoneId": 1,
+      "MonsterId": 1,
+      "Count": 30,
+      "X": 300.0,
+      "Y": 300.0,
+      "Radius": 60.0
+    },
+    {
+      "ZoneId": 1,
+      "MonsterId": 2,
+      "Count": 20,
+      "X": 600.0,
+      "Y": 400.0,
+      "Radius": 50.0
+    },
+    {
+      "ZoneId": 1,
+      "MonsterId": 3,
+      "Count": 10,
+      "X": 800.0,
+      "Y": 800.0,
+      "Radius": 80.0
+    },
+    {
+      "ZoneId": 1,
+      "MonsterId": 1,
+      "Count": 15,
+      "X": 150.0,
+      "Y": 150.0,
+      "Radius": 50.0
+    },
+    {
+      "ZoneId": 1,
+      "MonsterId": 4,
+      "Count": 12,
+      "X": 450.0,
+      "Y": 700.0,
+      "Radius": 70.0
+    },
+    {
+      "ZoneId": 1,
+      "MonsterId": 101,
+      "Count": 1,
+      "X": 500.0,
+      "Y": 900.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 2,
+      "MonsterId": 101,
+      "Count": 2,
+      "X": 800.0,
+      "Y": 200.0,
+      "Radius": 30.0
+    }
+  ]
+}

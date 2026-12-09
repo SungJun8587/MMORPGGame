@@ -1,0 +1,20 @@
+{
+  "Currency": [
+    {
+      "Id": 1,
+      "Name": "골드",
+      "MaxAmount": 999999999
+    },
+    {
+      "Id": 2,
+      "Name": "블루 다이아",
+      "MaxAmount": 999999,
+      "Paid": true
+    },
+    {
+      "Id": 3,
+      "Name": "레드 다이아",
+      "MaxAmount": 999999
+    }
+  ]
+}

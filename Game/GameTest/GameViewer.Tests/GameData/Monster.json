@@ -1,0 +1,73 @@
+{
+  "Monster": [
+    {
+      "Id": 1,
+      "Name": "슬라임",
+      "MaxHp": 120,
+      "Attack": 8,
+      "Defense": 0,
+      "AttackRange": 2.0,
+      "AttackIntervalMs": 1500,
+      "Speed": 3.0,
+      "AggroRange": 8.0,
+      "LeashRange": 30.0,
+      "RespawnMs": 10000,
+      "AssistRange": 6.0
+    },
+    {
+      "Id": 2,
+      "Name": "독버섯",
+      "MaxHp": 160,
+      "Attack": 10,
+      "Defense": 1,
+      "AttackRange": 2.0,
+      "AttackIntervalMs": 1600,
+      "Speed": 2.5,
+      "AggroRange": 8.0,
+      "LeashRange": 30.0,
+      "RespawnMs": 10000,
+      "AssistRange": 6.0
+    },
+    {
+      "Id": 3,
+      "Name": "선인장",
+      "MaxHp": 220,
+      "Attack": 14,
+      "Defense": 3,
+      "AttackRange": 2.0,
+      "AttackIntervalMs": 1500,
+      "Speed": 2.5,
+      "AggroRange": 9.0,
+      "LeashRange": 32.0,
+      "RespawnMs": 12000,
+      "AssistRange": 8.0
+    },
+    {
+      "Id": 4,
+      "Name": "폭탄 해골",
+      "MaxHp": 90,
+      "Attack": 30,
+      "Defense": 0,
+      "AttackRange": 1.5,
+      "AttackIntervalMs": 1800,
+      "Speed": 6.0,
+      "AggroRange": 12.0,
+      "LeashRange": 40.0,
+      "RespawnMs": 12000,
+      "AssistRange": 8.0
+    },
+    {
+      "Id": 101,
+      "Name": "거대 슬라임",
+      "MaxHp": 1800,
+      "Attack": 24,
+      "Defense": 10,
+      "AttackRange": 3.0,
+      "AttackIntervalMs": 2100,
+      "Speed": 2.4,
+      "AggroRange": 25.0,
+      "LeashRange": 70.0,
+      "RespawnMs": 180000
+    }
+  ]
+}

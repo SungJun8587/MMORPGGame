@@ -1,0 +1,39 @@
+{
+  "Boss": [
+    {
+      "Id": 1,
+      "MonsterId": 122,
+      "Name": "거대 오우거",
+      "EnrageAfterMs": 180000,
+      "EnrageStatusId": 5
+    },
+    {
+      "Id": 2,
+      "MonsterId": 101,
+      "Name": "왕 슬라임",
+      "EnrageAfterMs": 0,
+      "EnrageStatusId": 0
+    },
+    {
+      "Id": 3,
+      "MonsterId": 108,
+      "Name": "박쥐 여왕",
+      "EnrageAfterMs": 0,
+      "EnrageStatusId": 0
+    },
+    {
+      "Id": 4,
+      "MonsterId": 121,
+      "Name": "설인 왕",
+      "EnrageAfterMs": 150000,
+      "EnrageStatusId": 5
+    },
+    {
+      "Id": 5,
+      "MonsterId": 123,
+      "Name": "고대 버섯왕",
+      "EnrageAfterMs": 0,
+      "EnrageStatusId": 0
+    }
+  ]
+}

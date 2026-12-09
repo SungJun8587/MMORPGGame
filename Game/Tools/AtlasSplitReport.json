@@ -1,0 +1,59 @@
+{
+  "groups": [
+    [
+      "Bamboo",
+      12,
+      1408,
+      1152,
+      2332807
+    ],
+    [
+      "Buildings",
+      16,
+      2624,
+      1152,
+      4511151
+    ],
+    [
+      "Common",
+      40,
+      448,
+      1536,
+      890027
+    ],
+    [
+      "Effects",
+      1,
+      832,
+      1088,
+      1599022
+    ],
+    [
+      "Spring",
+      37,
+      1600,
+      2112,
+      5047800
+    ],
+    [
+      "Summer",
+      16,
+      1344,
+      896,
+      1487525
+    ],
+    [
+      "Terrain",
+      24,
+      1088,
+      2048,
+      3578548
+    ]
+  ],
+  "originalSize": [
+    3072,
+    4096
+  ],
+  "pixelVerified": 146,
+  "loading": "Existing multi-page loader loads all pages; selective loading not implemented"
+}

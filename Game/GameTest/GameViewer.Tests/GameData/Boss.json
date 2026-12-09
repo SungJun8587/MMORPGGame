@@ -1,0 +1,11 @@
+{
+  "Boss": [
+    {
+      "Id": 1,
+      "MonsterId": 101,
+      "Name": "거대 슬라임",
+      "EnrageAfterMs": 180000,
+      "EnrageStatusId": 5
+    }
+  ]
+}

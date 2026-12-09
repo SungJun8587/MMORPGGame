@@ -1,0 +1,11 @@
+{
+  "ZoneRule": [
+    {
+      "ZoneId": 1,
+      "AllowPvp": false,
+      "AllowDuel": false,
+      "Terrain": 0,
+      "MinLevel": 0
+    }
+  ]
+}

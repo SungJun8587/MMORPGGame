@@ -1,0 +1,67 @@
+﻿2026-12-07 16:18:03.140 [stdout] [2026-12-07 16:18:03] # --------------- [Zone Server Setting] ---------------
+2026-12-07 16:18:03.140 [stdout] [2026-12-07 16:18:03] # ServerName : ZoneServer
+2026-12-07 16:18:03.140 [stdout] [2026-12-07 16:18:03] # ZoneId : 1, ZoneKind : 1, Capacity : 500, TickIntervalMs : 50
+2026-12-07 16:18:03.140 [stdout] [2026-12-07 16:18:03] # MaxInboxSize : 65536, MaxJobsPerTick : 2048
+2026-12-07 16:18:03.140 [stdout] [2026-12-07 16:18:03] # Bounds : (0, 0) - (1000, 1000), CellSize : 50, Spawn : (100, 100)
+2026-12-07 16:18:03.140 [stdout] [2026-12-07 16:18:03] # RespawnDelayMs : 5000, RespawnInvulnMs : 3000, AllowPvp : False, AllowDuel : True (�⺻��. �� ��Ģ�� ������ �װ��� ����)
+2026-12-07 16:18:03.140 [stdout] [2026-12-07 16:18:03] # GameDataDir : GameData, MonsterThinkIntervalMs : 100, MaxMonsterCount : 20000
+2026-12-07 16:18:03.140 [stdout] [2026-12-07 16:18:03] # MetricsIntervalMs : 30000, RequestGuardEnabled : True, AdminCommands : True
+2026-12-07 16:18:03.397 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. heroes=4, skills=58, statuses=19
+2026-12-07 16:18:03.404 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. monsters=54, spawns=8
+2026-12-07 16:18:03.430 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. bosses=5
+2026-12-07 16:18:03.438 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. drops=265
+2026-12-07 16:18:03.441 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. levels=100, monsterExp=54
+2026-12-07 16:18:03.447 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. currencies=3, monsterRewards=54
+2026-12-07 16:18:03.453 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. consumables=12
+2026-12-07 16:18:03.461 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. petTiers=5, petLevels=70, petFood=2
+2026-12-07 16:18:03.469 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. shopProducts=6, shopPackages=3
+2026-12-07 16:18:03.475 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. attendanceEvents=5
+2026-12-07 16:18:03.475 [stdout] [2026-12-07 16:18:03] # [GameData] Growth.json not found. treated as empty. dir=GameData
+2026-12-07 16:18:03.475 [stdout] [2026-12-07 16:18:03] # [GameData] GrowthReward.json not found. treated as empty. dir=GameData
+2026-12-07 16:18:03.478 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. growthEvents=0
+2026-12-07 16:18:03.478 [stdout] [2026-12-07 16:18:03] # [GameData] Enhance.json not found. treated as empty. dir=GameData
+2026-12-07 16:18:03.478 [stdout] [2026-12-07 16:18:03] # [GameData] EquipUpgrade.json not found. treated as empty. dir=GameData
+2026-12-07 16:18:03.479 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. enhanceLevels=0, equipUpgrades=0
+2026-12-07 16:18:03.487 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. npcs=4
+2026-12-07 16:18:03.491 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. ranks=20
+2026-12-07 16:18:03.493 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. equips=30
+2026-12-07 16:18:03.496 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. equipDrops=82
+2026-12-07 16:18:03.499 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. accessories=36
+2026-12-07 16:18:03.501 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. accessoryDrops=82
+2026-12-07 16:18:03.516 [stdout] [2026-12-07 16:18:03] # [GameData] loaded. quests=50
+2026-12-07 16:18:03.534 [stdout] [2026-12-07 16:18:03] # [BlockMap] loaded. zoneId=1, shapes=859, margin=0.50, blockedCells=26358
+2026-12-07 16:18:03.546 [stdout] [2026-12-07 16:18:03] # [ZoneServer] AdminCommands �� ���� �ֽ��ϴ�: ������ ������ ��ȭ/������/������ �ٲ� �� �ֽ��ϴ�. � ���������� ���� �մϴ�.
+2026-12-07 16:18:03.558 [stdout] [2026-12-07 16:18:03] # [ZoneServerMain] monsters spawned. zoneId=1, count=62
+2026-12-07 16:18:03.564 [stdout] ZoneServer started. zoneId=1. Press Ctrl+C to stop.
+2026-12-07 16:18:03.794 [stdout] [2026-12-07 16:18:03] # [ZoneServerMain] zone registered. zoneId=1, heartbeatIntervalMs=2000
+2026-12-07 16:18:27.976 [stdout] [2026-12-07 16:18:27] # [TeleportCapsule] zone=1 entity=10000000000 kind=1 from=(208.88,182.39) to=(378.69,135.64)
+2026-12-07 16:18:33.667 [stdout] [2026-12-07 16:18:33] # [Metrics] zoneId=1 users=1 monsters=62 ground=0 | tick avg=149us maxEver=36693us overrun=0 (<1ms:593 <2ms:2 <5ms:3 <10ms:2 <25ms:0 <50ms:1 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:19:03.701 [stdout] [2026-12-07 16:19:03] # [Metrics] zoneId=1 users=1 monsters=62 ground=0 | tick avg=47us maxEver=36693us overrun=0 (<1ms:600 <2ms:0 <5ms:0 <10ms:1 <25ms:0 <50ms:0 >=50ms:0) | in=1/s out=5/s (0KB/s, relay 5/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:19:33.895 [stdout] [2026-12-07 16:19:33] # [Metrics] zoneId=1 users=1 monsters=62 ground=0 | tick avg=37us maxEver=36693us overrun=0 (<1ms:604 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=1/s out=4/s (0KB/s, relay 4/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:20:03.935 [stdout] [2026-12-07 16:20:03] # [Metrics] zoneId=1 users=1 monsters=62 ground=0 | tick avg=30us maxEver=36693us overrun=0 (<1ms:601 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=1/s out=4/s (0KB/s, relay 4/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:20:34.001 [stdout] [2026-12-07 16:20:34] # [Metrics] zoneId=1 users=1 monsters=62 ground=0 | tick avg=43us maxEver=36693us overrun=0 (<1ms:600 <2ms:1 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=1/s out=5/s (0KB/s, relay 5/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:21:04.088 [stdout] [2026-12-07 16:21:04] # [Metrics] zoneId=1 users=1 monsters=62 ground=0 | tick avg=59us maxEver=36693us overrun=0 (<1ms:601 <2ms:0 <5ms:1 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=5/s (0KB/s, relay 5/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:21:34.277 [stdout] [2026-12-07 16:21:34] # [Metrics] zoneId=1 users=1 monsters=62 ground=0 | tick avg=42us maxEver=36693us overrun=0 (<1ms:604 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=5/s (0KB/s, relay 5/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:22:04.286 [stdout] [2026-12-07 16:22:04] # [Metrics] zoneId=1 users=1 monsters=62 ground=0 | tick avg=51us maxEver=36693us overrun=0 (<1ms:599 <2ms:1 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=5/s (0KB/s, relay 5/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:22:34.288 [stdout] [2026-12-07 16:22:34] # [Metrics] zoneId=1 users=1 monsters=62 ground=0 | tick avg=48us maxEver=36693us overrun=0 (<1ms:600 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=5/s (0KB/s, relay 5/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:23:04.312 [stdout] [2026-12-07 16:23:04] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=25us maxEver=36693us overrun=0 (<1ms:599 <2ms:0 <5ms:1 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=2/s (0KB/s, relay 2/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:23:34.432 [stdout] [2026-12-07 16:23:34] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=6us maxEver=36693us overrun=0 (<1ms:603 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:24:04.448 [stdout] [2026-12-07 16:24:04] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=7us maxEver=36693us overrun=0 (<1ms:600 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:24:34.645 [stdout] [2026-12-07 16:24:34] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=7us maxEver=36693us overrun=0 (<1ms:604 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:25:04.673 [stdout] [2026-12-07 16:25:04] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=7us maxEver=36693us overrun=0 (<1ms:600 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:25:34.686 [stdout] [2026-12-07 16:25:34] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=7us maxEver=36693us overrun=0 (<1ms:601 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:26:04.706 [stdout] [2026-12-07 16:26:04] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=7us maxEver=36693us overrun=0 (<1ms:600 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:26:34.802 [stdout] [2026-12-07 16:26:34] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=8us maxEver=36693us overrun=0 (<1ms:602 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:27:04.861 [stdout] [2026-12-07 16:27:04] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=6us maxEver=36693us overrun=0 (<1ms:601 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:27:35.056 [stdout] [2026-12-07 16:27:35] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=8us maxEver=36693us overrun=0 (<1ms:604 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:28:05.255 [stdout] [2026-12-07 16:28:05] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=7us maxEver=36693us overrun=0 (<1ms:604 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:28:35.301 [stdout] [2026-12-07 16:28:35] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=8us maxEver=36693us overrun=0 (<1ms:601 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:29:05.302 [stdout] [2026-12-07 16:29:05] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=7us maxEver=36693us overrun=0 (<1ms:600 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:29:35.341 [stdout] [2026-12-07 16:29:35] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=7us maxEver=36693us overrun=0 (<1ms:601 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:30:05.416 [stdout] [2026-12-07 16:30:05] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=8us maxEver=36693us overrun=0 (<1ms:601 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:30:35.424 [stdout] [2026-12-07 16:30:35] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=8us maxEver=36693us overrun=0 (<1ms:601 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:31:05.433 [stdout] [2026-12-07 16:31:05] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=7us maxEver=36693us overrun=0 (<1ms:600 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:31:35.447 [stdout] [2026-12-07 16:31:35] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=7us maxEver=36693us overrun=0 (<1ms:600 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:32:05.455 [stdout] [2026-12-07 16:32:05] # [Metrics] zoneId=1 users=0 monsters=62 ground=0 | tick avg=8us maxEver=36693us overrun=0 (<1ms:600 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-07 16:32:20.504 [stdout] [2026-12-07 16:32:20] # [ZoneServerMain] gateway link lost. zoneId=1
+Process exit code: -1

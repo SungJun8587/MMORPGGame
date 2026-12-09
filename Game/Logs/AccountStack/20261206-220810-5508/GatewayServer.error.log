@@ -1,0 +1,11 @@
+﻿2026-12-06 22:08:13.417 [stdout] [2026-12-06 22:08:13] # --------------- [Gateway Server Setting] ---------------
+2026-12-06 22:08:13.417 [stdout] [2026-12-06 22:08:13] # ServerName : GatewayServer
+2026-12-06 22:08:13.417 [stdout] [2026-12-06 22:08:13] # Client : 0.0.0.0:7000, MaxSessionCount : 5000
+2026-12-06 22:08:13.417 [stdout] [2026-12-06 22:08:13] # Zone : 127.0.0.1:7100, MaxSessionCount : 64
+2026-12-06 22:08:13.417 [stdout] [2026-12-06 22:08:13] # HeartbeatIntervalMs : 2000, HeartbeatTimeoutMs : 10000
+2026-12-06 22:08:13.417 [stdout] [2026-12-06 22:08:13] # ClientMaxPacketsPerSec : 120, ClientMaxSendQueueBytes : 1048576
+2026-12-06 22:08:13.417 [stdout] [2026-12-06 22:08:13] # AdminCommands : True
+2026-12-06 22:08:13.417 [stdout] [2026-12-06 22:08:13] # RequireAccountAuth : True, AuthTokenTtlSec : 43200, MaxCharactersPerAccount : 5
+2026-12-06 22:08:13.565 [stdout] [2026-12-06 22:08:13] # [GatewayServerMain] MySQL store open failed: MySqlException
+2026-12-06 22:08:13.565 [stdout] [2026-12-06 22:08:13] # GatewayServerMain.Start failed.
+Process exit code: -1

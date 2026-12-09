@@ -1,0 +1,56 @@
+{
+  "Hero": [
+    {
+      "Id": 1,
+      "Name": "전사",
+      "MaxHp": 600,
+      "Attack": 60,
+      "Defense": 30,
+      "AttackRange": 2.5,
+      "AttackIntervalMs": 800,
+      "Speed": 6.0,
+      "MaxMp": 300,
+      "HpRegen": 50,
+      "MpRegen": 24
+    },
+    {
+      "Id": 2,
+      "Name": "궁수",
+      "MaxHp": 400,
+      "Attack": 75,
+      "Defense": 10,
+      "AttackRange": 12.0,
+      "AttackIntervalMs": 1000,
+      "Speed": 6.5,
+      "MaxMp": 240,
+      "HpRegen": 30,
+      "MpRegen": 30
+    },
+    {
+      "Id": 3,
+      "Name": "마법사",
+      "MaxHp": 320,
+      "Attack": 120,
+      "Defense": 5,
+      "AttackRange": 8.0,
+      "AttackIntervalMs": 1500,
+      "Speed": 5.5,
+      "MaxMp": 450,
+      "HpRegen": 20,
+      "MpRegen": 36
+    },
+    {
+      "Id": 4,
+      "Name": "수도사",
+      "MaxHp": 480,
+      "Attack": 80,
+      "Defense": 20,
+      "AttackRange": 3.6,
+      "AttackIntervalMs": 800,
+      "Speed": 6.5,
+      "MaxMp": 270,
+      "HpRegen": 40,
+      "MpRegen": 24
+    }
+  ]
+}
