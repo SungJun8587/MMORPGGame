@@ -2,26 +2,10 @@
   "Spawn": [
     {
       "ZoneId": 1,
-      "MonsterId": 3,
-      "Count": 8,
-      "X": 149.0,
-      "Y": 99.0,
-      "Radius": 14.0
-    },
-    {
-      "ZoneId": 1,
       "MonsterId": 1,
       "Count": 9,
       "X": 149.0,
-      "Y": 159.0,
-      "Radius": 14.0
-    },
-    {
-      "ZoneId": 1,
-      "MonsterId": 3,
-      "Count": 7,
-      "X": 449.0,
-      "Y": 155.0,
+      "Y": 125,
       "Radius": 14.0
     },
     {
@@ -55,14 +39,6 @@
       "X": 459.0,
       "Y": 449.0,
       "Radius": 14.0
-    },
-    {
-      "ZoneId": 1,
-      "MonsterId": 101,
-      "Count": 1,
-      "X": 249.0,
-      "Y": 61.0,
-      "Radius": 4.0
     }
   ]
 }

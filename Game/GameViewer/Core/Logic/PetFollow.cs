@@ -65,11 +65,11 @@ namespace GameViewer.Core.Logic
 
     public sealed class PetFollow
     {
-        public const float FollowDist = 3.97f;           // 영웅 뒤로 떨어져 서는 거리
-        public const float SideOffset = 1.77f;           // 영웅 옆(오른쪽)으로 비켜 서는 거리: 영웅 몸에 가리지 않게
+        public const float FollowDist = 4.25f;           // 영웅 뒤로 떨어져 서는 거리
+        public const float SideOffset = 2.15f;           // 영웅 옆(오른쪽)으로 비켜 서는 거리: 영웅 몸에 가리지 않게
         public const float StopDist = 0.76f;            // 자리에 이만큼 가까우면 멈춘다
-        public const float ClearX = 2.2f;               // 영웅 몸에 가려지지 않으려면 화면 가로로 이만큼 떨어진다(영웅 반폭 약 1.0 + 판다 반폭 약 1.0 + 여유; 무기를 든 팔 포함)
-        public const float HideDepth = 4.3f;            // 영웅이 가리는 세로 구간: 영웅 발 위로 이 높이까지(영웅 키 3.2~4.1 중 가장 큰 값 + 여유). 판다가 이 안쪽 '뒤'에 서면 가려진다
+        public const float ClearX = 2.65f;               // 영웅 몸에 가려지지 않으려면 화면 가로로 이만큼 떨어진다(영웅 반폭 약 1.0 + 판다 반폭 약 1.0 + 여유; 무기를 든 팔 포함)
+        public const float HideDepth = 5.0f;            // 영웅이 가리는 세로 구간: 영웅 발 위로 이 높이까지(영웅 키 3.2~4.1 중 가장 큰 값 + 여유). 판다가 이 안쪽 '뒤'에 서면 가려진다
         public const float StartDist = 1.83f;            // 멈춘 뒤 이만큼 멀어져야 다시 걷는다(떨림 방지)
         public const float SnapDist = 18f;              // 이보다 멀어지면 달려오지 않고 자리로 옮긴다(순간이동/부활)
         public const float MinRun = 4.5f, MaxRun = 16f; // 따라갈 때 속도 범위(월드 단위/초)

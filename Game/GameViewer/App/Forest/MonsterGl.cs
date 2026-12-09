@@ -46,6 +46,7 @@ namespace GameViewer.App.Forest
             public float[] Palette;
             public float[] PendingVertices;
             public int NextTexture;
+            public long GpuBytes, LastUsed;
         }
 
         private sealed class Inst
@@ -61,9 +62,26 @@ namespace GameViewer.App.Forest
         /// <summary>로딩 화면에서 부른다: 첫 그리기 때 일어나는 GL 초기화(컨텍스트, 셰이더, 프레임버퍼)를 미리 해 둔다.</summary>
         public static void Warm()
         {
-            if (_shutdown || !Enabled || _stage != Stage.Idle) return;
+            if (_shutdown || !Enabled || _stage == Stage.Ready || _stage == Stage.Failed) return;
             try { AdvanceInit(); }
             catch (Exception ex) { Fail("GL 초기화 실패", ex); }
+        }
+
+        // UI-thread frame scope: only resources actually requested by the scene count.
+        internal static bool FrameResourcesPending { get; private set; }
+        internal static void BeginResourceFrame() { FrameResourcesPending = false; }
+        internal static long UploadSteps { get; private set; }
+        internal static double UploadMilliseconds { get; private set; }
+        private static double _lastUploadMs;
+        private static void MeasureUpload(Action upload)
+        {
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            try { upload(); }
+            finally {
+                ++UploadSteps;
+                _lastUploadMs = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                UploadMilliseconds += _lastUploadMs;
+            }
         }
 
         public static string Status { get; private set; }
@@ -98,7 +116,7 @@ namespace GameViewer.App.Forest
         private static bool TryUploadSlot()
         {
             long tick = System.Diagnostics.Stopwatch.GetTimestamp();
-            if (_lastUploadTick != 0 && tick - _lastUploadTick < System.Diagnostics.Stopwatch.Frequency / 60) return false;
+            if (_lastUploadTick != 0 && tick - _lastUploadTick < System.Diagnostics.Stopwatch.Frequency * Math.Clamp(_lastUploadMs * 2.0, 1000.0 / 60.0, 100.0) / 1000.0) return false;
             _lastUploadTick = tick; return true;
         }
         // 프레임당 GL 시간 예산: 개체마다 33ms 마다 다시 그리면 몬스터가 많을 때 프레임이 그것만으로 20~30ms 가 된다(칸마다 glReadPixels 로 GPU 를 기다림).
@@ -117,12 +135,12 @@ namespace GameViewer.App.Forest
             if (_shutdown || !Enabled || _stage == Stage.Failed || spec == null || heightWorld <= 0f) return null;
             try
             {
-                if (_stage != Stage.Ready) { AdvanceInit(); return null; }
+                if (_stage != Stage.Ready) { ModelFor(spec.Path); AdvanceInit(); FrameResourcesPending = _stage != Stage.Failed; return null; }
                 if (now != _frameNow) { _frameNow = now; _budget = MaxPerFrame; DrawnLastFrame = _drawn; _drawn = 0; AdaptInterval(); _frameGlMs = 0; if (now - _sweepAt > 1000 || now < _sweepAt) { _sweepAt = now; Sweep(now); } }
 
                 GpuModel gm = ModelFor(spec.Path);
-                if (gm.State == MState.Parsed && TryUploadSlot()) Upload(gm);
-                if (gm.State != MState.Uploaded) return null;
+                if (gm.State == MState.Parsed && TryUploadSlot()) MeasureUpload(() => Upload(gm));
+                if (gm.State != MState.Uploaded) { if (gm.State != MState.Failed) FrameResourcesPending = true; return null; }
                 if (!gm.M.Clips.ContainsKey("Idle") && AnimRoles.Find(gm.M, AnimRole.Idle) == null) return null;
 
                 int cell = (int)Math.Ceiling(MonsterCamera.CellWorld(heightWorld) * ppu);
@@ -224,8 +242,8 @@ namespace GameViewer.App.Forest
             GpuModel gm;
             lock (Models)
             {
-                if (Models.TryGetValue(path, out gm)) return gm;
-                gm = new GpuModel(); Models[path] = gm;
+                if (Models.TryGetValue(path, out gm)) { gm.LastUsed = Environment.TickCount64; return gm; }
+                gm = new GpuModel { LastUsed = Environment.TickCount64 }; Models[path] = gm;
             }
             GpuModel g = gm;
             ThreadPool.QueueUserWorkItem(delegate (object o)
@@ -265,21 +283,36 @@ namespace GameViewer.App.Forest
                 Gl.EnableVertexAttribArray(4); Gl.VertexAttribPointer(4, 4, Gl.FLOAT, 0, st, (IntPtr)48);
                 Gl.UploadBuffer(Gl.ELEMENT_ARRAY_BUFFER, gm.Ibo, m.Indices, m.Indices.Length * 4);
                 Gl.BindVertexArray(0);
+                gm.GpuBytes = (long)vb.Length * 4 + (long)m.Indices.Length * 4;
                 gm.Indices = m.IndexCount;
                 gm.Tex = new uint[Math.Max(1, m.Textures.Length)];
                 gm.PendingVertices = null;
                 return;
                 }
                 int i = gm.NextTexture;
-                gm.Tex[i] = MakeTexture(i < m.Textures.Length ? m.Textures[i] : null);
+                gm.Tex[i] = MakeTexture(i < m.Textures.Length ? m.Textures[i] : null, out long textureBytes);
+                gm.GpuBytes += textureBytes;
                 if (++gm.NextTexture == gm.Tex.Length) gm.State = MState.Uploaded;
             }
-            catch (Exception ex) { gm.PendingVertices = null; Log("모델 올리기 실패: " + ex); gm.State = MState.Failed; }
+            catch (Exception ex) {
+                gm.PendingVertices = null; gm.State = MState.Failed;
+                try {
+                    _ctx.EnsureCurrent();
+                    Gl.DeleteVao(gm.Vao); Gl.DeleteBuf(gm.Vbo); Gl.DeleteBuf(gm.Ibo);
+                    if (gm.Tex != null) foreach (uint t in gm.Tex) Gl.DeleteTex(t);
+                    gm.Vao = gm.Vbo = gm.Ibo = 0; gm.Tex = null; gm.GpuBytes = 0;
+                } catch (Exception cleanup) { Log("모델 GPU 정리 실패: " + cleanup); }
+                Log("모델 올리기 실패: " + ex);
+            }
         }
 
-        private static uint MakeTexture(byte[] bytes)
+        private static uint MakeTexture(byte[] bytes) => MakeTexture(bytes, out _);
+
+        private static uint MakeTexture(byte[] bytes, out long estimatedBytes)
         {
+            estimatedBytes = 4;
             uint t = Gl.GenTexture();
+            try {
             Gl.BindTexture(Gl.TEXTURE_2D, t);
             if (bytes == null)
             {
@@ -291,6 +324,7 @@ namespace GameViewer.App.Forest
             {
                 using (Bitmap bmp = new Bitmap(new MemoryStream(bytes)))
                 {
+                    estimatedBytes = (long)bmp.Width * bmp.Height * 4 * 4 / 3;
                     BitmapData bd = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
                     try
                     {
@@ -307,6 +341,7 @@ namespace GameViewer.App.Forest
             Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_WRAP_S, Gl.CLAMP_TO_EDGE); Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_WRAP_T, Gl.CLAMP_TO_EDGE);
             Gl.GenerateMipmap(Gl.TEXTURE_2D);
             return t;
+            } catch { Gl.DeleteTex(t); throw; }
         }
 
         // ------------------------------------------------------------------ 초기화/그리기
@@ -353,9 +388,9 @@ namespace GameViewer.App.Forest
 
             yield return 0;
             int maxS; Gl.GetIntegerv(Gl.MAX_SAMPLES, out maxS);
-            int want = Math.Min(2, maxS);
+            int want = maxS >= 4 ? 4 : Math.Min(2, maxS);
             _samples = 0;
-            if (want >= 2)
+            for (; want >= 2 && _samples == 0; want = want == 4 ? 2 : 0)
             {
                 _msColor = Gl.GenRbo(); Gl.BindRenderbuffer(Gl.RENDERBUFFER, _msColor); Gl.RenderbufferStorageMultisample(Gl.RENDERBUFFER, want, Gl.RGBA8, MaxCell, MaxCell);
                 _msDepth = Gl.GenRbo(); Gl.BindRenderbuffer(Gl.RENDERBUFFER, _msDepth); Gl.RenderbufferStorageMultisample(Gl.RENDERBUFFER, want, Gl.DEPTH_COMPONENT24, MaxCell, MaxCell);
@@ -516,6 +551,38 @@ namespace GameViewer.App.Forest
                 if (now - kv.Value.Touched > KeepMs || now < kv.Value.Touched) SweepIds.Add(kv.Key);
             foreach (ulong id in SweepIds) { Inst it = Insts[id]; if (it.Bmp != null) Release(it.Bmp); Insts.Remove(id); }
             SweepIds.Clear();
+            TrimModelCache();
+        }
+
+        // Soft budget for model buffers and RGBA mipmaps only, not total VRAM.
+        private static void TrimModelCache()
+        {
+            var cfg = GameViewer.Core.Config.EngineConfig.Current.Graphics;
+            long budget = Math.Clamp(cfg.ModelGpuCacheMiB, 64, 2048) * 1048576L;
+            lock (Models)
+            {
+                long bytes = 0;
+                foreach (var model in Models.Values) bytes += model.GpuBytes;
+                if (bytes <= budget || _ctx == null) return;
+                var active = new HashSet<GpuModel>();
+                foreach (var instance in Insts.Values) active.Add(instance.Model);
+                var candidates = new List<KeyValuePair<string, GpuModel>>();
+                long tick = Environment.TickCount64;
+                foreach (var pair in Models)
+                    if (pair.Value.State == MState.Uploaded && !active.Contains(pair.Value) && tick - pair.Value.LastUsed >= Math.Clamp(cfg.ModelGpuKeepSeconds, 5, 600) * 1000L)
+                        candidates.Add(pair);
+                candidates.Sort((a,b) => a.Value.LastUsed.CompareTo(b.Value.LastUsed));
+                _ctx.EnsureCurrent();
+                foreach (var pair in candidates)
+                {
+                    if (bytes <= budget) break;
+                    var gm = pair.Value;
+                    Gl.DeleteVao(gm.Vao); Gl.DeleteBuf(gm.Vbo); Gl.DeleteBuf(gm.Ibo);
+                    if (gm.Tex != null) foreach (uint texture in gm.Tex) Gl.DeleteTex(texture);
+                    bytes -= gm.GpuBytes;
+                    Models.Remove(pair.Key);
+                }
+            }
         }
 
         private static uint Build(string vs, string fs)

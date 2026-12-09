@@ -53,16 +53,23 @@ namespace GameViewer.App.Render
             if (!monster) return new Look(1.9f, 3.6f);
             return new Look(1.1f, 1.7f);                    // 이미지가 없는 몬스터 기본 크기
         }
+        private static float MonsterVisualScale(Entity e)
+        {
+            if (!e.IsMonster || e.IsBoss || ZoneTheme.CurrentZoneId != 1) return 1f;
+            return e.TemplateId == 1 || e.TemplateId == 29 ? 1.8f : 1.5f;
+        }
+
         public static Look LookOf(Entity e)
         {
             Look look = LookOf(e.IsMonster, e.TemplateId);
             // World 3D heroes only. Keep selection/login previews and monsters unchanged.
             if (e.IsPlayer && !e.IsMonster && MonsterModels.Get(false, e.TemplateId) != null)
                 {
-                float scale = ZoneTheme.CurrentZoneId == 1 ? 1.25f : 1.15f;
+                float scale = ZoneTheme.CurrentZoneId == 1 ? 1.90f * GameViewer.Core.Config.CameraSettings.VisualMultiplier(GameViewer.Core.Config.EngineConfig.Current.Camera.Zone1HeroMultiplier, 1.368421f) : 1.15f;
                 return new Look(look.HalfW * scale, look.H * scale);
             }
-            return look;
+            float monsterScale = MonsterVisualScale(e);
+            return new Look(look.HalfW * monsterScale, look.H * monsterScale);
         }
 
         /// <summary>대기 중에도 계속 움직이는 종류(sprites.json 의 idleAnim)인지.</summary>
@@ -74,11 +81,22 @@ namespace GameViewer.App.Render
         public float Alpha = 1f;
         private readonly Dictionary<int, System.Drawing.Imaging.ImageAttributes> _alphaAttr = new Dictionary<int, System.Drawing.Imaging.ImageAttributes>();
 
-        private void Blit(IGfx g, Bitmap bmp, float x, float y, float w, float h)
+        private static readonly System.Drawing.Imaging.ImageAttributes SpringHeroTint = CreateSpringHeroTint();
+        private static System.Drawing.Imaging.ImageAttributes CreateSpringHeroTint()
+        {
+            var a = new System.Drawing.Imaging.ImageAttributes();
+            GfxAttr.SetColorMatrix(a, new System.Drawing.Imaging.ColorMatrix(new float[][] {
+                new float[] { 1.08f, 0, 0, 0, 0 }, new float[] { 0, 1.06f, 0, 0, 0 },
+                new float[] { 0, 0, 1.03f, 0, 0 }, new float[] { 0, 0, 0, 1, 0 },
+                new float[] { 0, 0, 0, 0, 1 } }));
+            return a;
+        }
+
+        private void Blit(IGfx g, Bitmap bmp, float x, float y, float w, float h, bool springHero = false)
         {
             if (Alpha >= 0.99f)
             {
-                g.DrawImage(bmp, new RectangleF(x, y, w, h), new RectangleF(0, 0, bmp.Width, bmp.Height), GraphicsUnit.Pixel, ShadowStyle.ActorTint);
+                g.DrawImage(bmp, new RectangleF(x, y, w, h), new RectangleF(0, 0, bmp.Width, bmp.Height), GraphicsUnit.Pixel, springHero ? SpringHeroTint : ShadowStyle.ActorTint);
                 return;
             }
             int q = Math.Max(1, (int)(Alpha * 16f));
@@ -124,7 +142,8 @@ namespace GameViewer.App.Render
             if (e.Dead) frame = FrameIdle;
 
             bool left = e.FaceX < -0.05f;
-            float ppuQ = QuantizePpu(v.Scale);
+            float monsterScale = MonsterVisualScale(e);
+            float ppuQ = QuantizePpu(v.Scale * monsterScale);
             int dir = 0;
             bool walkAnim = false;
             int weaponPose = 0;
@@ -168,7 +187,7 @@ namespace GameViewer.App.Render
                 }
             }
 
-            Look ext = asset != null ? asset.Extent : look;       // 비트맵은 모든 자세가 들어가는 크기
+            Look ext = asset != null ? asset.Extent : (monster ? LookOf(true, tpl) : look);       // 비트맵은 모든 자세가 들어가는 크기
             int w = (int)Math.Ceiling((ext.HalfW + 0.25f) * 2 * ppuQ), h = (int)Math.Ceiling((ext.H + PadTop + PadBottom) * ppuQ);
             float ax = w / 2f, ay = h - PadBottom * ppuQ;
             long key = ((monster ? 1L : 0L) << 40) | ((long)(tpl & 0xFF) << 32) | ((long)frame << 24) | ((left ? 1L : 0L) << 20) | (long)(ppuQ * 2);
@@ -176,7 +195,7 @@ namespace GameViewer.App.Render
             _pMonster = monster; _pTpl = tpl; _pFrame = frame; _pLeft = left; _ppu = ppuQ; _pAsset = asset; _pDir = dir;
             SpriteCache.Entry en = _cache.Get(key, w, h, ax, ay, _paintFn);
 
-            float k = (float)(v.Scale / ppuQ);
+            float k = (float)(v.Scale * monsterScale / ppuQ);
             if (e.Dead && !baked)
             {
                 SpriteCache.Entry body = _cache.GetDerived(key | (2L << 44), en, 2);
@@ -218,11 +237,12 @@ namespace GameViewer.App.Render
         /// <summary>실시간 3D 몬스터/영웅을 정사각형 칸 그림으로 받아 발 밑에 맞춰 찍는다. 못 그리면 false.</summary>
         private bool Draw3D(IGfx g, Entity e, ModelSpec spec, Look look, ViewState v, long now, float sx, float sy, bool hurt)
         {
-            Bitmap bmp = MonsterGl.Frame(e, spec, look.H, v.Scale, now, hurt, !e.IsMonster && e.Id == LocalHeroId ? WeaponEnhance : 0, !e.IsMonster && e.Id == LocalHeroId ? WeaponTier : 0);
+            double renderScale = v.Scale * (e.IsPlayer && !e.IsMonster && ZoneTheme.CurrentZoneId == 1 && v.Settings.Quality == GfxQuality.High ? 1.25 : 1.0);
+            Bitmap bmp = MonsterGl.Frame(e, spec, look.H, renderScale, now, hurt, !e.IsMonster && e.Id == LocalHeroId ? WeaponEnhance : 0, !e.IsMonster && e.Id == LocalHeroId ? WeaponTier : 0);
             if (bmp == null) return false;
             float cw = MonsterCamera.CellWorld(look.H) * (float)v.Scale;
             float hop = e.Dead ? 0f : HoverOf(e, now, false, 0f);          // 걷는 동작은 뼈대 애니메이션이 하므로 통통거림은 빼고 날아다니는 부유만
-            Blit(g, bmp, sx - cw / 2f, sy - cw * MonsterCamera.FootRowFrac - hop * (float)v.Scale, cw, cw);
+            Blit(g, bmp, sx - cw / 2f, sy - cw * MonsterCamera.FootRowFrac - hop * (float)v.Scale, cw, cw, e.IsPlayer && !e.IsMonster && ZoneTheme.CurrentZoneId == 1 && !hurt);
             return true;
         }
 

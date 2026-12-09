@@ -129,6 +129,7 @@ namespace GameViewer.App.Render
                 foreach (Game.MapCore.MapRegion rg in d.Map.Regions)
                 {
                     float rcx = x + (rg.X - wx0) * k, rcy = y + (rg.Y - wy0) * k, rrx = rg.Rx * k, rry = rg.Ry * k;
+                    if (!HitTerrain(mr, rcx, rcy)) continue;
                     float isz = 12f;
                     MapMarks.Landmark(g, _res, rcx, rcy, isz * .5f);
                     _labels.Reserve(new RectangleF(rcx - 12f, rcy - 12f, 24f, 24f));
@@ -144,11 +145,13 @@ namespace GameViewer.App.Render
             {
                 if (!v.MapShowNpcs || npc.IsGate) continue; // already represented by the portal
                 float nx = x + (npc.X - wx0) * k, ny = y + (npc.Y - wy0) * k;
+                if (!HitTerrain(mr, nx, ny)) continue;
                 Color nc = Color.FromArgb(npc.AccentArgb);
-                _labels.Reserve(new RectangleF(nx - 5f, ny - 5f, 10f, 10f));
+                _labels.Reserve(new RectangleF(nx - 7f, ny - 7f, 14f, 14f));
+                if (w >= 220f && v.MiniMapZoom >= 2) _labels.Add(npc.Name, _res.Small, nc, nx, ny, 2);
                 if (npc.IsShop || npc.IsPromote || npc.IsPetGift)
-                    MapMarks.Diamond(g, _res, nx, ny, 3.8f, nc, Color.FromArgb(240, 15, 20, 25));
-                else MapMarks.Npc(g, _res, nx, ny, 3.8f, nc);
+                    MapMarks.Diamond(g, _res, nx, ny, 4.8f, nc, Color.FromArgb(240, 15, 20, 25));
+                else MapMarks.Npc(g, _res, nx, ny, 4.8f, nc);
             }
             // 아이템 -> 죽은 몬스터 -> 산 몬스터 -> 동료 순으로 그려 중요한 것이 위에 온다
             for (int pass = 0; pass < 4; ++pass)
@@ -285,7 +288,9 @@ namespace GameViewer.App.Render
                 g.Restore(fs);
             }
 
-            _labels.Draw(g, _res);
+            GfxState labelClip = g.Save();
+            using (GraphicsPath cp = MapShape(x, y, w, h)) g.SetClip(cp, CombineMode.Intersect);
+            try { _labels.Draw(g, _res); } finally { g.Restore(labelClip); }
             // Compact north compass; keep it inside the existing map hit rectangle.
             float compassX = IsRound(w, h) ? x + w * 0.5f : x + 17f, compassY = y + 17f;
             g.FillEllipse(_res.Brush(235, 18, 24, 24), compassX - 12f, compassY - 12f, 24f, 24f);

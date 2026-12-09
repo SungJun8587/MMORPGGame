@@ -222,7 +222,10 @@ namespace GameViewer.App.Render
                 {
                     var b = Map.NorthwestForegroundBounds(i);
                     if (b[0]+b[2] < wx0 || b[0] > wx1 || b[1]+b[3] < wy0 || b[1] > wy1) continue;
-                    _sorted.Add(new Drawable { X = b[0]+b[2]*.5f, WY = b[4], Y = ProjectedDepth(b[0]+b[2]*.5f,b[4]), Kind = 8, Index = i });
+                    float depth = ProjectedDepth(b[0]+b[2]*.5f,b[4]);
+                    // At the exact contact line, actors stand in front of the SV foreground.
+                    if (Map.IsStartingVillageForeground(i)) depth -= .001f;
+                    _sorted.Add(new Drawable { X = b[0]+b[2]*.5f, WY = b[4], Y = depth, Kind = 8, Index = i });
                 }
             _sorted.Sort(ByY);
             float heroX = float.NaN, heroY = float.NaN;
@@ -317,7 +320,7 @@ namespace GameViewer.App.Render
             return y - ValleyLift(x, y);
         }
 
-        private static float PetVisualScale => ZoneTheme.CurrentZoneId == 1 ? 1.10f : 1f;
+        private static float PetVisualScale => ZoneTheme.CurrentZoneId == 1 ? 1.65f * GameViewer.Core.Config.CameraSettings.VisualMultiplier(GameViewer.Core.Config.EngineConfig.Current.Camera.Zone1PetMultiplier, 1.424242f) : 1f;
 
         private void DrawPet(IGfx g, WorldModel w, ViewState v, long now)
         {
@@ -327,9 +330,9 @@ namespace GameViewer.App.Render
                 if (!float.IsFinite(l.X) || !float.IsFinite(l.Y)) return;
                 float sx = v.ToScreenX(l.X), sy = v.ToScreenY(l.Y) - (Map != null ? v.Px(GroundLift(l.X, l.Y)) : 0f);
                 int tier = w.MyPets != null ? w.MyPets.Equipped : 1;
-                DrawGroundShadow(g, sx, sy, l.Rolling ? 0.93f : 1.11f, l.Hop, v, 0.6f, l.X, l.Y);
+                DrawGroundShadow(g, sx, sy, (l.Rolling ? 0.93f : 1.11f) * PetVisualScale, l.Hop, v, 0.6f * PetVisualScale, l.X, l.Y);
                 if (l.Rolling) DrawPetDust(g, w.Pet, l, v, sx, sy, now);
-                Bitmap bmp = MonsterGl.PetFrame(l, tier, false, v.Scale, now);
+                Bitmap bmp = MonsterGl.PetFrame(l, tier, false, v.Scale * PetVisualScale * (ZoneTheme.CurrentZoneId == 1 && v.Settings.Quality == GfxQuality.High ? 1.20 : 1.0), now);
                 if (bmp != null)
                 {
                     float cw = MonsterCamera.CellWorld(PetView.Height) * (float)v.Scale * PetVisualScale;
@@ -534,7 +537,7 @@ namespace GameViewer.App.Render
         {
             float sx = v.ToScreenX(x), sy = v.ToScreenY(y) - (Map != null ? v.Px(GroundLift(x, y)) : 0f);
             Look look = CreatureRenderer.LookOf(e);
-            float pr = v.Px(1.0f);
+            float pr = v.Px(e.IsPlayer && ZoneTheme.CurrentZoneId == 1 ? GameViewer.Core.Config.CameraSettings.VisualMultiplier(GameViewer.Core.Config.EngineConfig.Current.Camera.Zone1HeroMultiplier, 1.368421f) : 1.0f);
             float reach = v.Px(Math.Max(look.H, look.HalfW)) + 40;
             if (sx < -reach || sy < -40 || sx > v.Width + reach || sy > v.Height + reach) return;
 
@@ -888,11 +891,11 @@ namespace GameViewer.App.Render
             // Estimate projected ground compression over the contact footprint.
             float depthScale = Map?.ValleyWalk?.ContactDepthScale(wx, wy, half * .46f) ?? 1f;
             bool spring = Map != null && Map.Map.ZoneId == 1;
-            float alpha = (spring ? 154f : 168f) * k;
+            float alpha = (spring ? 124f : 168f) * k;
             float cast = v.Px(Math.Min(3.4f, 0.25f + height * 0.32f)) * k;
             if (cast > 2f)
                 ShadowStyle.Canopy(g, _res, x, y, sw * 0.82f, sw * 0.32f, cast,
-                    alpha * (spring ? .42f : .55f), false);
+                    alpha * (spring ? .30f : .55f), false);
             if (ShadowStyle.HqContactEnabled(v, sw))
                 ShadowStyle.HqContact(g, _res, x, y, sw * 1.20f, sw * 0.46f * depthScale, alpha,
                     v.Settings.Quality == GfxQuality.High);
@@ -1150,7 +1153,7 @@ namespace GameViewer.App.Render
                 try
                 {
                     sx = v.ToScreenX(x);
-                    sy = v.ToScreenY(y) - v.Px(look.H + 0.35f + GroundLift(x, y));
+                    sy = v.ToScreenY(y) - v.Px(look.H + (e.IsPlayer && ZoneTheme.CurrentZoneId == 1 ? 0.85f : 0.35f) + GroundLift(x, y));
                 }
                 finally { if (loc) v.EndLocal(); }
                 if (sx < -100 || sy < -60 || sx > v.Width + 100 || sy > v.Height + 200) continue;
@@ -1224,7 +1227,18 @@ namespace GameViewer.App.Render
                         using (GraphicsPath sel = P.RoundPath(sx - barW / 2 - 3, sy - 4, barW + 6, barH + 6, 6))
                             g.DrawPath(_res.Pen(210, 255, 232, 130, 2f), sel);
                     if (self)
-                        Ui.HeroPlate(g, _res, _res.Bold, _res.Small, string.IsNullOrEmpty(w.MyNickname) ? s.Data.HeroName(e.TemplateId) : w.MyNickname, nameColor, w.MyLevel, sx, sy - 14, barW, barH, ratio, ghost, e.Hp, e.MaxHp, ptop, pbot, now, RankShown(s, w, e));
+                    {
+                        GfxState plateState = g.Save();
+                        try
+                        {
+                            float plateScale = ZoneTheme.CurrentZoneId == 1 ? GameViewer.Core.Config.CameraSettings.VisualMultiplier(GameViewer.Core.Config.EngineConfig.Current.Camera.Zone1PlateMultiplier, .90f) : 1f;
+                            g.TranslateTransform(sx, sy);
+                            g.ScaleTransform(plateScale, plateScale);
+                            g.TranslateTransform(-sx, -sy);
+                            Ui.HeroPlate(g, _res, _res.Bold, _res.Small, string.IsNullOrEmpty(w.MyNickname) ? s.Data.HeroName(e.TemplateId) : w.MyNickname, nameColor, w.MyLevel, sx, sy - 14, barW, barH, ratio, ghost, e.Hp, e.MaxHp, ptop, pbot, now, RankShown(s, w, e));
+                        }
+                        finally { g.Restore(plateState); }
+                    }
                     else
                     {
                         Ui.HpBar(g, _res, sx - barW / 2, sy - 1, barW, barH, ratio, ghost, ptop, pbot, true);

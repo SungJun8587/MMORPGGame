@@ -26,6 +26,10 @@ namespace GameViewer.Core.Logic
         public int VolumePercent = 100;         // 효과음 크기 0..100
         public bool SfxOn = true;
         public int MiniMapZoom = 2;
+        public bool Zone1CameraSv45Migrated = false;
+        public bool Zone1CameraSv45A2Migrated = false;
+        public bool Zone1CameraSv45A3Migrated = false;
+        public double Zone1CameraScale = 0; // 0: use engine default
         public bool MapShowMonsters = true;
         public bool MapShowBosses = true;
         public bool MapShowNpcs = true;
@@ -61,6 +65,7 @@ namespace GameViewer.Core.Logic
         public void Normalize()
         {
             MiniMapZoom = Math.Clamp(MiniMapZoom, 1, 4);
+            if (!double.IsFinite(Zone1CameraScale) || Zone1CameraScale < 2.5 || Zone1CameraScale > 60) Zone1CameraScale = 0;
             UiScalePercent = Math.Clamp(UiScalePercent, 100, 150);
             TrackerScalePercent = Math.Clamp(TrackerScalePercent, 100, 150);
             DockScalePercent = Math.Clamp(DockScalePercent, 100, 150);
@@ -109,6 +114,10 @@ namespace GameViewer.Core.Logic
         {
             StringBuilder sb = new StringBuilder();
             sb.Append("{\r\n");
+            sb.Append("  \"Zone1CameraSv45Migrated\": " + B(Zone1CameraSv45Migrated) + ",\r\n");
+            sb.Append("  \"Zone1CameraSv45A2Migrated\": " + B(Zone1CameraSv45A2Migrated) + ",\r\n");
+            sb.Append("  \"Zone1CameraSv45A3Migrated\": " + B(Zone1CameraSv45A3Migrated) + ",\r\n");
+            sb.Append("  \"Zone1CameraScale\": " + Zone1CameraScale.ToString(CultureInfo.InvariantCulture) + ",\r\n");
             sb.Append("  \"MiniMapZoom\": " + MiniMapZoom.ToString(CultureInfo.InvariantCulture) + ",\r\n");
             sb.Append("  \"MapShowMonsters\": " + B(MapShowMonsters) + ",\r\n");
             sb.Append("  \"MapShowBosses\": " + B(MapShowBosses) + ",\r\n");
@@ -154,6 +163,10 @@ namespace GameViewer.Core.Logic
                 Dictionary<string, object> o = MiniJson.AsObject(MiniJson.Parse(text));
                 if (o == null) return false;
                 MiniMapZoom = (int)MiniJson.Num(o, "MiniMapZoom", MiniMapZoom);
+                Zone1CameraSv45Migrated = MiniJson.Bool(o, "Zone1CameraSv45Migrated", Zone1CameraSv45Migrated);
+                Zone1CameraSv45A2Migrated = MiniJson.Bool(o, "Zone1CameraSv45A2Migrated", Zone1CameraSv45A2Migrated);
+                Zone1CameraSv45A3Migrated = MiniJson.Bool(o, "Zone1CameraSv45A3Migrated", Zone1CameraSv45A3Migrated);
+                Zone1CameraScale = MiniJson.Num(o, "Zone1CameraScale", Zone1CameraScale);
                 MapShowMonsters = MiniJson.Bool(o, "MapShowMonsters", MapShowMonsters);
                 MapShowBosses = MiniJson.Bool(o, "MapShowBosses", MapShowBosses);
                 MapShowNpcs = MiniJson.Bool(o, "MapShowNpcs", MapShowNpcs);

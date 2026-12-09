@@ -61,7 +61,7 @@ namespace GameViewer.App.Render
             GfxAttr.SetColorMatrix(_dim, m);
         }
 
-        public void Dispose() { _dim.Dispose(); foreach (Bitmap b in _cardDim.Values) b.Dispose(); _cardDim.Clear(); }
+        public void Dispose() { _worldLoadingImage?.Dispose(); _worldLoadingImage = null; _dim.Dispose(); foreach (Bitmap b in _cardDim.Values) b.Dispose(); _cardDim.Clear(); }
 
         // ------------------------------------------------------------------ 판정 영역
 
@@ -170,6 +170,31 @@ namespace GameViewer.App.Render
 
         // ------------------------------------------------------------------ 공통
 
+        private Bitmap _worldLoadingImage;
+        private bool _worldLoadingImageTried;
+
+        private bool DrawWorldLoadingBackground(IGfx g, int w, int h)
+        {
+            if (!_worldLoadingImageTried)
+            {
+                _worldLoadingImageTried = true;
+                try
+                {
+                    string path = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "world_loading.jpg");
+                    using (Image source = Image.FromFile(path)) _worldLoadingImage = new Bitmap(source);
+                }
+                catch (Exception ex) when (ex is System.IO.IOException || ex is ArgumentException || ex is System.Runtime.InteropServices.ExternalException || ex is UnauthorizedAccessException)
+                { System.Diagnostics.Trace.TraceWarning("World loading background: " + ex.Message); }
+            }
+            if (_worldLoadingImage == null || w <= 0 || h <= 0) return false;
+            double k = Math.Max(w / (double)_worldLoadingImage.Width, h / (double)_worldLoadingImage.Height);
+            float sw = (float)(w / k), sh = (float)(h / k);
+            var src = new RectangleF((_worldLoadingImage.Width - sw) / 2f, (_worldLoadingImage.Height - sh) / 2f, sw, sh);
+            g.DrawImage(_worldLoadingImage, new RectangleF(0, 0, w, h), src, GraphicsUnit.Pixel);
+            g.FillRectangle(_res.Brush(25, 4, 10, 6), 0, 0, w, h);
+            return true;
+        }
+
         private bool _forestDrawn;
         private bool _loadingScreen;            // 지금 그리는 화면이 로딩 화면인가(숲 GL 초기화를 미룬다)
         private static uint _bigHero;           // 이번 그리기에서 숲 위에 얹을 3D 영웅(0 없음)
@@ -251,7 +276,7 @@ namespace GameViewer.App.Render
         }
 
         /// <summary>로딩 화면. shown 은 화면에 보이는 진행률(0..1), label 은 지금 읽는 것.</summary>
-        public void DrawLoading(IGfx g, int w, int h, float shown, string label, long now)
+        public void DrawLoading(IGfx g, int w, int h, float shown, string label, long now, bool worldLoading = false)
         {
             shown = Math.Max(0f, Math.Min(1f, shown));
             if (_loadStart < 0 || now - _loadLast > 1500) _loadStart = now;            // 한동안 안 그렸다면 새 로딩: 입장 연출을 처음부터
@@ -261,8 +286,12 @@ namespace GameViewer.App.Render
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
 
             _loadingScreen = true;
-            Background(g, w, h, 90);
-            _loadingScreen = false;
+            try
+            {
+                _forestDrawn = false;
+                if (!worldLoading || !DrawWorldLoadingBackground(g, w, h)) Background(g, w, h, 90);
+            }
+            finally { _loadingScreen = false; }
             LoadingShade(g, w, h);
             LoadingMotes(g, w, h, now);
 
@@ -270,9 +299,9 @@ namespace GameViewer.App.Render
             LogoGlow(g, w, h, ta, now);
             Title(g, w, h, ta, (1f - ta) * -16f);
             LogoRule(g, w, h, ta);
-            ForestNote(g, w, h);
+            if (!worldLoading) ForestNote(g, w, h);
 
-            float bw = Math.Min(640f, w - 120f), bh = 14f, x = (w - bw) / 2f, y = h * 0.62f;
+            float bw = Math.Max(1f, Math.Min(worldLoading ? 780f : 640f, w - 120f)), bh = worldLoading ? 18f : 14f, x = (w - bw) / 2f, y = h * 0.62f;
             float ba = Ease((age - 0.35f) / 0.7f);                                       // 막대와 안내도 따라서 나타난다
             LoadingBar(g, x, y + (1f - ba) * 14f, bw, bh, shown, label, now, ba);
             LoadingTip(g, w, y + 44f + (1f - ba) * 14f, now, ba);

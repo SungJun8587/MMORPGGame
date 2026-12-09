@@ -354,11 +354,28 @@ namespace GameViewer.App
         public void StartSession(float arrivalX, float arrivalY)
         {
             if (_dockEdit != null) CloseDockEdit();
+            _worldFramePresented = false; _preparedMap = null; _groundShown = false; _worldLoadProgress = 0f; _worldLoadCompleteShown = false;
             ViewerSession prev = _session;
             if (prev != null) { prev.Leave(); prev.Dispose(); }
             _session = new ViewerSession(_cfg, _data);
             if (MapZone && _cfg.ZoneId == 1)
-                _view.Scale = _targetScale = Zone1ZoomBounds().initial;
+            {
+                var bounds = Zone1ZoomBounds();
+                double saved = _view.Settings.Zone1CameraScale;
+                if (!_view.Settings.Zone1CameraSv45A3Migrated)
+                {
+                    saved = bounds.initial;
+                    _view.Settings.Zone1CameraSv45A2Migrated = true;
+                    _view.Settings.Zone1CameraSv45A3Migrated = true;
+                    _view.Settings.Zone1CameraScale = saved;
+                    _view.Settings.Zone1CameraSv45Migrated = true;
+                    _view.Settings.Save(_settingsPath);
+                }
+                _view.Scale = _targetScale = saved > 0 && double.IsFinite(saved)
+                    ? Math.Clamp(saved, bounds.min, bounds.max) : bounds.initial;
+            }
+            else
+                _view.Scale = _targetScale = _cfg.PixelsPerUnit;
             _uiData.SyncData(_data);
             if (!_demoMode && !_logoutRequested) _session.AdoptLogin(prev);          // 계정 로그인 중이면 존을 바꿔도 다시 로그인하지 않는다(로그아웃이면 이어받지 않는다)
             if (_logoutRequested) _session.SuppressAutoLogin();
@@ -388,6 +405,8 @@ namespace GameViewer.App
 
         private void TickStart()
         {
+            Forest.MonsterGl.Warm();
+            Forest.MonsterGl.WarmPet();
             if (_phase == Phase.Loading)
             {
                 float target = _loader.Done ? 1f : Math.Min(0.99f, _loader.Progress);
@@ -479,7 +498,7 @@ namespace GameViewer.App
         {
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            if (_zoneLoad != null) { _start.DrawLoading(g, _view.Width, _view.Height, 0f, _zoneDiscard ? "취소 처리 중" : "존 데이터 로딩 중 (ESC 취소)", Now); return; }
+            if (_zoneLoad != null) { _start.DrawLoading(g, _view.Width, _view.Height, 0f, _zoneDiscard ? "취소 처리 중" : "존 데이터 로딩 중 (ESC 취소)", Now, worldLoading: true); return; }
             if (_phase == Phase.Select)
             {
                 string target = _demoMode ? "데모 모드 - 서버 없이 로컬 시뮬레이션" : "서버 " + _cfg.Host + ":" + _cfg.Port + "   존 " + _cfg.ZoneId;
@@ -724,6 +743,7 @@ namespace GameViewer.App
             if (_session.State != SessionState.InZone && _ui.IsOpen(PetWindow.WindowId)) _ui.Close(PetWindow.WindowId);
             if (_session.State != SessionState.InZone && _ui.IsOpen(SkillBookWindow.WindowId)) _ui.Close(SkillBookWindow.WindowId);       // 연결이 끊기면 스킬 창을 닫는다
             if (_demo != null) _demo.Update(now);
+            if (GameplayReady) {
             MeasureTickStage("AutoPilot", () => _pilot.Update(now));
             if (PerfLog && now >= _nextRouteMetricsLog)
             {
@@ -742,6 +762,7 @@ namespace GameViewer.App
             PlayPickupSound();
             PlayCoinSound();
             UpdateGateTravel(now);
+            }
             UpdateIntro();
             _session.World.HitStopScale = _view.Settings.FeedbackScale;
             if (_bgmDir.Update(now, _session.State == SessionState.InZone, ZoneTheme.For(_session.ZoneId), BgmDirector.BossAlive(_session.World))) ApplyBgm();
@@ -947,11 +968,14 @@ namespace GameViewer.App
             // 남을 수 있어서(특히 Mono/GDI+ 구현 차이) 렌더러가 그 영향을 받지 않게 하고, 깜빡임도 없앤다.
             if (_frame == null || _frame.Width != _view.Width || _frame.Height != _view.Height)
             {
+                ClearStableMapFrame();
                 if (_frame != null) _frame.Dispose();
                 _frame = new Bitmap(_view.Width, _view.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
             }
             if (_phase != Phase.Playing || AccountBackdrop)
             {
+                ClearStableMapFrame();
+                _preparedMap = null; _groundShown = false; _readyFrameCount = 0; _resourceWaitExpired = false;
                 try { using (GdiGfx g = GdiGfx.FromImage(_frame)) { if (_phase != Phase.Playing) DrawStart(g); else DrawAccountFrame(g); } }
                 catch (Exception ex) { if (!_paintFailed) { _paintFailed = true; RenderDiagnostic("Start/account paint failed", ex); Console.Error.WriteLine(ex); } e.Graphics.Clear(Color.Black); e.Graphics.DrawString("Start render failed. See GameViewer/Logs/render-diagnostic.log", SystemFonts.DefaultFont, Brushes.White, 12, 12); return; }
                 _view.Cam3D = null;
@@ -963,6 +987,8 @@ namespace GameViewer.App
             long perfStart = Stopwatch.GetTimestamp();
             long perfAllocStart = GC.GetAllocatedBytesForCurrentThread();
             bool perfOk = false;
+            Forest.MonsterGl.BeginResourceFrame();
+            Forest.MonsterGl.Warm();
             try
             {
                 _drawSw.Restart();
@@ -986,18 +1012,83 @@ namespace GameViewer.App
                 {
                     _skia.Dispose(); _skia = null;
                     _session.World.AddLog(Now, 2, "Skia 그리기 오류, GDI+ 로 전환합니다: " + ex.Message); Console.Error.WriteLine(ex);
-                    e.Graphics.DrawImageUnscaled(_frame, 0, 0);
+                    using (GdiGfx loading = GdiGfx.FromImage(_frame))
+                        _start.DrawLoading(loading, _view.Width, _view.Height, 0f, "월드 렌더링 복구 중", Now, worldLoading: true);
+                    if (!PresentGl(false)) e.Graphics.DrawImageUnscaled(_frame, 0, 0);
                     return;
                 }
 #endif
                 // 그리는 중 예외가 나도 창이 멈추거나 빈 화면으로 굳지 않도록 한 번만 로그에 남기고 계속 진행한다
                 if (!_paintFailed) { _paintFailed = true; RenderDiagnostic("World paint failed", ex); _session.World.AddLog(Now, 2, "그리기 오류: " + ex.Message); Console.Error.WriteLine(ex); }
             }
+            var map = _session?.Data?.Map;
+            if (!ReferenceEquals(map, _preparedMap)) {
+                ClearStableMapFrame();
+                _preparedMap = map; _groundWaitStarted = Now; _groundShown = false; _readyFrameCount = 0; _resourceWaitExpired = false; _worldLoadProgress = 0f; _worldLoadCompleteShown = false; _worldFramePresented = false;
+            }
+            if (map != null && GameViewer.Core.Config.EngineConfig.Current.Graphics.WaitForInitialGround) {
+                bool resourcesReady = perfOk && _session.State == SessionState.InZone && _session.World.Self != null && _renderer.VisibleGroundReady && !Forest.MonsterGl.FrameResourcesPending;
+                // Ordinary streaming must not return to the full-screen startup loader.
+                if (_groundShown && !resourcesReady) {
+                    ++_streamingPendingFrames;
+                    if (PerfLog && Now - _lastStreamingReport >= 5000) {
+                        _lastStreamingReport = Now;
+                        WritePerformanceLog("WORLD-STREAM pendingFrames=" + _streamingPendingFrames + " groundReady=" + _renderer.VisibleGroundReady + " modelPending=" + Forest.MonsterGl.FrameResourcesPending);
+                    }
+                }
+                if (resourcesReady) _resourceWaitExpired = false;
+                if (!_groundShown) {
+                // Initialize the GL presenter while the loading screen still covers the world.
+                bool openedGl = false;
+                if (perfOk && _gl == null && _session.State == SessionState.InZone && _session.World.Self != null)
+                {
+                    TryEnableGl();
+                    openedGl = _gl != null;
+                }
+                if (resourcesReady && !openedGl) ++_readyFrameCount;
+                else _readyFrameCount = 0;
+                if (_readyFrameCount >= 4 && _worldLoadCompleteShown)
+                {
+                    _groundShown = true;
+                    _resourceWaitExpired = _readyFrameCount < 4;
+                    if (PerfLog) WritePerformanceLog("WORLD-REVEAL groundReady=" + _renderer.VisibleGroundReady + " modelPending=" + Forest.MonsterGl.FrameResourcesPending + " uploadSteps=" + Forest.MonsterGl.UploadSteps + " uploadMs=" + Forest.MonsterGl.UploadMilliseconds.ToString("F1") + " stableFrames=" + _readyFrameCount + " waitMs=" + (Now - _groundWaitStarted));
+                }
+                else {
+                    float progress = (perfOk ? 0.20f : 0.05f) + (_renderer.VisibleGroundReady ? 0.40f : 0f) + (!Forest.MonsterGl.FrameResourcesPending ? 0.25f : 0f);
+                    bool complete = _readyFrameCount >= 4;
+                    _worldLoadProgress = Math.Max(_worldLoadProgress, complete ? 1f : Math.Min(.95f, progress));
+                    if (complete) _worldLoadCompleteShown = true;
+                    if (!_resourceWaitExpired && Now - _groundWaitStarted >= 30000) {
+                        _resourceWaitExpired = true;
+                        RenderDiagnostic("World loading stalled", new TimeoutException("groundReady=" + _renderer.VisibleGroundReady + " modelPending=" + Forest.MonsterGl.FrameResourcesPending));
+                    }
+                    using (GdiGfx loading = GdiGfx.FromImage(_frame))
+                        _start.DrawLoading(loading, _view.Width, _view.Height, _worldLoadProgress, complete ? "월드 준비 완료" : _resourceWaitExpired ? "리소스 준비 지연 - 로그 확인" : _renderer.VisibleGroundReady ? "3D 리소스 준비 중" : "지형 리소스 준비 중", Now, worldLoading: true);
+                    if (PresentGl(false)) ++_diagnosticGl;
+                    else e.Graphics.DrawImageUnscaled(_frame, 0, 0);
+                    _lastSubmitAt = Now;
+                    return;
+                }
+            }
+            }
             long presentStart = Stopwatch.GetTimestamp();
-            if (PresentGl(true, MapZone)) ++_diagnosticGl;
-            else { e.Graphics.DrawImageUnscaled(_frame, 0, 0); ++_diagnosticGdi; }
+            bool completeMap = MapZone && perfOk && _renderer.VisibleGroundReady && !Forest.MonsterGl.FrameResourcesPending;
+            // Only hold a recent flat-map frame briefly; never freeze the simulation or a different zone.
+            bool hold = MapZone && _groundShown && perfOk && !_renderer.VisibleGroundReady && _stableMapFrame != null && Now - _stableMapFrameAt <= Math.Clamp(GameViewer.Core.Config.EngineConfig.Current.Graphics.WorldFrameHoldMs, 0, 250) && Now >= _stableMapFrameAt;
+            Bitmap candidate = _frame;
+            if (hold) _frame = _stableMapFrame;
+            try {
+                if (PresentGl(true, MapZone)) ++_diagnosticGl;
+                else { e.Graphics.DrawImageUnscaled(_frame, 0, 0); ++_diagnosticGdi; }
+            } finally { _frame = candidate; }
+            if (completeMap) {
+                // Reuse the previous buffer for the next draw, avoiding a full-frame copy.
+                var previous = _stableMapFrame;
+                _stableMapFrame = _frame; _stableMapFrameAt = Now;
+                _frame = previous ?? new Bitmap(_view.Width, _view.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            }
             _lastSubmitAt = Now;
-            if (perfOk) { ++_diagnosticPresents; _lastGoodFrameAt = Now; }
+            if (perfOk) { ++_diagnosticPresents; if (_renderer.VisibleGroundReady && !Forest.MonsterGl.FrameResourcesPending) _lastGoodFrameAt = Now; }
             if (perfOk && _session.State == SessionState.InZone && _session.World.Self != null) _worldFramePresented = true;
             long perfEnd = Stopwatch.GetTimestamp();
             if (perfOk) SamplePaint((perfEnd-perfStart)*1000.0/Stopwatch.Frequency,
@@ -1006,7 +1097,9 @@ namespace GameViewer.App
         }
         /// <summary>지금 존이 맵 파일(.map.json)로 그려지는가(3D 지면 대신 2D 프레임을 그대로 보여 준다).</summary>
         private bool MapZone { get { return _session != null && _session.Data != null && _session.Data.Map != null; } }
-        private Bitmap _frame;
+        private Bitmap _frame, _stableMapFrame;
+        private long _stableMapFrameAt;
+        private void ClearStableMapFrame() { _stableMapFrame?.Dispose(); _stableMapFrame = null; }
         private bool _paintFailed;
         private static void RenderDiagnostic(string stage, Exception ex = null)
         {
@@ -1021,6 +1114,15 @@ namespace GameViewer.App
             catch { }
         }
         private bool _worldFramePresented;
+        private float _worldLoadProgress;
+        private bool _worldLoadCompleteShown;
+        private bool GameplayReady => _session != null && _session.State == SessionState.InZone && _session.World.Self != null && _worldFramePresented && (!MapZone || !GameViewer.Core.Config.EngineConfig.Current.Graphics.WaitForInitialGround || _groundShown);
+        private Game.MapCore.MapFile _preparedMap;
+        private long _groundWaitStarted;
+        private bool _groundShown;
+        private int _readyFrameCount;
+        private bool _resourceWaitExpired;
+        private long _streamingPendingFrames, _lastStreamingReport = -5000;
 
 #if SKIA
         private SkiaFrame _skia;            // --renderer skia 일 때만 만든다
@@ -1033,7 +1135,7 @@ namespace GameViewer.App
                 !_session.SelfPos(now, out float x, out float y)) return;
             if (!float.IsFinite(x) || !float.IsFinite(y)) return;
             // Keep camera pan and viewport inside the conservative AOI envelope.
-            const float reach = 100f;
+            var camera = GameViewer.Core.Config.EngineConfig.Current.Camera;
             const float panLimit = 40f;
             float projectedY = y - (_renderer.InputValley(_session)?.ProjectedLift(x, y) ?? 0f);
             if (!float.IsFinite(projectedY)) projectedY = y;
@@ -1042,6 +1144,10 @@ namespace GameViewer.App
             if (!double.IsFinite(_view.Scale) || _view.Scale <= 0) _view.Scale = 5;
             _view.CamX = Math.Clamp(_view.CamX, x - panLimit, x + panLimit);
             _view.CamY = Math.Clamp(_view.CamY, projectedY - panLimit, projectedY + panLimit);
+            // Static terrain may extend beyond the server interest area. Keep the
+            // original AOI floor available as an explicit compatibility option.
+            if (camera.AllowWideTerrainView) return;
+            const float reach = 100f;
             double halfX = reach - Math.Abs(_view.CamX - x);
             double halfY = reach - Math.Abs(_view.CamY - projectedY);
             double floor = Math.Max((_view.Width * 0.5 + 13.0) / halfX,
@@ -1061,7 +1167,7 @@ namespace GameViewer.App
                 try { DrawUiWithDockEdit(_uic); } finally { _uic.End(); }
             }
             DrawGateFade(g);
-            if (_zoneLoad != null) _start.DrawLoading(g, _view.Width, _view.Height, 0f, _zoneDiscard ? "취소 처리 중" : "존 데이터 로딩 중 (ESC 취소)", Now);
+            if (_zoneLoad != null) _start.DrawLoading(g, _view.Width, _view.Height, 0f, _zoneDiscard ? "취소 처리 중" : "존 데이터 로딩 중 (ESC 취소)", Now, worldLoading: true);
         }
 
         protected override void OnPaintBackground(PaintEventArgs pevent) { /* 전체를 직접 그린다 */ }
@@ -1076,6 +1182,7 @@ namespace GameViewer.App
             if (_zoneLoad != null) return;
             if (_phase != Phase.Playing) { StartMouseDown(e); return; }
             if (_session.AccountUi && !_demoMode) { AccountMouseDown(e); return; }
+            if (!GameplayReady) return;
             UpdateMouse(e.X, e.Y);
             if (e.Button == MouseButtons.Right && _ui.Dock.QuickMenu && _ui.Dock.HandleAt(e.X / _ui.DockScale, e.Y / _ui.DockScale, _ui.DockWidth) && !_view.MapOpen && !_view.HeroSelectOpen && !_view.ZoneSelectOpen && !_ui.IsOverWindow(e.X, e.Y))
             {
@@ -1328,7 +1435,7 @@ namespace GameViewer.App
 
             if (_zoneLoad != null || _disposingCanvas) return;
             if (_phase == Phase.Select) { if (StartScreen.HeroViewHit(_view.Width, _view.Height, e.X, e.Y)) _start.RotateHero(e.Delta); return; }
-            if (_phase != Phase.Playing) return;
+            if (_phase != Phase.Playing || !GameplayReady) return;
             if (_ui.Wheel(e.X, e.Y, e.Delta)) return;
             if (_view.MapOpen)
             {
@@ -1355,17 +1462,21 @@ namespace GameViewer.App
                 _view.LogScroll = Math.Max(0, Math.Min(Math.Max(0, total - WindowsHud.LogPanelLines), _view.LogScroll + (e.Delta > 0 ? 2 : -2)));
                 return;
             }
-            ZoomBy(e.Delta > 0 ? 1.12 : 1 / 1.12);
+            if (e.Delta != 0)
+            {
+                double step = MapZone && _session.ZoneId == 1 ? 1.08 : 1.12;
+                ZoomBy(Math.Pow(step, e.Delta / 120.0));
+            }
             base.OnMouseWheel(e);
         }
 
         private static (double min, double max, double initial) Zone1ZoomBounds()
         {
             var c = GameViewer.Core.Config.EngineConfig.Current.Camera;
-            double min = double.IsFinite(c.WorldMinScale) ? Math.Clamp(c.WorldMinScale, 5, 60) : 5;
+            double min = double.IsFinite(c.WorldMinScale) ? Math.Clamp(c.WorldMinScale, 2.5, 60) : 4.5;
             double max = double.IsFinite(c.WorldMaxScale) ? Math.Clamp(c.WorldMaxScale, min, 60) : 30;
             max = Math.Max(min, max);
-            double initial = double.IsFinite(c.WorldDefaultScale) ? Math.Clamp(c.WorldDefaultScale, min, max) : Math.Clamp(14.4, min, max);
+            double initial = Math.Clamp(double.IsFinite(c.Zone1InitialScale) ? c.Zone1InitialScale : 7.8, min, max);
             return (min, max, initial);
         }
 
@@ -1373,7 +1484,14 @@ namespace GameViewer.App
         {
             var bounds = Zone1ZoomBounds();
             bool zone1 = MapZone && _session.ZoneId == 1;
-            _targetScale = Math.Clamp(_targetScale * f, zone1 ? bounds.min : 5, zone1 ? bounds.max : 60);
+            double next = Math.Clamp(_targetScale * f, zone1 ? bounds.min : 5, zone1 ? bounds.max : 60);
+            if (Math.Abs(next - _targetScale) < 0.0001) return;
+            _targetScale = next;
+            if (zone1)
+            {
+                _view.Settings.Zone1CameraScale = next;
+                _view.Settings.Save(_settingsPath);
+            }
         }
 
         /// <summary>마우스가 자동 전투 단추 위에 있는가(손 모양 커서용).</summary>
@@ -1417,14 +1535,15 @@ namespace GameViewer.App
             if (_data.Npcs.Count == 0) return null;
             float wx, wy; _view.ToWorld(sx, sy, out wx, out wy);
             bool d3 = _view.Cam3D != null;
-            NpcRow best = null; float bd = 2.75f;
+            NpcRow best = null; float bd = float.PositiveInfinity;
             for (int i = 0; i < _data.Npcs.Count; ++i)
             {
                 NpcRow n = _data.Npcs[i];
                 float hx = wx, hy = wy, cy = n.Y;
-                if (d3) _view.Cam3D.UnprojectAt(sx, sy, 2.2f, out hx, out hy); else cy = n.Y - 1.8f - (_renderer.InputValley(_session)?.ProjectedLift(n.X, n.Y) ?? 0f);     // 몸통 가운데(발 위)
+                float figure = NpcRenderer.FigureScale(n);
+                if (d3) _view.Cam3D.UnprojectAt(sx, sy, 2.2f * figure, out hx, out hy); else cy = n.Y - 1.8f * figure - (_renderer.InputValley(_session)?.ProjectedLift(n.X, n.Y) ?? 0f);     // 몸통 가운데(발 위)
                 float dx = n.X - hx, dy = cy - hy, d = (float)Math.Sqrt(dx * dx + dy * dy);
-                if (d < bd) { bd = d; best = n; }
+                if (d < 2.75f * figure && d / figure < bd) { bd = d / figure; best = n; }
             }
             return best;
         }
@@ -1547,7 +1666,7 @@ namespace GameViewer.App
                 Entity e = kv.Value;
                 if (e.Id == _session.World.SelfId) continue;
                 Look look = CreatureRenderer.LookOf(e);
-                float x, y; e.PosAt(now, out x, out y);
+                float x, y; _session.World.VisualPosAt(e, _session.World.RenderTime(now), out x, out y);
                 float hx = wx, hy = wy;
                 if (d3) _view.Cam3D.UnprojectAt(sx, sy, look.H * 0.5f, out hx, out hy);     // 3D: 몸통 높이의 수평면과 시선이 만나는 곳을 몸통 위치와 비교한다
                 else y -= look.H * 0.4f + (_renderer.InputValley(_session)?.ProjectedLift(x, y) ?? 0f);                         // 2D: 몸통 중심(발 위)
@@ -1576,6 +1695,7 @@ namespace GameViewer.App
             if (_zoneLoad != null) { if (e.KeyCode == Keys.Escape) CancelZoneLoad(); e.Handled = true; e.SuppressKeyPress = true; return; }
             if (_phase != Phase.Playing) { StartKey(e); e.Handled = true; return; }
             if (_session.AccountUi && !_demoMode) { AccountKey(e); e.Handled = true; return; }
+            if (!GameplayReady) { e.Handled = true; e.SuppressKeyPress = true; return; }
             long now = Now;
             Keys k = e.KeyCode;
             KeyBindings kb = _view.Settings.Keys;
@@ -2622,6 +2742,7 @@ namespace GameViewer.App
                 if (_probe != null) _probe.Stop();
                 _bgm.Dispose();
                 if (_session != null) { _session.Leave(); _session.Dispose(); }
+                ClearStableMapFrame();
                 if (_frame != null) _frame.Dispose();
                 if (_gl != null) { _gl.Dispose(); _gl = null; }
                 _uic.Dispose();

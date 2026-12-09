@@ -1,0 +1,12 @@
+{
+  "references": {
+    "StartingVillageExpansionCandidate": [],
+    "StartingVillageExteriorCandidate": [],
+    "StartingVillageExteriorSafe": [],
+    "StartingVillageExteriorRestored": [],
+    "StartingVillageChunkGround": []
+  },
+  "files": 52,
+  "bytes": 55073370,
+  "scope": "archived sources and latest layer config; legacy water frames retained"
+}

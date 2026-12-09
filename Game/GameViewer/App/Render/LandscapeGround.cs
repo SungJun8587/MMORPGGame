@@ -60,21 +60,49 @@ namespace GameViewer.App.Render
             }
         }
         internal bool VisibleReady => layers.Count > 0 && layers.TrueForAll(l => l.VisibleReady);
-        private int cursor;
-        private const long Budget = 96L * 1024 * 1024;
+        private int cursor, visibleCursor;
+        private long lastUpdateTick;
+        private double updateIntervalMs = 16.7;
         public void Update(ViewState v,bool firstFrame) {
-            foreach(var l in layers) l.Update(v,true);
-            while (System.Linq.Enumerable.Sum(layers,l=>l.Bytes) > Budget) { LandscapeGroundRegion oldest=null; foreach(var l in layers) if(l.OldestOutsideView < (oldest?.OldestOutsideView ?? long.MaxValue)) oldest=l; if(oldest==null) break; oldest.EvictOldestOutsideView(); }
-            if(layers.Count==0 || layers.Exists(l=>l.Busy)) return;
-            // Visible chunks take precedence over speculative prefetch, even when
-            // the soft cache budget is reached. Outside-view eviction remains active.
-            foreach(var l in layers) {
-                l.Update(v,false,true); if(l.Busy) return;
+            var cfg = GameViewer.Core.Config.EngineConfig.Current.Graphics;
+            long budget = Math.Clamp(cfg.LandscapeCacheMiB, 96, 768) * 1048576L;
+            int limit = Math.Clamp(cfg.LandscapeDecodeConcurrency, 1, 4);
+            long tick = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (lastUpdateTick != 0) updateIntervalMs = updateIntervalMs * .9 + Math.Min(250, (tick-lastUpdateTick)*1000.0/System.Diagnostics.Stopwatch.Frequency)*.1;
+            lastUpdateTick = tick;
+            foreach (var l in layers) l.Update(v,true);
+            long bytes = System.Linq.Enumerable.Sum(layers,l=>l.Bytes);
+            while (bytes > budget) {
+                LandscapeGroundRegion oldest = null;
+                foreach (var l in layers) if (l.OldestOutsideView < (oldest?.OldestOutsideView ?? long.MaxValue)) oldest = l;
+                if (oldest == null) {
+                    foreach (var l in layers) l.RelaxPrefetchProtection();
+                    foreach (var l in layers) if (l.OldestOutsideView < (oldest?.OldestOutsideView ?? long.MaxValue)) oldest = l;
+                    if (oldest == null) break;
+                }
+                oldest.EvictOldestOutsideView();
+                bytes = System.Linq.Enumerable.Sum(layers,l=>l.Bytes);
             }
-            if(firstFrame || System.Linq.Enumerable.Sum(layers,l=>l.Bytes) >= Budget - 4194304) return;
-            for(int i=0;i<layers.Count;i++) {
+            long previewBudget = Math.Clamp(cfg.LandscapePreviewCacheMiB, 0, 128) * 1048576L;
+            long previewBytes = System.Linq.Enumerable.Sum(layers,l=>l.PreviewBytes);
+            while (previewBytes > previewBudget) {
+                LandscapeGroundRegion oldest = null;
+                foreach (var l in layers) if (l.OldestPreview < (oldest?.OldestPreview ?? long.MaxValue)) oldest = l;
+                if (oldest == null) break;
+                previewBytes -= oldest.EvictPreview();
+            }
+            int busy = System.Linq.Enumerable.Sum(layers,l=>l.PendingCount);
+            // Round-robin visible requests so early layers cannot monopolize slots.
+            for (int i=0;i<layers.Count && busy<limit;i++) {
+                var l=layers[visibleCursor]; visibleCursor=(visibleCursor+1)%layers.Count;
+                int before = l.PendingCount;
+                l.Update(v,false,true); busy += l.PendingCount - before;
+            }
+            if (firstFrame || !VisibleReady || updateIntervalMs > 40 || bytes >= budget - limit * 4194304L) return;
+            for (int i=0;i<layers.Count && busy<limit;i++) {
                 var l=layers[cursor]; cursor=(cursor+1)%layers.Count;
-                l.Update(v,false); if(l.Busy) break;
+                int before = l.PendingCount;
+                l.Update(v,false); busy += l.PendingCount - before;
             }
         }
         public bool Covers(float x,float y,float side)=>false;
@@ -85,7 +113,7 @@ namespace GameViewer.App.Render
             long now = Environment.TickCount64;
             if(now < nextReport) return;
             nextReport = now + 5000;
-            LandscapeDiagnostics.Write("LANDSCAPE layers=" + layers.Count + " bytes=" + System.Linq.Enumerable.Sum(layers,l=>l.Bytes) + " " + string.Join(" | ",layers.ConvertAll(l=>l.Status)));
+            LandscapeDiagnostics.Write("LANDSCAPE layers=" + layers.Count + " previewBytes=" + System.Linq.Enumerable.Sum(layers,l=>l.PreviewBytes) + " bytes=" + System.Linq.Enumerable.Sum(layers,l=>l.Bytes) + " " + string.Join(" | ",layers.ConvertAll(l=>l.Status)));
         }
         public void Dispose() { foreach(var l in layers) l.Dispose(); layers.Clear(); }
     }
@@ -110,34 +138,60 @@ namespace GameViewer.App.Render
                 if (imageCache != null && imageCache.TryGetTarget(out var cache)) cache.ReleaseCachedImage(image);
             } finally { image.Dispose(); }
         }
-        private long pendingStarted;
+        private readonly Dictionary<int, long> pendingStarted = new Dictionary<int, long>();
 
         public string Status => Path.GetFileName(_dir) + ":ready=" + _ready.Count + "/" + region.Count + ",drawn=" + drawn + ",failed=" + _failed.Count + ",pending=" + Busy + ",loaded=" + loadedCount + ",evicted=" + evictedCount + ",loadWallMs=" + (decodeTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency).ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
-        private Task<Bitmap> _pending;
-        private int _pendingKey;
+        private readonly Dictionary<int, Task<Bitmap>> _pending = new Dictionary<int, Task<Bitmap>>();
         private bool _disposed;
-        public bool Busy => _pending != null;
+        private Task<Bitmap> previewJob;
+        private int previewKey;
+        private readonly HashSet<int> previewTried = new HashSet<int>();
+        public bool Busy => _pending.Count != 0;
+        public int PendingCount => _pending.Count + (previewJob == null ? 0 : 1);
         internal bool VisibleReady { get {
             for (int k = 0; k < _bounds.Length; k++)
-                if (_visibleView.IntersectsWith(_bounds[k]) && !_ready.ContainsKey(k) && !TerminalFailure(k) && !missing.Contains(k)) return false;
+                if (_visibleView.IntersectsWith(_bounds[k]) && !_ready.ContainsKey(k) && !(GameViewer.Core.Config.EngineConfig.Current.Graphics.LandscapePreviewFallback && previews.ContainsKey(k)) && !TerminalFailure(k) && !missing.Contains(k)) return false;
             return true;
         } }
         private readonly Dictionary<int,long> used = new Dictionary<int,long>();
         private long _bytes;
+        private readonly Dictionary<int, Bitmap> previews = new Dictionary<int, Bitmap>();
+        private readonly Dictionary<int, long> previewUsed = new Dictionary<int, long>();
+        public long PreviewBytes { get; private set; }
+        public long OldestPreview { get { long t = long.MaxValue; foreach (var p in previewUsed) if (p.Value < t) t = p.Value; return t; } }
+        public long EvictPreview() {
+            int key = -1; long oldest = OldestPreview;
+            foreach (var p in previewUsed) if (p.Value == oldest) { key = p.Key; break; }
+            if (key < 0) return 0;
+            var b = previews[key]; long bytes = (long)b.Width*b.Height*4;
+            previews.Remove(key); previewUsed.Remove(key); PreviewBytes -= bytes; ReleaseImage(b); return bytes;
+        }
+        private void RememberPreview(int key, Bitmap source) {
+            var cfg = GameViewer.Core.Config.EngineConfig.Current.Graphics;
+            if (!cfg.LandscapePreviewFallback || cfg.LandscapePreviewCacheMiB <= 0 || previews.ContainsKey(key)) return;
+            var b = new Bitmap(Math.Max(1, source.Width/4), Math.Max(1, source.Height/4), PixelFormat.Format32bppPArgb);
+            try {
+                using (var g = Graphics.FromImage(b)) { g.CompositingMode = CompositingMode.SourceCopy; g.InterpolationMode = InterpolationMode.HighQualityBilinear; g.DrawImage(source, new Rectangle(0,0,b.Width,b.Height)); }
+                previews.Add(key,b); previewUsed[key] = System.Diagnostics.Stopwatch.GetTimestamp(); PreviewBytes += (long)b.Width*b.Height*4;
+            } catch { b.Dispose(); throw; }
+        }
         public long Bytes => _bytes;
         private readonly RectangleF[] _bounds;
         private readonly RectangleF _regionBounds;
         private RectangleF _visibleView;
+        private float _leadX, _leadY, _zoomLeadX, _zoomLeadY;
+        private RectangleF _prefetchView;
+        private bool _hasView;
         public long OldestOutsideView {
-            get { long oldest=long.MaxValue; foreach(var p in used) if(!_visibleView.IntersectsWith(_bounds[p.Key]) && p.Value<oldest) oldest=p.Value; return oldest; }
+            get { long oldest=long.MaxValue; foreach(var p in used) if(!_prefetchView.IntersectsWith(_bounds[p.Key]) && p.Value<oldest) oldest=p.Value; return oldest; }
         }
+        internal void RelaxPrefetchProtection() { _prefetchView = _visibleView; }
         public void EvictOldestOutsideView() {
             long oldest=OldestOutsideView;
             if(oldest==long.MaxValue) return;
-            foreach(var p in used) if(p.Value==oldest && !_visibleView.IntersectsWith(_bounds[p.Key])) { Remove(p.Key); return; }
+            foreach(var p in used) if(p.Value==oldest && !_prefetchView.IntersectsWith(_bounds[p.Key])) { Remove(p.Key); return; }
         }
-        private void Remove(int k) { var b = _ready[k]; _bytes -= (long)b.Width*b.Height*4; ReleaseImage(b); evictedCount++; _ready.Remove(k); used.Remove(k); }
-        private readonly List<int> evict = new List<int>();
+        private void Remove(int k) { var b = _ready[k]; try { RememberPreview(k,b); } catch (Exception ex) { LandscapeDiagnostics.Write("LANDSCAPE preview failed: " + ex.Message); } _bytes -= (long)b.Width*b.Height*4; ReleaseImage(b); evictedCount++; _ready.Remove(k); used.Remove(k); }
         public LandscapeGroundRegion(string dir) {
             _dir = dir; region = LandscapeRegion.Load(dir);
             _regionBounds = new RectangleF(region.X, region.Y, region.Width, region.Height);
@@ -148,34 +202,59 @@ namespace GameViewer.App.Render
         public void Update(ViewState v, bool firstFrame, bool visibleOnly = false)
         {
             if (_disposed) return;
-            if (_pending != null && _pending.IsCompleted)
+            if (previewJob != null && previewJob.IsCompleted) {
+                if (previewJob.Status == TaskStatus.RanToCompletion) {
+                    var b = previewJob.Result;
+                    if (!_ready.ContainsKey(previewKey) && !previews.ContainsKey(previewKey)) {
+                        previews.Add(previewKey,b); previewUsed[previewKey] = System.Diagnostics.Stopwatch.GetTimestamp(); PreviewBytes += (long)b.Width*b.Height*4;
+                    } else b.Dispose();
+                } else { var ignored = previewJob.Exception; }
+                previewJob = null;
+            }
+            foreach (var job in new List<KeyValuePair<int, Task<Bitmap>>>(_pending))
             {
-                if (_pending.Status == TaskStatus.RanToCompletion) { loadedCount++; decodeTicks += System.Diagnostics.Stopwatch.GetTimestamp() - pendingStarted; _failed.Remove(_pendingKey); missing.Remove(_pendingKey); attempts.Remove(_pendingKey); _ready[_pendingKey] = _pending.Result; _bytes += (long)_pending.Result.Width*_pending.Result.Height*4; used[_pendingKey]=System.Diagnostics.Stopwatch.GetTimestamp(); }
+                if (!job.Value.IsCompleted) continue;
+                int key = job.Key;
+                var task = job.Value;
+                if (task.Status == TaskStatus.RanToCompletion) { loadedCount++; decodeTicks += System.Diagnostics.Stopwatch.GetTimestamp() - pendingStarted[key]; _failed.Remove(key); missing.Remove(key); attempts.Remove(key); _ready[key] = task.Result; _bytes += (long)task.Result.Width*task.Result.Height*4; used[key]=System.Diagnostics.Stopwatch.GetTimestamp(); }
                 else {
-                    attempts.TryGetValue(_pendingKey, out int count);
-                    attempts[_pendingKey] = ++count;
-                    _failed[_pendingKey] = count >= 3 ? long.MaxValue : Environment.TickCount64 + 10000;
-                    LandscapeDiagnostics.Write("LANDSCAPE chunk failed path=" + region.ChunkPath(_dir,_pendingKey) + " attempt=" + count + " error=" + _pending.Exception?.GetBaseException().Message);
+                    attempts.TryGetValue(key, out int count);
+                    attempts[key] = ++count;
+                    _failed[key] = count >= 3 ? long.MaxValue : Environment.TickCount64 + 10000;
+                    LandscapeDiagnostics.Write("LANDSCAPE chunk failed path=" + region.ChunkPath(_dir,key) + " attempt=" + count + " error=" + task.Exception?.GetBaseException().Message);
                 }
-                _pending = null;
+                _pending.Remove(key); pendingStarted.Remove(key);
             }
             var view = RectangleF.FromLTRB(v.ToWorldX(0), v.ToWorldY(0), v.ToWorldX(v.Width), v.ToWorldY(v.Height));
+            if (firstFrame) {
+                if (_hasView) {
+                    _leadX = _leadX * .85f + Math.Clamp(view.X + view.Width*.5f - _visibleView.X - _visibleView.Width*.5f, -8f, 8f) * .15f;
+                    _zoomLeadX = _zoomLeadX * .8f + Math.Clamp(view.Width - _visibleView.Width, 0f, 24f) * .2f;
+                    _zoomLeadY = _zoomLeadY * .8f + Math.Clamp(view.Height - _visibleView.Height, 0f, 24f) * .2f;
+                    _leadY = _leadY * .85f + Math.Clamp(view.Y + view.Height*.5f - _visibleView.Y - _visibleView.Height*.5f, -8f, 8f) * .15f;
+                }
+                _hasView = true;
+            }
             _visibleView = view;
-            // Retain a one-chunk margin; release distant bitmaps on the render thread.
-            var keep=view; keep.Inflate(64,64);
-            evict.Clear();
-            foreach(var pair in _ready) if(!keep.IntersectsWith(_bounds[pair.Key])) evict.Add(pair.Key);
-            foreach(int key in evict) Remove(key);
-            // Prefetch a small margin inside the existing retention margin.
-            var loadView = view; if (!visibleOnly) loadView.Inflate(12,12);
-            if(firstFrame || _pending != null || !loadView.IntersectsWith(_regionBounds)) return;
+            // Keep decoded chunks until the shared LRU budget requires eviction.
+            var loadView = view;
+            {
+                float margin = Math.Clamp(GameViewer.Core.Config.EngineConfig.Current.Graphics.LandscapePrefetchMargin, 12, 96);
+                loadView.Inflate(margin + Math.Min(margin, _zoomLeadX * 12f), margin + Math.Min(margin, _zoomLeadY * 12f));
+                var ahead = loadView;
+                ahead.Offset(Math.Clamp(_leadX*24f,-margin,margin), Math.Clamp(_leadY*24f,-margin,margin));
+                loadView = RectangleF.Union(loadView,ahead);
+            }
+            _prefetchView = loadView;
+            if (visibleOnly) loadView = view;
+            if(firstFrame || !loadView.IntersectsWith(_regionBounds)) return;
             int nearest = -1;
             float bestDistance = float.MaxValue;
             float centerX = view.Left + view.Width * 0.5f, centerY = view.Top + view.Height * 0.5f;
             for (int k=0;k<region.Count;k++)
             {
                 var bounds = _bounds[k];
-                if (_ready.ContainsKey(k) || (_failed.TryGetValue(k,out long retry) && Environment.TickCount64 < retry) || !loadView.IntersectsWith(bounds)) continue;
+                if (_pending.ContainsKey(k) || _ready.ContainsKey(k) || (_failed.TryGetValue(k,out long retry) && Environment.TickCount64 < retry) || !loadView.IntersectsWith(bounds)) continue;
                 float dx = bounds.Left + bounds.Width * 0.5f - centerX;
                 float dy = bounds.Top + bounds.Height * 0.5f - centerY;
                 float distance = dx*dx + dy*dy + (view.IntersectsWith(bounds) ? 0f : 1000000f);
@@ -193,9 +272,21 @@ namespace GameViewer.App.Render
                     if (missingLogged.Add(index)) LandscapeDiagnostics.Write("LANDSCAPE missing chunk path=" + path);
                     return;
                 }
-                _pendingKey=index;
-                pendingStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-                _pending=Task.Run(() => {
+                var cfg = GameViewer.Core.Config.EngineConfig.Current.Graphics;
+                string previewPath = Path.Combine(Path.GetDirectoryName(path), "LOD", Path.GetFileName(path));
+                if (visibleOnly && cfg.LandscapePreviewFallback && cfg.LandscapePreviewCacheMiB > 0 && previewJob == null && !previews.ContainsKey(index) && previewTried.Add(index) && File.Exists(previewPath)) {
+                    previewKey = index;
+                    previewJob = Task.Run(() => {
+                        using var source = new Bitmap(previewPath);
+                        if (source.Width > 1024 || source.Height > 1024) throw new InvalidDataException("LOD dimensions");
+                        var b = new Bitmap(source.Width,source.Height,PixelFormat.Format32bppPArgb);
+                        try { using var g = Graphics.FromImage(b); g.CompositingMode = CompositingMode.SourceCopy; g.DrawImageUnscaled(source,0,0); return b; }
+                        catch { b.Dispose(); throw; }
+                    });
+                    return;
+                }
+                pendingStarted[index] = System.Diagnostics.Stopwatch.GetTimestamp();
+                _pending[index]=Task.Run(() => {
                     using (var source = new Bitmap(path))
                     {
                         if (!region.ValidSize(index,source.Width,source.Height))
@@ -226,14 +317,19 @@ namespace GameViewer.App.Render
                 (imageCache == null || !imageCache.TryGetTarget(out var previousCache) || !ReferenceEquals(previousCache, cache)))
                 imageCache = new WeakReference<ISvImageCacheRelease>(cache);
             drawn = 0;
-            foreach(var pair in _ready)
+            // Draw only one resolution per chunk, preserving authored layer order and alpha.
+            var images = new Dictionary<int, Bitmap>(_ready);
+            if (GameViewer.Core.Config.EngineConfig.Current.Graphics.LandscapePreviewFallback)
+                foreach (var p in previews) if (!images.ContainsKey(p.Key) && _visibleView.IntersectsWith(_bounds[p.Key])) images.Add(p.Key,p.Value);
+            foreach(var pair in images)
             {
                 var r=_bounds[pair.Key];
                 float l=(float)Math.Round(v.ToScreenX(r.Left)), t=(float)Math.Round(v.ToScreenY(r.Top));
                 float right=(float)Math.Round(v.ToScreenX(r.Right)), bottom=(float)Math.Round(v.ToScreenY(r.Bottom));
                 if(right<=l || bottom<=t) continue;
                 if(right<=0 || bottom<=0 || l>=v.Width || t>=v.Height) continue;
-                used[pair.Key]=System.Diagnostics.Stopwatch.GetTimestamp();
+                if (_ready.ContainsKey(pair.Key)) used[pair.Key]=System.Diagnostics.Stopwatch.GetTimestamp();
+                else previewUsed[pair.Key]=System.Diagnostics.Stopwatch.GetTimestamp();
                 var previous = g.InterpolationMode;
                 try {
                     if(previous == InterpolationMode.HighQualityBilinear && (right-l > pair.Value.Width || bottom-t > pair.Value.Height))
@@ -246,8 +342,11 @@ namespace GameViewer.App.Render
         public void Dispose()
         {
             if(_disposed) return; _disposed=true;
+            foreach(var b in previews.Values) ReleaseImage(b); previews.Clear(); previewUsed.Clear(); PreviewBytes=0;
             foreach(var b in _ready.Values) ReleaseImage(b); _ready.Clear(); used.Clear(); _bytes=0;
-            if(_pending!=null) { _ = _pending.ContinueWith(t=> { if(t.Status==TaskStatus.RanToCompletion) t.Result.Dispose(); else { var ignored=t.Exception; } },TaskScheduler.Default); _pending=null; }
+            foreach (var task in _pending.Values) { _ = task.ContinueWith(t=> { if(t.Status==TaskStatus.RanToCompletion) t.Result.Dispose(); else { var ignored=t.Exception; } },TaskScheduler.Default); }
+            _pending.Clear(); pendingStarted.Clear();
+            if (previewJob != null) { _ = previewJob.ContinueWith(t => { if (t.Status == TaskStatus.RanToCompletion) t.Result.Dispose(); else { var ignored = t.Exception; } }, TaskScheduler.Default); previewJob = null; }
         }
     }
 }

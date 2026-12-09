@@ -13,8 +13,8 @@ namespace GameViewer.App.Render
     public sealed class NpcRenderer
     {
         public const float Height = 4.6f;            // 머리 위(삿갓/모자 끝)까지의 높이(월드 단위)
-        private static float FigureScale(NpcRow n) => GameViewer.Core.Logic.ZoneTheme.CurrentZoneId == 1
-            ? (n.Id == 6 ? 1.15f : .90f) : (n.Id == 6 ? 1.4f : 1f);
+        public static float FigureScale(NpcRow n) => GameViewer.Core.Logic.ZoneTheme.CurrentZoneId == 1
+            ? (n.Id == 6 ? 1.65f : 1.40f) * GameViewer.Core.Config.CameraSettings.VisualMultiplier(GameViewer.Core.Config.EngineConfig.Current.Camera.Zone1NpcMultiplier, 1.321429f) : (n.Id == 6 ? 1.4f : 1f);
         private const float Side = 5.0f;             // 그림 정사각형의 한 변(월드 단위)
         private readonly Resources _res;
         private readonly PointF[] _kindChip = new PointF[4];
@@ -29,9 +29,11 @@ namespace GameViewer.App.Render
         public void DrawFigure(IGfx g, ViewState v, NpcRow n, long now, bool hover, float groundLift = 0f, float depthScale = 1f)
         {
             float sx = v.ToScreenX(n.X), sy = v.ToScreenY(n.Y) - v.Px(groundLift), u = v.Px(1f);
-            if (sx < -u * 4 || sy < -u * 4 || sx > v.Width + u * 4 || sy > v.Height + u * 6) return;
+            float figure = FigureScale(n);
+            if (sx < -u * 4 * figure || sy < -u * 4 || sx > v.Width + u * 4 * figure || sy > v.Height + u * 6 * figure) return;
             Color ac = Accent(n);
             float ru = u * 1.64f;
+            float shadowScale = GameViewer.Core.Logic.ZoneTheme.CurrentZoneId == 1 ? FigureScale(n) : 1f;
             depthScale = float.IsFinite(depthScale) ? Math.Clamp(depthScale, .45f, 1.5f) : 1f;
             // 발밑: 부드러운 그림자와 종류 색의 빛 고리(그 위로 작은 표식 여섯 개가 천천히 돈다)
             int sr, sg, sb; float strength, length;
@@ -40,10 +42,10 @@ namespace GameViewer.App.Render
             int contact = (int)Math.Clamp(105f * strength, 0f, 255f);
             bool hq = ShadowStyle.HqContactEnabled(v, u);
             if (hq)
-                ShadowStyle.ActorContact(g, _res, sx, sy, u * 1.12f, u * 0.30f * depthScale, 0f, 105f,
+                ShadowStyle.ActorContact(g, _res, sx, sy, u * shadowScale * 1.12f, u * shadowScale * 0.30f * depthScale, 0f, 105f,
                     v.Settings.Quality == GameViewer.Core.Logic.GfxQuality.High);
             else
-                g.FillEllipse(_res.Brush(ambient, sr, sg, sb), sx - u * 1.12f, sy - u * 0.30f * depthScale, u * 2.24f, u * 0.60f * depthScale);
+                g.FillEllipse(_res.Brush(ambient, sr, sg, sb), sx - u * shadowScale * 1.12f, sy - u * shadowScale * 0.30f * depthScale, u * shadowScale * 2.24f, u * shadowScale * 0.60f * depthScale);
             g.FillEllipse(_res.Brush(26, ac.R, ac.G, ac.B), sx - ru * 1.45f, sy - ru * 0.5f, ru * 2.9f, ru * 1.0f);
             g.DrawEllipse(_res.Pen(hover ? 230 : 110, ac.R, ac.G, ac.B, hover ? 2f : 1.2f), sx - ru * 1.45f, sy - ru * 0.5f, ru * 2.9f, ru * 1.0f);
             double spin = now / 2200.0 + n.Id;
@@ -58,7 +60,7 @@ namespace GameViewer.App.Render
 
             // 접지 그림자는 선택 고리와 분리하여 발 바로 아래에 표시한다.
             if (!hq)
-                g.FillEllipse(_res.Brush(contact, sr, sg, sb), sx - u * 0.68f, sy - u * 0.16f * depthScale, u * 1.36f, u * 0.32f * depthScale);
+                g.FillEllipse(_res.Brush(contact, sr, sg, sb), sx - u * shadowScale * 0.68f, sy - u * shadowScale * 0.16f * depthScale, u * shadowScale * 1.36f, u * shadowScale * 0.32f * depthScale);
             float side = u * Side * FigureScale(n), bob = (float)Math.Sin(now / 650.0 + n.Id * 1.7) * 0.007f;
             new DockIcons(g).DrawNpc(n.Look, new RectangleF(sx - side / 2f, sy - side * 0.94f, side, side), bob);
         }

@@ -247,11 +247,402 @@ namespace GameViewer.App.Render
                 }
             }
         }
+        // SV36R11: vegetation already represented by the R10 baked terrain. Visual only.
+        private static readonly HashSet<(string, float, float)> SvBakedVegetation = new HashSet<(string, float, float)>
+        {
+            ("bamboo_a", 182.21f, 193.48f),
+            ("bamboo_a", 186.31f, 233.02f),
+            ("bamboo_a", 187.45f, 211.33f),
+            ("bamboo_a", 188.05f, 274.22f),
+            ("bamboo_a", 189.96f, 257.53f),
+            ("bamboo_b", 183.61f, 257.64f),
+            ("bamboo_b", 185.04f, 208.28f),
+            ("bamboo_b", 203.41f, 199.62f),
+            ("bamboo_b", 208.59f, 199.13f),
+            ("bamboo_b", 237.61f, 198.87f),
+            ("bamboo_b", 294.91f, 195.64f),
+            ("bamboo_c", 184.39f, 212.98f),
+            ("bamboo_c", 184.5f, 236.61f),
+            ("bamboo_c", 187.34f, 215.48f),
+            ("bamboo_c", 188.97f, 265.62f),
+            ("bamboo_c", 191.84f, 196.07f),
+            ("bamboo_c", 198.34f, 193.76f),
+            ("bamboo_c", 210.45f, 194.62f),
+            ("bamboo_c", 262.36f, 199.56f),
+            ("bamboo_c", 290.61f, 196.63f),
+            ("bamboo_c", 300.59f, 199.39f),
+            ("bamboo_c", 309.32f, 194.66f),
+            ("bush_s3", 155.1f, 229.86f),
+            ("bush_s3", 162.91f, 218.64f),
+            ("bush_s3", 163.97f, 225.55f),
+            ("bush_s3", 168.3f, 247.36f),
+            ("bush_s3", 168.84f, 283.09f),
+            ("bush_s3", 169.65f, 235.29f),
+            ("bush_s3", 170.02f, 227.53f),
+            ("bush_s3", 170.45f, 220.29f),
+            ("bush_s3", 171.64f, 259.26f),
+            ("bush_s3", 172.42f, 250.5f),
+            ("bush_s3", 173.44f, 212.52f),
+            ("bush_s3", 178.46f, 181.31f),
+            ("bush_s3", 178.63f, 283.69f),
+            ("bush_s3", 182.37f, 252.22f),
+            ("bush_s3", 188.21f, 301.09f),
+            ("bush_s3", 190.51f, 306.96f),
+            ("bush_s3", 201.53f, 308.48f),
+            ("bush_s3", 205.52f, 311.15f),
+            ("bush_s3", 208.41f, 305.93f),
+            ("bush_s3", 224.51f, 188.34f),
+            ("bush_s3", 225f, 312.03f),
+            ("bush_s3", 229.2f, 182.74f),
+            ("bush_s3", 231.91f, 191.35f),
+            ("bush_s3", 264.78f, 181.63f),
+            ("bush_s3", 274.24f, 310.08f),
+            ("bush_s3", 279.33f, 309.53f),
+            ("bush_s3", 282.91f, 308.91f),
+            ("bush_s3", 284.74f, 299.85f),
+            ("bush_s3", 291.87f, 308.23f),
+            ("bush_s3", 294.09f, 302.38f),
+            ("bush_s3", 300.44f, 302.23f),
+            ("bush_s3", 305.46f, 311.18f),
+            ("bush_s3", 307.65f, 192.82f),
+            ("bush_s3", 312.56f, 306.11f),
+            ("bush_s3", 320.9f, 269.65f),
+            ("bush_s3", 321.69f, 239.47f),
+            ("bush_s3", 321.84f, 289.36f),
+            ("bush_s3", 322.17f, 291.7f),
+            ("bush_s3", 322.67f, 278.42f),
+            ("bush_s3", 323.85f, 298.16f),
+            ("bush_s3", 331.12f, 262.68f),
+            ("bush_s3", 331.3f, 207.33f),
+            ("bush_s3", 331.89f, 201.87f),
+            ("bush_s3", 333.75f, 257.24f),
+            ("bush_s3", 335f, 204.49f),
+            ("bush_s3", 338.64f, 261.31f),
+            ("bush_s3", 341.2f, 240.72f),
+            ("bush_s3", 343.17f, 237.96f),
+            ("bush_s3", 343.86f, 234.46f),
+            ("flowers_a", 145.36f, 236.66f),
+            ("flowers_a", 145.99f, 226.88f),
+            ("flowers_a", 150.6f, 205.62f),
+            ("flowers_a", 154.15f, 268.93f),
+            ("flowers_a", 157.05f, 227.17f),
+            ("flowers_a", 160.19f, 213.1f),
+            ("flowers_a", 163.5f, 227.96f),
+            ("flowers_a", 345.12f, 293.69f),
+            ("flowers_a", 352.5f, 196.5f),
+            ("flowers_a", 354.01f, 305.93f),
+            ("flowers_b", 145.49f, 199.8f),
+            ("flowers_b", 150.51f, 242.9f),
+            ("flowers_b", 152.16f, 231.77f),
+            ("flowers_b", 158.29f, 241.94f),
+            ("flowers_b", 161.46f, 238.01f),
+            ("flowers_b", 162.89f, 242.97f),
+            ("flowers_b", 166.73f, 230.64f),
+            ("flowers_b", 341f, 187.7f),
+            ("flowers_b", 349.85f, 300.95f),
+            ("flowers_c", 146.63f, 268.84f),
+            ("flowers_c", 151.34f, 210.87f),
+            ("flowers_c", 165.76f, 218.55f),
+            ("flowers_c", 170.13f, 257.24f),
+            ("flowers_c", 340.7f, 281.21f),
+            ("grove_flower", 337.13f, 284.34f),
+            ("grove_flower", 343.23f, 277.62f),
+            ("grove_flower", 345.9f, 182.2f),
+            ("grove_flower", 345.95f, 286.54f),
+            ("grove_flower", 351.38f, 279.72f),
+            ("grove_flower", 351.94f, 289.09f),
+            ("hunt_entry_village_decor_bush_s3_village_pink_shrub", 174f, 235f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 145.05f, 291.87f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 147.11f, 290.86f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 147.75f, 283.93f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 147.79f, 283.14f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 149.29f, 263.45f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 149.75f, 262.47f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 153.05f, 277.95f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 153.99f, 279.47f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 154.46f, 257.53f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 155.11f, 258.58f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 155.17f, 249.61f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 155.77f, 250.86f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 160.42f, 275.22f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 160.83f, 274.04f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 164.16f, 267.76f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 165.07f, 247.55f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 165.34f, 267.17f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 165.49f, 248.36f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 168.2f, 239.79f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 169.31f, 242.45f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 169.7f, 263.88f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 170.28f, 263.16f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 171f, 237f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 175.46f, 257.85f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 175.74f, 258.96f),
+            ("hunt_entry_village_decor_grove_flower_village_mixed_bed", 179f, 234f),
+            ("trail_tree_s3_village_cherry_a", 153.78f, 257.78f),
+            ("trail_tree_s3_village_cherry_a", 160.16f, 274.16f),
+            ("trail_tree_s3_village_cherry_a", 174.43f, 258.43f),
+            ("trail_tree_s3_village_cherry_b", 149.14f, 283.14f),
+            ("trail_tree_s3_village_cherry_b", 154.82f, 278.82f),
+            ("trail_tree_s3_village_cherry_b", 164.61f, 268.61f),
+            ("trail_tree_s3_village_cherry_b", 170.4f, 264.4f),
+            ("trail_tree_s3_village_cherry_c", 148.63f, 262.63f),
+            ("trail_tree_s3_village_cherry_c", 156.99f, 250.99f),
+            ("trail_tree_s3_village_cherry_c", 163.78f, 247.78f),
+            ("trail_tree_s3_village_cherry_c", 167.41f, 241.41f),
+            ("tree_s6_village_cherry_a", 186.42f, 287.89f),
+            ("tree_s6_village_cherry_a", 214.56f, 288.02f),
+            ("tree_s6_village_cherry_a", 269.95f, 199.23f),
+            ("tree_s6_village_cherry_a", 281.54f, 293.51f),
+            ("tree_s6_village_cherry_a", 287.14f, 289.99f),
+            ("tree_s6_village_cherry_a", 289.71f, 293.71f),
+            ("tree_s6_village_cherry_a", 301.64f, 290.58f),
+            ("tree_s6_village_cherry_a", 307.82f, 289.42f),
+            ("tree_s6_village_cherry_a", 311.18f, 278.61f),
+            ("tree_s6_village_cherry_a", 312.02f, 288.99f),
+            ("tree_s6_village_cherry_a", 315.39f, 222.38f),
+            ("tree_s6_village_cherry_a", 315.63f, 273.06f),
+            ("tree_s6_village_cherry_a", 316.57f, 288.56f),
+            ("tree_s6_village_cherry_b", 184.67f, 272.46f),
+            ("tree_s6_village_cherry_b", 189.19f, 235.4f),
+            ("tree_s6_village_cherry_b", 211.2f, 292.59f),
+            ("tree_s6_village_cherry_b", 219.62f, 294.71f),
+            ("tree_s6_village_cherry_b", 271.96f, 294.84f),
+            ("tree_s6_village_cherry_b", 296.78f, 291.61f),
+            ("tree_s6_village_cherry_b", 311.43f, 272.79f),
+            ("tree_s6_village_cherry_b", 311.61f, 234.25f),
+            ("tree_s6_village_cherry_b", 313.13f, 263.88f),
+            ("tree_s6_village_cherry_b", 314.56f, 218.32f),
+            ("tree_s6_village_cherry_b", 315.47f, 197.03f),
+            ("tree_s6_village_cherry_c", 184.77f, 290.97f),
+            ("tree_s6_village_cherry_c", 184.94f, 219.78f),
+            ("tree_s6_village_cherry_c", 186.46f, 253.52f),
+            ("tree_s6_village_cherry_c", 187.66f, 200.9f),
+            ("tree_s6_village_cherry_c", 190.33f, 288.49f),
+            ("tree_s6_village_cherry_c", 196.04f, 292.7f),
+            ("tree_s6_village_cherry_c", 199.82f, 295.31f),
+            ("tree_s6_village_cherry_c", 219.07f, 289.88f),
+            ("tree_s6_village_cherry_c", 228.5f, 295.2f),
+            ("tree_s6_village_cherry_c", 230.91f, 193.99f),
+            ("tree_s6_village_cherry_c", 304.64f, 296.57f),
+            ("tree_s6_village_cherry_c", 311.2f, 215.75f),
+            ("tree_s6_village_cherry_c", 311.87f, 209.27f),
+            ("tree_s6_village_cherry_c", 312.15f, 225.81f),
+            ("tree_s6_village_cherry_c", 312.18f, 230.49f),
+            ("tree_s6_village_cherry_c", 312.52f, 199.12f),
+            ("tree_s6_village_cherry_c", 313.88f, 252.91f),
+            ("tree_s6_village_cherry_c", 314.21f, 293.02f),
+            ("tree_s6_village_cherry_c", 315.53f, 256.76f),
+            ("tree_s6_village_cherry_c", 316.6f, 239.16f),
+            ("village_decor_bush_s3_village_pink_shrub", 159.92f, 232.74f),
+            ("village_decor_bush_s3_village_pink_shrub", 160.61f, 203.08f),
+            ("village_decor_bush_s3_village_pink_shrub", 166.93f, 282.13f),
+            ("village_decor_bush_s3_village_pink_shrub", 168.21f, 285.41f),
+            ("village_decor_bush_s3_village_pink_shrub", 172.77f, 276.65f),
+            ("village_decor_bush_s3_village_pink_shrub", 173.56f, 190.35f),
+            ("village_decor_bush_s3_village_pink_shrub", 174.56f, 252.69f),
+            ("village_decor_bush_s3_village_pink_shrub", 175.4f, 186.61f),
+            ("village_decor_bush_s3_village_pink_shrub", 177.88f, 246.34f),
+            ("village_decor_bush_s3_village_pink_shrub", 178.58f, 301.56f),
+            ("village_decor_bush_s3_village_pink_shrub", 178.93f, 274.13f),
+            ("village_decor_bush_s3_village_pink_shrub", 181.1f, 220.29f),
+            ("village_decor_bush_s3_village_pink_shrub", 181.64f, 312.71f),
+            ("village_decor_bush_s3_village_pink_shrub", 183.08f, 303.56f),
+            ("village_decor_bush_s3_village_pink_shrub", 183.43f, 305.46f),
+            ("village_decor_bush_s3_village_pink_shrub", 184.55f, 188.65f),
+            ("village_decor_bush_s3_village_pink_shrub", 184.93f, 311.45f),
+            ("village_decor_bush_s3_village_pink_shrub", 190.77f, 189.39f),
+            ("village_decor_bush_s3_village_pink_shrub", 191.61f, 299.4f),
+            ("village_decor_bush_s3_village_pink_shrub", 196.09f, 303.99f),
+            ("village_decor_bush_s3_village_pink_shrub", 201.76f, 311.59f),
+            ("village_decor_bush_s3_village_pink_shrub", 205.77f, 184.12f),
+            ("village_decor_bush_s3_village_pink_shrub", 212.07f, 187.03f),
+            ("village_decor_bush_s3_village_pink_shrub", 220.73f, 185.77f),
+            ("village_decor_bush_s3_village_pink_shrub", 224.63f, 304.57f),
+            ("village_decor_bush_s3_village_pink_shrub", 234.28f, 192.18f),
+            ("village_decor_bush_s3_village_pink_shrub", 236.1f, 300.2f),
+            ("village_decor_bush_s3_village_pink_shrub", 276.09f, 305.12f),
+            ("village_decor_bush_s3_village_pink_shrub", 277.32f, 183.81f),
+            ("village_decor_bush_s3_village_pink_shrub", 290.04f, 184.36f),
+            ("village_decor_bush_s3_village_pink_shrub", 293.63f, 181.52f),
+            ("village_decor_bush_s3_village_pink_shrub", 305.84f, 300.52f),
+            ("village_decor_bush_s3_village_pink_shrub", 312.2f, 297.99f),
+            ("village_decor_bush_s3_village_pink_shrub", 315.6f, 186.61f),
+            ("village_decor_bush_s3_village_pink_shrub", 320.47f, 310.5f),
+            ("village_decor_bush_s3_village_pink_shrub", 324.16f, 307.52f),
+            ("village_decor_bush_s3_village_pink_shrub", 326.23f, 278.37f),
+            ("village_decor_bush_s3_village_pink_shrub", 327.02f, 286.94f),
+            ("village_decor_bush_s3_village_pink_shrub", 327.98f, 209.55f),
+            ("village_decor_bush_s3_village_pink_shrub", 329f, 297.51f),
+            ("village_decor_bush_s3_village_pink_shrub", 330.11f, 200.06f),
+            ("village_decor_bush_s3_village_pink_shrub", 330.96f, 298.96f),
+            ("village_decor_bush_s3_village_pink_shrub", 331.73f, 198.25f),
+            ("village_decor_bush_s3_village_pink_shrub", 331.85f, 235.22f),
+            ("village_decor_bush_s3_village_pink_shrub", 332.76f, 196.51f),
+            ("village_decor_bush_s3_village_pink_shrub", 333.26f, 215.92f),
+            ("village_decor_bush_s3_village_pink_shrub", 334.22f, 233.58f),
+            ("village_decor_bush_s3_village_pink_shrub", 335.29f, 201.65f),
+            ("village_decor_bush_s3_village_pink_shrub", 335.47f, 237.47f),
+            ("village_decor_bush_s3_village_pink_shrub", 337.08f, 208.09f),
+            ("village_decor_bush_s3_village_pink_shrub", 337.68f, 200.25f),
+            ("village_decor_bush_s3_village_pink_shrub", 343.91f, 229.97f),
+            ("village_decor_flowers_a", 159.13f, 230.17f),
+            ("village_decor_flowers_a", 161.49f, 207.72f),
+            ("village_decor_flowers_a", 162.57f, 261.24f),
+            ("village_decor_flowers_a", 163.55f, 233.93f),
+            ("village_decor_flowers_a", 165.84f, 255.78f),
+            ("village_decor_flowers_a", 166.43f, 209.72f),
+            ("village_decor_flowers_a", 168.5f, 207.27f),
+            ("village_decor_flowers_a", 168.63f, 276.48f),
+            ("village_decor_flowers_a", 168.7f, 291.69f),
+            ("village_decor_flowers_a", 169.41f, 274.03f),
+            ("village_decor_flowers_a", 171.02f, 245.13f),
+            ("village_decor_flowers_a", 171.72f, 187.2f),
+            ("village_decor_flowers_a", 172.68f, 183.52f),
+            ("village_decor_flowers_a", 174.4f, 280.46f),
+            ("village_decor_flowers_a", 175.37f, 278.29f),
+            ("village_decor_flowers_a", 177.33f, 256.25f),
+            ("village_decor_flowers_a", 179.77f, 185.26f),
+            ("village_decor_flowers_a", 180.04f, 182.67f),
+            ("village_decor_flowers_a", 181.47f, 284.3f),
+            ("village_decor_flowers_a", 182.36f, 298.56f),
+            ("village_decor_flowers_a", 189.73f, 185.04f),
+            ("village_decor_flowers_a", 190.64f, 311.2f),
+            ("village_decor_flowers_a", 191.19f, 191.85f),
+            ("village_decor_flowers_a", 191.73f, 304.89f),
+            ("village_decor_flowers_a", 193.15f, 306.84f),
+            ("village_decor_flowers_a", 196.58f, 184.71f),
+            ("village_decor_flowers_a", 199.18f, 187.11f),
+            ("village_decor_flowers_a", 202.64f, 301.79f),
+            ("village_decor_flowers_a", 204.68f, 180.99f),
+            ("village_decor_flowers_a", 215.97f, 187.18f),
+            ("village_decor_flowers_a", 270.24f, 299.66f),
+            ("village_decor_flowers_a", 279.38f, 307.3f),
+            ("village_decor_flowers_a", 281.7f, 186.34f),
+            ("village_decor_flowers_a", 284.36f, 191.44f),
+            ("village_decor_flowers_a", 285.15f, 185.94f),
+            ("village_decor_flowers_a", 288.45f, 306.22f),
+            ("village_decor_flowers_a", 289.35f, 190.8f),
+            ("village_decor_flowers_a", 296.16f, 185.95f),
+            ("village_decor_flowers_a", 296.39f, 305.12f),
+            ("village_decor_flowers_a", 308.21f, 300.08f),
+            ("village_decor_flowers_a", 315.02f, 181.06f),
+            ("village_decor_flowers_a", 317.96f, 298.75f),
+            ("village_decor_flowers_a", 321.32f, 219.19f),
+            ("village_decor_flowers_a", 326.15f, 239.7f),
+            ("village_decor_flowers_a", 326.29f, 208.39f),
+            ("village_decor_flowers_a", 328.62f, 205.62f),
+            ("village_decor_flowers_a", 328.66f, 268.33f),
+            ("village_decor_flowers_a", 329.03f, 230.69f),
+            ("village_decor_flowers_a", 329.61f, 301.57f),
+            ("village_decor_flowers_a", 330.3f, 238.55f),
+            ("village_decor_flowers_a", 333.16f, 209.34f),
+            ("village_decor_flowers_a", 336.64f, 229.34f),
+            ("village_decor_flowers_a", 339.13f, 238.81f),
+            ("village_decor_flowers_c", 156.77f, 224.66f),
+            ("village_decor_flowers_c", 160.25f, 221.88f),
+            ("village_decor_flowers_c", 161.4f, 224.87f),
+            ("village_decor_flowers_c", 161.41f, 246.01f),
+            ("village_decor_flowers_c", 167.51f, 244.97f),
+            ("village_decor_flowers_c", 167.78f, 220.93f),
+            ("village_decor_flowers_c", 169.19f, 254.9f),
+            ("village_decor_flowers_c", 170f, 189.69f),
+            ("village_decor_flowers_c", 173.45f, 248.23f),
+            ("village_decor_flowers_c", 173.72f, 207.96f),
+            ("village_decor_flowers_c", 178.43f, 251.12f),
+            ("village_decor_flowers_c", 178.44f, 219.16f),
+            ("village_decor_flowers_c", 178.81f, 243.92f),
+            ("village_decor_flowers_c", 179.89f, 278.54f),
+            ("village_decor_flowers_c", 181.41f, 238.97f),
+            ("village_decor_flowers_c", 182.53f, 262.52f),
+            ("village_decor_flowers_c", 185.94f, 181.25f),
+            ("village_decor_flowers_c", 193.64f, 187.76f),
+            ("village_decor_flowers_c", 196.41f, 307.61f),
+            ("village_decor_flowers_c", 197.18f, 312.78f),
+            ("village_decor_flowers_c", 197.2f, 309.92f),
+            ("village_decor_flowers_c", 200.27f, 303.74f),
+            ("village_decor_flowers_c", 202.57f, 183.49f),
+            ("village_decor_flowers_c", 203.14f, 186.8f),
+            ("village_decor_flowers_c", 205.88f, 304.16f),
+            ("village_decor_flowers_c", 206.28f, 300.92f),
+            ("village_decor_flowers_c", 214.99f, 182.4f),
+            ("village_decor_flowers_c", 217.88f, 190.18f),
+            ("village_decor_flowers_c", 220.46f, 191.61f),
+            ("village_decor_flowers_c", 226.04f, 181.57f),
+            ("village_decor_flowers_c", 280.29f, 298.4f),
+            ("village_decor_flowers_c", 283.26f, 306.34f),
+            ("village_decor_flowers_c", 294.74f, 306.48f),
+            ("village_decor_flowers_c", 308.45f, 183.68f),
+            ("village_decor_flowers_c", 317.55f, 210.98f),
+            ("village_decor_flowers_c", 318.71f, 296.35f),
+            ("village_decor_flowers_c", 321.37f, 272.04f),
+            ("village_decor_flowers_c", 322.05f, 295.45f),
+            ("village_decor_flowers_c", 322.15f, 300.25f),
+            ("village_decor_flowers_c", 322.88f, 305.79f),
+            ("village_decor_flowers_c", 323.85f, 267.64f),
+            ("village_decor_flowers_c", 326.55f, 292.99f),
+            ("village_decor_flowers_c", 327.35f, 255.43f),
+            ("village_decor_flowers_c", 328.75f, 197.94f),
+            ("village_decor_flowers_c", 331.26f, 258.78f),
+            ("village_decor_flowers_c", 331.79f, 213.43f),
+            ("village_decor_flowers_c", 332.2f, 240.98f),
+            ("village_decor_flowers_c", 332.81f, 230.99f),
+            ("village_decor_flowers_c", 333.11f, 289.94f),
+            ("village_decor_flowers_c", 336.3f, 213.96f),
+            ("village_decor_flowers_c", 337.33f, 265.45f),
+            ("village_decor_grove_flower_village_mixed_bed", 155.24f, 219.18f),
+            ("village_decor_grove_flower_village_mixed_bed", 157.82f, 220.73f),
+            ("village_decor_grove_flower_village_mixed_bed", 161.9f, 230.45f),
+            ("village_decor_grove_flower_village_mixed_bed", 162.54f, 205.53f),
+            ("village_decor_grove_flower_village_mixed_bed", 162.93f, 256.29f),
+            ("village_decor_grove_flower_village_mixed_bed", 163.54f, 208.98f),
+            ("village_decor_grove_flower_village_mixed_bed", 165.35f, 205.15f),
+            ("village_decor_grove_flower_village_mixed_bed", 165.98f, 228.27f),
+            ("village_decor_grove_flower_village_mixed_bed", 169.22f, 232.92f),
+            ("village_decor_grove_flower_village_mixed_bed", 170.12f, 208.66f),
+            ("village_decor_grove_flower_village_mixed_bed", 170.43f, 299.67f),
+            ("village_decor_grove_flower_village_mixed_bed", 170.94f, 286.46f),
+            ("village_decor_grove_flower_village_mixed_bed", 171.05f, 214.07f),
+            ("village_decor_grove_flower_village_mixed_bed", 173.79f, 227.49f),
+            ("village_decor_grove_flower_village_mixed_bed", 178.94f, 195.96f),
+            ("village_decor_grove_flower_village_mixed_bed", 179.39f, 224.55f),
+            ("village_decor_grove_flower_village_mixed_bed", 180.31f, 260.77f),
+            ("village_decor_grove_flower_village_mixed_bed", 182.24f, 264.9f),
+            ("village_decor_grove_flower_village_mixed_bed", 188.95f, 309.44f),
+            ("village_decor_grove_flower_village_mixed_bed", 192.69f, 185.32f),
+            ("village_decor_grove_flower_village_mixed_bed", 192.93f, 182.27f),
+            ("village_decor_grove_flower_village_mixed_bed", 197.34f, 182.38f),
+            ("village_decor_grove_flower_village_mixed_bed", 199f, 301.43f),
+            ("village_decor_grove_flower_village_mixed_bed", 206.17f, 307.21f),
+            ("village_decor_grove_flower_village_mixed_bed", 217.4f, 310.79f),
+            ("village_decor_grove_flower_village_mixed_bed", 220.69f, 182.98f),
+            ("village_decor_grove_flower_village_mixed_bed", 263.47f, 310.07f),
+            ("village_decor_grove_flower_village_mixed_bed", 265.86f, 300.29f),
+            ("village_decor_grove_flower_village_mixed_bed", 307.07f, 312.75f),
+            ("village_decor_grove_flower_village_mixed_bed", 318.77f, 260.19f),
+            ("village_decor_grove_flower_village_mixed_bed", 320.43f, 180.93f),
+            ("village_decor_grove_flower_village_mixed_bed", 320.88f, 212.51f),
+            ("village_decor_grove_flower_village_mixed_bed", 321.84f, 260.76f),
+            ("village_decor_grove_flower_village_mixed_bed", 322.89f, 263.27f),
+            ("village_decor_grove_flower_village_mixed_bed", 326.34f, 271.41f),
+            ("village_decor_grove_flower_village_mixed_bed", 328f, 243f),
+            ("village_decor_grove_flower_village_mixed_bed", 328.68f, 285.89f),
+            ("village_decor_grove_flower_village_mixed_bed", 329.58f, 203.04f),
+            ("village_decor_grove_flower_village_mixed_bed", 330.57f, 277.13f),
+            ("village_decor_grove_flower_village_mixed_bed", 331.72f, 228.57f),
+            ("village_decor_grove_flower_village_mixed_bed", 335.6f, 271.12f),
+            ("village_decor_grove_flower_village_mixed_bed", 336.44f, 232.45f),
+        };
+
         private void TestCandidate(int i, float x0, float y0, float x1, float y1, List<int> into)
         {
             if (_seen[i] == _queryStamp) return;
             _seen[i] = _queryStamp;
             LastCandidateCount++;
+            if (_svEnabled && _map.ZoneId == 1)
+            {
+                var obj = _map.Objects[i];
+                if (SvBakedVegetation.Contains((obj.Template, obj.X, obj.Y))) return;
+            }
             if (float.IsNaN(_bx0[i]) || _bx1[i] < x0 || _bx0[i] > x1 || _by1[i] < y0 || _by0[i] > y1) return;
             into.Add(i);
         }
@@ -260,6 +651,7 @@ namespace GameViewer.App.Render
         {
             _map = map; _res = res;
             _svDir = Path.Combine(dir, "Zone1", "Ground", "StartingVillageConcept");
+            LoadSvLayout();
             _svEnabled = map.ZoneId == 1 && (File.Exists(Path.Combine(_svDir, "Foreground", "00.png")) || File.Exists(Path.Combine(_svDir, "Atlases", "Atlas_Foreground.png")));
             TerrainHeights = TerrainHeightMap.Load(dir, checked((int)map.ZoneId), map.Width, map.Height, map.TileSize);
             ValleyWalk = ValleyWalkPreview.Load(dir, checked((int)map.ZoneId));
@@ -652,7 +1044,7 @@ namespace GameViewer.App.Render
         private readonly bool _svEnabled;
         private Bitmap[] _svForeground;
         private bool _svAttempted;
-        private static readonly float[][] SvBounds = {
+        private static readonly float[][] SvDefaultBounds = {
             new float[] { 232.625f, 190f, 37.0625f, 17.3125f, 207.875f },
             new float[] { 185.375f, 214.125f, 24.6875f, 24.0625f, 237.75f },
             new float[] { 288.625f, 209.875f, 29.1875f, 27.4375f, 237.125f },
@@ -662,6 +1054,58 @@ namespace GameViewer.App.Render
             new float[] { 196.125f, 271.5f, 19.0625f, 19.3125f, 290.625f },
             new float[] { 296.375f, 270.25f, 23.625f, 20.5625f, 290.625f }
         };
+        // SV36R8: one authored coordinate source for foreground and water effects.
+        private float[][] SvBounds = SvDefaultBounds;
+        private Rectangle[] SvForegroundRects = SvDefaultForegroundRects;
+        private static readonly float[] SvDefaultFountain = { 240f, 225.5f, 20f, 13.25f };
+        private static readonly float[] SvDefaultFall = { 300.625f, 190f, 11.25f, 14f };
+        private float[] _svFountain = SvDefaultFountain, _svFall = SvDefaultFall;
+        private static float SvRemap(float value, float[] source, float[] target, int axis)
+            => target[axis] + (value-source[axis])*target[axis+2]/source[axis+2];
+        private static float[] SvReadRow(System.Text.Json.JsonElement element, int length)
+        {
+            if (element.GetArrayLength() != length) throw new InvalidDataException("SV layout row length");
+            var result = new float[length];
+            for (int i=0;i<length;i++) {
+                result[i]=element[i].GetSingle();
+                if (!float.IsFinite(result[i])) throw new InvalidDataException("SV layout non-finite coordinate");
+            }
+            if (result[0]<0 || result[1]<0 || result[2]<=0 || result[3]<=0 ||
+                result[0]+result[2]>500 || result[1]+result[3]>500)
+                throw new InvalidDataException("SV layout world bounds");
+            return result;
+        }
+        private bool _svUseRasterWaterFrames = true;
+        private void LoadSvLayout()
+        {
+            if (_map.ZoneId != 1) return;
+            string path=Path.Combine(_svDir,"RenderLayout.json");
+            if (!File.Exists(path)) return;
+            try {
+                using var doc=System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+                var root=doc.RootElement;
+                if (root.GetProperty("Version").GetInt32()!=1) throw new InvalidDataException("SV layout version");
+                var entries=root.GetProperty("Foreground");
+                if (entries.GetArrayLength()!=SvDefaultBounds.Length) throw new InvalidDataException("SV foreground count");
+                var bounds=new float[entries.GetArrayLength()][];
+                var rects=new Rectangle[bounds.Length];
+                using var atlas=new Bitmap(Path.Combine(_svDir,"Atlases","Atlas_Foreground.png"));
+                for (int i=0;i<bounds.Length;i++) {
+                    bounds[i]=SvReadRow(entries[i].GetProperty("World"),5);
+                    var b=bounds[i];
+                    if (b[4]<b[1] || b[4]>b[1]+b[3]+1f) throw new InvalidDataException("SV foreground depth");
+                    var r=entries[i].GetProperty("Atlas");
+                    if (r.GetArrayLength()!=4) throw new InvalidDataException("SV atlas row");
+                    rects[i]=new Rectangle(r[0].GetInt32(),r[1].GetInt32(),r[2].GetInt32(),r[3].GetInt32());
+                    if (rects[i].Width<=0 || rects[i].Height<=0 || !new Rectangle(0,0,atlas.Width,atlas.Height).Contains(rects[i]))
+                        throw new InvalidDataException("SV atlas bounds");
+                }
+                var fountain=SvReadRow(root.GetProperty("Fountain"),4);
+                var fall=SvReadRow(root.GetProperty("Waterfall"),4);
+                bool useRaster = !root.TryGetProperty("UseRasterWaterFrames", out var raster) || raster.GetBoolean();
+                SvBounds=bounds; SvForegroundRects=rects; _svFountain=fountain; _svFall=fall; _svUseRasterWaterFrames=useRaster;
+            } catch (Exception ex) { LandscapeDiagnostics.Write("SV layout rejected; legacy coordinates retained: "+ex.Message); }
+        }
         private Bitmap[] _nwForeground;
         private bool _nwForegroundAttempted;
         private static readonly float[][] NwForegroundBounds = {
@@ -675,16 +1119,73 @@ namespace GameViewer.App.Render
             new float[] { 131.875f, 18.875f, 21.125f, 21.625f, 40f }
         };
         public int NorthwestForegroundCount => _map.ZoneId == 1 ? NwForegroundBounds.Length + (_svEnabled ? SvBounds.Length : 0) : 0;
-        public float[] NorthwestForegroundBounds(int index) => index < NwForegroundBounds.Length ? NwForegroundBounds[index] : SvBounds[index-NwForegroundBounds.Length];
-        private readonly float[] _svFade = new float[SvBounds.Length];
-        private readonly long[] _svFadeTime = new long[SvBounds.Length];
-        private readonly bool[] _svFadeSeen = new bool[SvBounds.Length];
-        private ImageAttributes SvForegroundFade(int index, float heroX, float heroY, long now)
+        public float[] NorthwestForegroundBounds(int index)
+        {
+            if (index < NwForegroundBounds.Length) return NwForegroundBounds[index];
+            var b = SvBounds[index-NwForegroundBounds.Length];
+            if (index-NwForegroundBounds.Length != 7) return b;
+            float x = Math.Min(b[0], 318.375f), y = Math.Min(b[1], 183f);
+            return new float[] { x, y, Math.Max(b[0]+b[2],343.375f)-x, Math.Max(b[1]+b[3],208f)-y, b[4] };
+        }
+        private readonly float[] _svFade = new float[SvDefaultBounds.Length];
+        private readonly long[] _svFadeTime = new long[SvDefaultBounds.Length];
+        private readonly bool[] _svFadeSeen = new bool[SvDefaultBounds.Length];
+        // SV36R14: sample the authored alpha mask, not the rectangular sprite bounds.
+        private const int SvMaskSize = 32;
+        private bool[][] _svOcclusionMasks;
+        private void EnsureSvOcclusionMasks()
+        {
+            if (_svOcclusionMasks != null) return;
+            _svOcclusionMasks = new bool[SvBounds.Length][];
+            Bitmap atlas = null;
+            try { atlas = new Bitmap(Path.Combine(_svDir, "Atlases", "Atlas_Foreground.png")); }
+            catch (Exception) { /* Individual foreground files remain a fallback. */ }
+            try {
+                for (int i = 0; i < SvBounds.Length; i++) {
+                    Bitmap individual = null;
+                    try {
+                        var r = SvForegroundRects[i];
+                        Bitmap source = atlas;
+                        if (source == null || r.X < 0 || r.Y < 0 || r.Right > source.Width || r.Bottom > source.Height) {
+                            individual = new Bitmap(Path.Combine(_svDir, "Foreground", $"{i:D2}.png"));
+                            source = individual;
+                            r = new Rectangle(0, 0, source.Width, source.Height);
+                        }
+                        var mask = new bool[SvMaskSize * SvMaskSize];
+                        for (int y = 0; y < SvMaskSize; y++)
+                            for (int x = 0; x < SvMaskSize; x++) {
+                                int px = r.X + Math.Min(r.Width - 1, (int)((x + .5f) * r.Width / SvMaskSize));
+                                int py = r.Y + Math.Min(r.Height - 1, (int)((y + .5f) * r.Height / SvMaskSize));
+                                mask[y * SvMaskSize + x] = source.GetPixel(px, py).A >= 96;
+                            }
+                        _svOcclusionMasks[i] = mask;
+                    } catch (Exception ex) { Console.Error.WriteLine("SV occlusion mask " + i + ": " + ex.Message); }
+                    finally { individual?.Dispose(); }
+                }
+            } finally { atlas?.Dispose(); }
+        }
+        private bool SvHeroOverlapsForeground(int index, float x, float y)
         {
             var b = SvBounds[index];
-            bool behind = float.IsFinite(heroX) && float.IsFinite(heroY) &&
-                heroX >= b[0] - .5f && heroX <= b[0] + b[2] + .5f &&
-                heroY >= b[1] && heroY <= b[4];
+            if (!float.IsFinite(x) || !float.IsFinite(y) || y >= b[4] ||
+                x < b[0] - 1f || x > b[0] + b[2] + 1f || y < b[1] || y - 4f > b[1] + b[3]) return false;
+            EnsureSvOcclusionMasks();
+            var mask = _svOcclusionMasks[index];
+            if (mask == null) return true;
+            // Approximate the visible actor body above its ground contact.
+            for (int iy = 0; iy <= 4; iy++)
+                for (int ix = -1; ix <= 1; ix++) {
+                    float u = (x + ix * .75f - b[0]) / b[2];
+                    float v = (y - iy - b[1]) / b[3];
+                    if (u < 0f || u >= 1f || v < 0f || v >= 1f) continue;
+                    if (mask[(int)(v * SvMaskSize) * SvMaskSize + (int)(u * SvMaskSize)]) return true;
+                }
+            return false;
+        }
+        public bool IsStartingVillageForeground(int index) => _svEnabled && index >= NwForegroundBounds.Length && index < NorthwestForegroundCount;
+        private ImageAttributes SvForegroundFade(int index, float heroX, float heroY, long now)
+        {
+            bool behind = SvHeroOverlapsForeground(index, heroX, heroY);
             float target = behind ? .35f : 1f;
             long dt = now - _svFadeTime[index];
             float alpha = _svFade[index];
@@ -786,7 +1287,7 @@ namespace GameViewer.App.Render
             new Rectangle(756,700,180,224),
             new Rectangle(944,700,180,224),
         };
-        private static readonly Rectangle[] SvForegroundRects = {
+        private static readonly Rectangle[] SvDefaultForegroundRects = {
             new Rectangle(4,4,593,277),
             new Rectangle(4,289,395,385),
             new Rectangle(407,289,467,439),
@@ -829,6 +1330,12 @@ namespace GameViewer.App.Render
             TrimSvPage(g, now, _svFountainSeen, ref _svFountainAtlas, ref _svFountainAtlasAttempted, ref _svFountainFrames, ref _svFountainAttempted);
             TrimSvPage(g, now, _svFallSeen, ref _svFallAtlas, ref _svFallAtlasAttempted, ref _svFallFrames, ref _svFallAttempted);
             TrimSvPage(g, now, _svForegroundSeen, ref _svForegroundAtlas, ref _svForegroundAtlasAttempted, ref _svForeground, ref _svAttempted);
+            // Keep in-flight loads owned by the scene; retire only completed frames.
+            if (_svWheelFrames != null && now - _svWheelSeen >= SvIdleMs) {
+                foreach (var frame in _svWheelFrames) ReleaseSvImage(g, frame);
+                _svWheelFrames = null;
+                _svWheelAttempted = false;
+            }
         }
         private bool TryDrawSvAtlas(IGfx g, ViewState v, string folder, Rectangle[] rects, int index,
             float x, float y, float w, float h, ref Bitmap atlas, ref bool attempted, ImageAttributes attributes = null)
@@ -860,10 +1367,14 @@ namespace GameViewer.App.Render
             if (!_svEnabled || index < 0 || index >= SvBounds.Length) return;
             var bounds = SvBounds[index];
             if (v.ToWorldX(v.Width) < bounds[0] || v.ToWorldX(0) > bounds[0]+bounds[2] ||
-                v.ToWorldY(v.Height) < bounds[1] || v.ToWorldY(0) > bounds[1]+bounds[3]) return;
+                v.ToWorldY(v.Height) < bounds[1] || v.ToWorldY(0) > bounds[1]+bounds[3]) {
+                
+                return;
+            }
             _svForegroundSeen = Environment.TickCount64;
             var fade = SvForegroundFade(index, heroX, heroY, now);
-            if (TryDrawSvAtlas(g,v,"Foreground",SvForegroundRects,index,bounds[0],bounds[1],bounds[2],bounds[3],ref _svForegroundAtlas,ref _svForegroundAtlasAttempted,fade)) return;
+            if (index == 7 && TryDrawSvWheel(g, v, fade)) return;
+            if (TryDrawSvAtlas(g,v,"Foreground",SvForegroundRects,index,bounds[0],bounds[1],bounds[2],bounds[3],ref _svForegroundAtlas,ref _svForegroundAtlasAttempted,fade)) {  return; }
             if (!_svAttempted) {
                 _svAttempted = true; _svForeground = new Bitmap[SvBounds.Length];
                 for (int i=0; i<SvBounds.Length; i++) try {
@@ -871,11 +1382,16 @@ namespace GameViewer.App.Render
                         _svForeground[i] = src.Clone(new Rectangle(0,0,src.Width,src.Height), PixelFormat.Format32bppArgb);
                 } catch (Exception ex) { Console.Error.WriteLine("SV foreground: " + ex.Message); }
             }
-            if (_svForeground[index] == null) return;
+            if (_svForeground[index] == null) {  return; }
             var b = SvBounds[index]; float x=v.ToScreenX(b[0]), y=v.ToScreenY(b[1]);
             var image = _svForeground[index];
-            g.DrawImage(image, new RectangleF(x,y,v.ToScreenX(b[0]+b[2])-x,v.ToScreenY(b[1]+b[3])-y),
-                new RectangleF(0,0,image.Width,image.Height), GraphicsUnit.Pixel, fade);
+            var mode = g.CompositingMode;
+            try {
+                g.CompositingMode = CompositingMode.SourceOver;
+                g.DrawImage(image, new RectangleF(x,y,v.ToScreenX(b[0]+b[2])-x,v.ToScreenY(b[1]+b[3])-y),
+                    new RectangleF(0,0,image.Width,image.Height), GraphicsUnit.Pixel, fade);
+            } finally { g.CompositingMode = mode; }
+            
         }
         // SV10: masked water texture loops, loaded only when the effect enters view.
         private Bitmap[] _svFountainFrames, _svFallFrames;
@@ -919,16 +1435,29 @@ namespace GameViewer.App.Render
         }
         private void DrawSvWater(IGfx g, ViewState v, long now)
         {
-            if (!_svEnabled || !v.Settings.DrawAir || v.Settings.Quality == GfxQuality.Low || v.Scale < 3) return;
-            DrawSvFrame(g, v, now, "FountainFrames", 240.0f, 225.5f, 20.0f, 13.25f, ref _svFountainFrames, ref _svFountainAttempted);
-            DrawSvFrame(g, v, now, "WaterfallFrames", 300.625f, 190.0f, 11.25f, 14.0f, ref _svFallFrames, ref _svFallAttempted);
+            if (!_svEnabled) return;
+            if (_svUseRasterWaterFrames) DrawSvFrame(g, v, now, "FountainFrames", _svFountain[0], _svFountain[1], _svFountain[2], _svFountain[3], ref _svFountainFrames, ref _svFountainAttempted);
+            if (_svUseRasterWaterFrames) DrawSvFrame(g, v, now, "WaterfallFrames", _svFall[0], _svFall[1], _svFall[2], _svFall[3], ref _svFallFrames, ref _svFallAttempted);
+            PrefetchSvWheel(v);
+            DrawSvSourceLake(g, v, now);
+            DrawSvUpperValley(g, v, now);
+            if (!_svUseRasterWaterFrames)
+            {
+                DrawSvMaskedFall(g, v, now);
+                DrawSvIntegratedWater(g, v, now);
+                DrawSvImpactMist(g, v, now);
+                return;
+            }
             float scale=(float)v.Scale;
             // Anchors measured against the 140 x 110 landscape, not the old plaza.
             float[,] jets = { {250f,228f,250f,237f}, {247f,231f,244f,237f},
                 {253f,231f,256f,237f}, {250f,234f,250f,239f},
                 {305f,192f,302f,202f}, {307f,192f,305f,202f}, {309f,192f,308f,202f} };
             for (int j=0;j<jets.GetLength(0);j++) {
-                float ax=jets[j,0], ay=jets[j,1], bx=jets[j,2], by=jets[j,3];
+                var source = j < 4 ? SvDefaultFountain : SvDefaultFall;
+                var target = j < 4 ? _svFountain : _svFall;
+                float ax=SvRemap(jets[j,0],source,target,0), ay=SvRemap(jets[j,1],source,target,1),
+                    bx=SvRemap(jets[j,2],source,target,0), by=SvRemap(jets[j,3],source,target,1);
                 if (v.ToWorldX(v.Width)<Math.Min(ax,bx)-2 || v.ToWorldX(0)>Math.Max(ax,bx)+2 ||
                     v.ToWorldY(v.Height)<ay-2 || v.ToWorldY(0)>by+2) continue;
                 for (int i=0;i<5 && _particleBudget>0;i++) {
@@ -941,12 +1470,333 @@ namespace GameViewer.App.Render
                 }
             }
             for (int k=0;k<2;k++) {
-                float wx=k==0?250f:305f, wy=k==0?237f:203f;
+                var source = k == 0 ? SvDefaultFountain : SvDefaultFall;
+                var target = k == 0 ? _svFountain : _svFall;
+                float wx=SvRemap(k==0?250f:305f,source,target,0), wy=SvRemap(k==0?237f:203f,source,target,1);
                 if (v.ToWorldX(v.Width)<wx-5 || v.ToWorldX(0)>wx+5 || v.ToWorldY(v.Height)<wy-3 || v.ToWorldY(0)>wy+3) continue;
                 for (int i=0;i<4 && _particleBudget>0;i++) {
                     float f=(float)((now/1300.0+i/4.0)%1.0), r=(.4f+f*3f)*scale;
                     g.DrawArc(_res.Pen((int)(85*(1-f)),210,247,255,1f),v.ToScreenX(wx)-r,v.ToScreenY(wy)-r*.25f,r*2,r*.5f,0,360);
                     _particleBudget--;
+                }
+            }
+            DrawSvImpactMist(g, v, now);
+        }
+        // SV44R7D: bounded, world-anchored impact droplets; independent of combat particle budget.
+        private void DrawSvImpactMist(IGfx g, ViewState v, long now)
+        {
+            float scale = (float)v.Scale;
+            if (scale < 3f) return;
+            for (int j = 2; j <= 3; j++)
+            {
+                float x = v.ToScreenX(SvIntegratedPools[j,0]);
+                float y = v.ToScreenY(SvIntegratedPools[j,1]);
+                float spread = SvIntegratedPools[j,2] * scale;
+                if (x + spread < 0 || x - spread > v.Width || y + spread < 0 || y - spread > v.Height) continue;
+                for (int i = 0; i < 9; i++)
+                {
+                    double phase = now / (720.0 + i * 37.0) + i * .618 + j * .21;
+                    float t = (float)(phase - Math.Floor(phase));
+                    float direction = (i % 2 == 0 ? -1f : 1f) * (.25f + (i % 5) * .13f);
+                    float px = x + direction * spread * t;
+                    float py = y - scale * (1.2f + (i % 3) * .35f) * 4f * t * (1f - t);
+                    float r = Math.Clamp(scale * (.07f + .08f * t), .65f, 2.8f);
+                    int alpha = (int)(115f * Math.Sin(Math.PI * t));
+                    g.FillEllipse(_res.Brush(alpha, 222, 248, 252), px-r, py-r*.7f, r*2f, r*1.4f);
+                }
+            }
+        }
+        // SV36R13: measured anchors on the integrated landscape. No legacy raster overlays.
+        // SV36R13A: projected wheel-face animation, preserving foreground water and rail.
+        private Bitmap[] _svWheelFrames;
+        private bool _svWheelAttempted;
+        private long _svWheelStart;
+        private long _svWheelSeen;
+        private Task<Bitmap[]> _svWheelLoad;
+        private static Bitmap[] LoadSvWheelFrames(string directory)
+        {
+            // Optional interpolated frames; retain the original 48-frame fallback.
+            bool smooth = true;
+            for (int i = 0; i < 48; i++)
+                if (!File.Exists(Path.Combine(directory, "WheelIntermediateFrames", $"{i:D2}.png"))) { smooth = false; break; }
+            try { return LoadSvWheelFramesCore(directory, smooth); }
+            catch when (smooth) { return LoadSvWheelFramesCore(directory, false); }
+        }
+        private static Bitmap[] LoadSvWheelFramesCore(string directory, bool smooth)
+        {
+            var frames = new Bitmap[smooth ? 96 : 48];
+            try {
+                for (int i = 0; i < frames.Length; i++) {
+                    string folder = smooth && (i & 1) != 0 ? "WheelIntermediateFrames" : "WheelFaceFrames";
+                    int index = smooth ? i / 2 : i;
+                    using var src = new Bitmap(Path.Combine(directory, folder, $"{index:D2}.png"));
+                    if (src.Width != 543 || src.Height != 358) throw new InvalidDataException("Invalid wheel frame size");
+                    frames[i] = src.Clone(new Rectangle(0, 0, src.Width, src.Height), PixelFormat.Format32bppArgb);
+                }
+                return frames;
+            } catch { foreach (var frame in frames) frame?.Dispose(); throw; }
+        }
+        // Replace the entire foreground frame, never overlay a second wheel.
+        private void PrefetchSvWheel(ViewState v)
+        {
+            if (SvBounds.Length <= 7) return;
+            var b = SvBounds[7];
+            const float margin = 320f;
+            if (v.ToScreenX(b[0]+b[2]) < -margin || v.ToScreenY(b[1]+b[3]) < -margin ||
+                v.ToScreenX(b[0]) > v.Width+margin || v.ToScreenY(b[1]) > v.Height+margin) return;
+            _svWheelSeen = Environment.TickCount64;
+            StartSvWheelLoad();
+        }
+        private void StartSvWheelLoad()
+        {
+            if (!_svWheelAttempted) {
+                _svWheelAttempted = true;
+                string directory = _svDir;
+                _svWheelLoad = Task.Run(() => LoadSvWheelFrames(directory));
+            }
+        }
+        private bool TryDrawSvWheel(IGfx g, ViewState v, ImageAttributes fade)
+        {
+            _svWheelSeen = Environment.TickCount64;
+            StartSvWheelLoad();
+            if (_svWheelLoad != null && _svWheelLoad.IsCompleted) {
+                if (_svWheelLoad.Status == TaskStatus.RanToCompletion) { _svWheelFrames = _svWheelLoad.Result; _svWheelStart = Environment.TickCount64; }
+                else LandscapeDiagnostics.Write("SV wheel load failed: " + _svWheelLoad.Exception?.GetBaseException().Message);
+                _svWheelLoad = null;
+            }
+            if (_svWheelFrames == null) return false;
+            var image = _svWheelFrames[(int)((Math.Max(0L, Environment.TickCount64 - _svWheelStart) % 6000L) * _svWheelFrames.Length / 6000L)];
+            var b = SvBounds[7];
+            float x = v.ToScreenX(b[0]), y = v.ToScreenY(b[1]);
+            var mode = g.CompositingMode;
+            try {
+                g.CompositingMode = CompositingMode.SourceOver;
+                g.DrawImage(image, new RectangleF(x,y,v.ToScreenX(b[0]+b[2])-x,v.ToScreenY(b[1]+b[3])-y),
+                    new RectangleF(0,0,image.Width,image.Height), GraphicsUnit.Pixel, fade);
+                return true;
+            } finally { g.CompositingMode = mode; }
+        }
+        private LotusGpuMotion _svMaskedFallGpu;
+        private Bitmap[] _svMaskedFallFrames;
+        private Task<Bitmap[]> _svMaskedFallLoad;
+        private bool _svMaskedFallAttempted;
+        private static Bitmap[] LoadSvMaskedFall(string directory)
+        {
+            var frames = new Bitmap[18];
+            try {
+                for (int i=0;i<16;i++) {
+                    using var src = new Bitmap(Path.Combine(directory, "MaskedFallFrames", $"{i:D2}.png"));
+                    if (src.Width != 600 || src.Height != 560) throw new InvalidDataException("Invalid masked waterfall frame");
+                    frames[i] = src.Clone(new Rectangle(0,0,src.Width,src.Height), PixelFormat.Format32bppArgb);
+                }
+                try {
+                    using var water = new Bitmap(Path.Combine(directory, "GpuLowerPool.png"));
+                    using var fall = new Bitmap(Path.Combine(directory, "GpuMainFall.png"));
+                    frames[16] = water.Clone(new Rectangle(0,0,water.Width,water.Height), PixelFormat.Format32bppArgb);
+                    frames[17] = fall.Clone(new Rectangle(0,0,fall.Width,fall.Height), PixelFormat.Format32bppArgb);
+                } catch (Exception ex) { LandscapeDiagnostics.Write("SV lower water GPU fallback: " + ex.Message); }
+                return frames;
+            } catch { foreach (var frame in frames) frame?.Dispose(); throw; }
+        }
+        private void DrawSvMaskedFall(IGfx g, ViewState v, long now)
+        {
+            const float x=290f, y=168f, w=37.5f, h=35f;
+            float l=v.ToScreenX(x), t=v.ToScreenY(y), r=v.ToScreenX(x+w), b=v.ToScreenY(y+h);
+            if (!_svMaskedFallAttempted && r>=-320 && b>=-320 && l<=v.Width+320 && t<=v.Height+320) {
+                _svMaskedFallAttempted=true;
+                string directory=_svDir;
+                _svMaskedFallLoad=Task.Run(() => LoadSvMaskedFall(directory));
+            }
+            if (_svMaskedFallLoad != null && _svMaskedFallLoad.IsCompleted) {
+                if (_svMaskedFallLoad.Status == TaskStatus.RanToCompletion) _svMaskedFallFrames=_svMaskedFallLoad.Result;
+                else LandscapeDiagnostics.Write("SV masked waterfall load failed: " + _svMaskedFallLoad.Exception?.GetBaseException().Message);
+                _svMaskedFallLoad=null;
+            }
+            if (_svMaskedFallFrames==null || r<0 || b<0 || l>v.Width || t>v.Height) return;
+            int index=(int)((Environment.TickCount64/65)%16);
+            var mode=g.CompositingMode;
+            try {
+                g.CompositingMode=CompositingMode.SourceOver;
+                if (WaterGpuOverlay.Enabled && v.Settings.Quality != GfxQuality.Low &&
+                    _svMaskedFallFrames[16] != null && _svMaskedFallFrames[17] != null) {
+                    _svMaskedFallGpu ??= new LotusGpuMotion();
+                    if (_svMaskedFallGpu.TryDraw(g, _svMaskedFallFrames[16], _svMaskedFallFrames[17], l,t,r-l,b-t,
+                        Environment.TickCount64, v.Settings.Quality == GfxQuality.High, preserveAspect: true, fitScreen: true)) return;
+                }
+                g.DrawImage(_svMaskedFallFrames[index],l,t,r-l,b-t);
+            }
+            finally { g.CompositingMode=mode; }
+        }
+        private LotusGpuMotion _svUpperValleyGpu;
+        private Bitmap[] _svUpperValleyFrames;
+        private Task<Bitmap[]> _svUpperValleyLoad;
+        private bool _svUpperValleyAttempted;
+        private static Bitmap[] LoadSvUpperValley(string directory)
+        {
+            var frames = new Bitmap[17];
+            try {
+                for (int i=0;i<16;i++) {
+                    using var src = new Bitmap(Path.Combine(directory, "FlowFrames", $"{i:D2}.png"));
+                    if (src.Width != 480 || src.Height != 336) throw new InvalidDataException("Invalid upper valley frame");
+                    frames[i] = src.Clone(new Rectangle(0,0,src.Width,src.Height), PixelFormat.Format32bppArgb);
+                }
+                string gpuPath = Path.Combine(directory, "GpuWater.png");
+                if (File.Exists(gpuPath)) {
+                    try { using var gpu = new Bitmap(gpuPath); frames[16] = gpu.Clone(new Rectangle(0,0,gpu.Width,gpu.Height), PixelFormat.Format32bppArgb); }
+                    catch (Exception ex) { LandscapeDiagnostics.Write("SV GPU texture fallback: " + ex.Message); }
+                }
+                return frames;
+            } catch { foreach (var frame in frames) frame?.Dispose(); throw; }
+        }
+        private void DrawSvUpperValley(IGfx g, ViewState v, long now)
+        {
+            const float x=286f, y=138f, w=60f, h=42f;
+            float l=v.ToScreenX(x), t=v.ToScreenY(y), r=v.ToScreenX(x+w), b=v.ToScreenY(y+h);
+            if (!_svUpperValleyAttempted && r>=-320 && b>=-320 && l<=v.Width+320 && t<=v.Height+320) {
+                _svUpperValleyAttempted=true;
+                string directory=Path.Combine(Path.GetDirectoryName(_svDir), "WaterfallUpperValley");
+                _svUpperValleyLoad=Task.Run(() => LoadSvUpperValley(directory));
+            }
+            if (_svUpperValleyLoad != null && _svUpperValleyLoad.IsCompleted) {
+                if (_svUpperValleyLoad.Status == TaskStatus.RanToCompletion) _svUpperValleyFrames=_svUpperValleyLoad.Result;
+                else LandscapeDiagnostics.Write("SV upper valley load failed: " + _svUpperValleyLoad.Exception?.GetBaseException().Message);
+                _svUpperValleyLoad=null;
+            }
+            if (_svUpperValleyFrames==null || r<0 || b<0 || l>v.Width || t>v.Height) return;
+            int index=(int)((Environment.TickCount64/65)%16);
+            var mode=g.CompositingMode;
+            try {
+                g.CompositingMode=CompositingMode.SourceOver;
+                if (WaterGpuOverlay.Enabled && v.Settings.Quality != GfxQuality.Low && _svUpperValleyFrames[16] != null) {
+                    _svUpperValleyGpu ??= new LotusGpuMotion();
+                    _svGpuEmpty ??= new Bitmap(1,1,PixelFormat.Format32bppArgb);
+                    if (_svUpperValleyGpu.TryDraw(g, _svGpuEmpty, _svUpperValleyFrames[16], l,t,r-l,b-t, Environment.TickCount64, v.Settings.Quality == GfxQuality.High, preserveAspect: true, fitScreen: true)) return;
+                }
+                g.DrawImage(_svUpperValleyFrames[index],l,t,r-l,b-t);
+            }
+            finally { g.CompositingMode=mode; }
+        }
+        private Bitmap _svGpuEmpty;
+        private LotusGpuMotion _svSourceLakeGpu;
+        private Bitmap[] _svSourceLakeFrames;
+        private Task<Bitmap[]> _svSourceLakeLoad;
+        private bool _svSourceLakeAttempted;
+        private static Bitmap[] LoadSvSourceLake(string directory)
+        {
+            var frames = new Bitmap[17];
+            try {
+                for (int i=0;i<16;i++) {
+                    using var src = new Bitmap(Path.Combine(directory, "FlowFrames", $"{i:D2}.png"));
+                    if (src.Width != 512 || src.Height != 320) throw new InvalidDataException("Invalid source lake frame");
+                    frames[i] = src.Clone(new Rectangle(0,0,src.Width,src.Height), PixelFormat.Format32bppArgb);
+                }
+                string gpuPath = Path.Combine(directory, "GpuWater.png");
+                if (File.Exists(gpuPath)) {
+                    try { using var gpu = new Bitmap(gpuPath); frames[16] = gpu.Clone(new Rectangle(0,0,gpu.Width,gpu.Height), PixelFormat.Format32bppArgb); }
+                    catch (Exception ex) { LandscapeDiagnostics.Write("SV GPU texture fallback: " + ex.Message); }
+                }
+                return frames;
+            } catch { foreach (var frame in frames) frame?.Dispose(); throw; }
+        }
+        private void DrawSvSourceLake(IGfx g, ViewState v, long now)
+        {
+            const float x=294f, y=102f, w=64f, h=40f;
+            float l=v.ToScreenX(x), t=v.ToScreenY(y), r=v.ToScreenX(x+w), b=v.ToScreenY(y+h);
+            if (!_svSourceLakeAttempted && r>=-320 && b>=-320 && l<=v.Width+320 && t<=v.Height+320) {
+                _svSourceLakeAttempted=true;
+                string directory=Path.Combine(Path.GetDirectoryName(_svDir), "WaterfallSourceLake");
+                _svSourceLakeLoad=Task.Run(() => LoadSvSourceLake(directory));
+            }
+            if (_svSourceLakeLoad != null && _svSourceLakeLoad.IsCompleted) {
+                if (_svSourceLakeLoad.Status == TaskStatus.RanToCompletion) _svSourceLakeFrames=_svSourceLakeLoad.Result;
+                else LandscapeDiagnostics.Write("SV source lake load failed: " + _svSourceLakeLoad.Exception?.GetBaseException().Message);
+                _svSourceLakeLoad=null;
+            }
+            if (_svSourceLakeFrames==null || r<0 || b<0 || l>v.Width || t>v.Height) return;
+            int index=(int)((Environment.TickCount64/160)%16);
+            var mode=g.CompositingMode;
+            try {
+                g.CompositingMode=CompositingMode.SourceOver;
+                if (WaterGpuOverlay.Enabled && v.Settings.Quality != GfxQuality.Low && _svSourceLakeFrames[16] != null) {
+                    _svSourceLakeGpu ??= new LotusGpuMotion();
+                    _svGpuEmpty ??= new Bitmap(1,1,PixelFormat.Format32bppArgb);
+                    if (_svSourceLakeGpu.TryDraw(g, _svSourceLakeFrames[16], _svGpuEmpty, l,t,r-l,b-t, Environment.TickCount64, v.Settings.Quality == GfxQuality.High, preserveAspect: true, fitScreen: true)) return;
+                }
+                g.DrawImage(_svSourceLakeFrames[index],l,t,r-l,b-t);
+            }
+            finally { g.CompositingMode=mode; }
+        }
+        private static readonly float[,] SvIntegratedJets = {
+            { 249.613f, 226.547f, 246.133f, 230.798f },
+            { 249.613f, 226.547f, 252.900f, 230.798f },
+            { 246.133f, 230.025f, 243.813f, 234.276f },
+            { 252.900f, 230.025f, 255.607f, 234.276f },
+            { 249.613f, 230.412f, 249.613f, 235.049f },
+            { 302.587f, 182.878f, 295.820f, 199.689f },
+            { 305.873f, 182.878f, 299.107f, 200.462f },
+            { 308.967f, 183.651f, 302.200f, 200.655f },
+            { 324.240f, 191.187f, 319.213f, 202.201f },
+            { 326.173f, 192.153f, 321.533f, 202.587f }
+        };
+        private static readonly float[,] SvIntegratedPools = {
+            { 245.940f, 233.696f, 2.320f },
+            { 253.480f, 233.696f, 2.320f },
+            { 298.140f, 201.428f, 4.253f },
+            { 320.953f, 203.167f, 2.900f },
+            { 308.580f, 205.872f, 2.320f },
+            { 327.333f, 208.577f, 1.933f },
+            { 343.573f, 223.262f, 1.740f }
+        };
+        private void DrawSvIntegratedWater(IGfx g, ViewState v, long now)
+        {
+            bool high = v.Settings.Quality == GfxQuality.High && v.Scale >= 7;
+            float scale = (float)v.Scale;
+            int localBudget = high ? 65 : 30;
+            int waterBudget = localBudget;
+            for (int j = 0; j < SvIntegratedJets.GetLength(0) && localBudget > 0; j++)
+            {
+                float ax = v.ToScreenX(SvIntegratedJets[j,0]), ay = v.ToScreenY(SvIntegratedJets[j,1]);
+                float bx = v.ToScreenX(SvIntegratedJets[j,2]), by = v.ToScreenY(SvIntegratedJets[j,3]);
+                if (Math.Max(ax,bx) < -8 || Math.Min(ax,bx) > v.Width+8 ||
+                    Math.Max(ay,by) < -8 || Math.Min(ay,by) > v.Height+8) continue;
+                int count = high ? 4 : 2;
+                for (int i = 0; i < count && localBudget > 0 && waterBudget > 0; i++)
+                {
+                    double phase = now / (j < 5 ? 850.0 : 630.0) + i / (double)count + j * .173;
+                    float t = (float)(phase - Math.Floor(phase));
+                    float e = Math.Min(1f,t+.12f);
+                    float u = j < 5 ? t : t*t;
+                    float ue = j < 5 ? e : e*e;
+                    float py = ay+(by-ay)*u, ey = ay+(by-ay)*ue;
+                    if (j < 5) { py -= scale*.65f*4*t*(1-t); ey -= scale*.65f*4*e*(1-e); }
+                    int alpha = (int)(96*Math.Sin(t*Math.PI));
+                    g.DrawLine(_res.Pen(alpha,220,248,255,Math.Clamp(scale*.09f,1f,2f)),
+                        ax+(bx-ax)*u,py,ax+(bx-ax)*ue,ey);
+                    localBudget--; waterBudget--;
+                }
+            }
+            for (int j = 0; j < SvIntegratedPools.GetLength(0) && localBudget > 0; j++)
+            {
+                float x = v.ToScreenX(SvIntegratedPools[j,0]), y = v.ToScreenY(SvIntegratedPools[j,1]);
+                float maxR = SvIntegratedPools[j,2]*scale;
+                if (x+maxR < 0 || x-maxR > v.Width || y+maxR < 0 || y-maxR > v.Height) continue;
+                int count = high ? 3 : 1;
+                for (int i = 0; i < count && localBudget > 0 && waterBudget > 0; i++)
+                {
+                    double phase = now/1600.0 + i/(double)count + j*.29;
+                    float t = (float)(phase-Math.Floor(phase));
+                    float r = maxR*(.25f+.75f*t);
+                    int alpha = (int)(80*Math.Sin(t*Math.PI));
+                    g.DrawArc(_res.Pen(alpha,211,246,255,1f),x-r,y-r*.23f,r*2,r*.46f,0,360);
+                    localBudget--; waterBudget--;
+                }
+                if (j >= 2 && j <= 3 && high && localBudget > 0 && waterBudget > 0)
+                {
+                    double phase = now/420.0+j*.31;
+                    float t = (float)(phase-Math.Floor(phase));
+                    float r = Math.Max(1f,scale*.12f);
+                    g.FillEllipse(_res.Brush((int)(95*(1-t)),222,249,255),x+maxR*(t-.5f)-r,y-scale*1.1f*4*t*(1-t)-r,r*2,r*2);
+                    localBudget--; waterBudget--;
                 }
             }
         }
@@ -1510,7 +2360,7 @@ namespace GameViewer.App.Render
                 try { QueueTerrain(nearestX, nearestY); }
                 catch (Exception ex) { _terrainFailed = true; System.Diagnostics.Trace.TraceError("Terrain queue failed: {0}", ex); }
             }
-            VisibleGroundReady = (!holes || previewOnly || _terrainFailed) && (_landscape == null || _landscape.VisibleReady);
+            VisibleGroundReady = (!holes || spring || previewOnly || _terrainFailed) && (_landscape == null || _landscape.VisibleReady);
             if (holes && !spring) MapOverview.DrawRegion(g, _map, v);                       // 못 구운 청크가 있으면 바탕 그림 위에 구운 청크를 덮는다
 
             InterpolationMode oldMode = g.InterpolationMode;
@@ -3326,6 +4176,46 @@ namespace GameViewer.App.Render
             if (_svFountainFrames != null) foreach (var img in _svFountainFrames) ReleaseSceneImage(img);
             if (_svFallFrames != null) foreach (var img in _svFallFrames) ReleaseSceneImage(img);
             _svFountainFrames = null; _svFallFrames = null;
+            _svMaskedFallGpu?.Dispose(); _svMaskedFallGpu=null;
+            if (_svMaskedFallFrames != null) foreach (var img in _svMaskedFallFrames) if (img != null) ReleaseSceneImage(img);
+            _svMaskedFallFrames=null; _svMaskedFallAttempted=false;
+            if (_svMaskedFallLoad != null) {
+                _ = _svMaskedFallLoad.ContinueWith(task => {
+                    if (task.Status == TaskStatus.RanToCompletion) foreach (var frame in task.Result) frame?.Dispose();
+                    else { var ignored=task.Exception; }
+                }, TaskScheduler.Default);
+                _svMaskedFallLoad=null;
+            }
+            _svUpperValleyGpu?.Dispose(); _svUpperValleyGpu=null;
+            if (_svUpperValleyFrames != null) foreach (var img in _svUpperValleyFrames) ReleaseSceneImage(img);
+            _svUpperValleyFrames=null; _svUpperValleyAttempted=false;
+            if (_svUpperValleyLoad != null) {
+                _ = _svUpperValleyLoad.ContinueWith(task => {
+                    if (task.Status == TaskStatus.RanToCompletion) foreach (var frame in task.Result) frame?.Dispose();
+                    else { var ignored=task.Exception; }
+                }, TaskScheduler.Default);
+                _svUpperValleyLoad=null;
+            }
+            _svSourceLakeGpu?.Dispose(); _svSourceLakeGpu=null;
+            if (_svSourceLakeFrames != null) foreach (var img in _svSourceLakeFrames) ReleaseSceneImage(img);
+            _svSourceLakeFrames=null; _svSourceLakeAttempted=false;
+            if (_svSourceLakeLoad != null) {
+                _ = _svSourceLakeLoad.ContinueWith(task => {
+                    if (task.Status == TaskStatus.RanToCompletion) foreach (var frame in task.Result) frame?.Dispose();
+                    else { var ignored=task.Exception; }
+                }, TaskScheduler.Default);
+                _svSourceLakeLoad=null;
+            }
+            _svGpuEmpty?.Dispose(); _svGpuEmpty=null;
+            if (_svWheelFrames != null) foreach (var img in _svWheelFrames) ReleaseSceneImage(img);
+            _svWheelFrames = null; _svWheelAttempted = false;
+            if (_svWheelLoad != null) {
+                _ = _svWheelLoad.ContinueWith(task => {
+                    if (task.Status == TaskStatus.RanToCompletion) foreach (var frame in task.Result) frame?.Dispose();
+                    else { var ignored = task.Exception; }
+                }, TaskScheduler.Default);
+                _svWheelLoad = null;
+            }
             if (_lotusPoolFrames != null) foreach (var frame in _lotusPoolFrames) ReleaseSceneImage(frame);
             _lotusPoolFrames = null;
             foreach (Bitmap b in _sprites.Values) if (b != null) ReleaseSceneImage(b);
@@ -3354,6 +4244,18 @@ namespace GameViewer.App.Render
         private global::Core.Gfx.GlContext _ctx;
         private uint _program, _vao, _water, _fall, _color, _fbo;
         private Bitmap _bitmap;
+        private WeakReference<ISvImageCacheRelease> _bitmapCache;
+        private void ReleaseBitmap()
+        {
+            var image = _bitmap;
+            _bitmap = null;
+            _hasFrame = false;
+            if (image == null) return;
+            try {
+                if (_bitmapCache != null && _bitmapCache.TryGetTarget(out var cache))
+                    cache.ReleaseCachedImage(image);
+            } finally { image.Dispose(); _bitmapCache = null; }
+        }
         private byte[] _pixels;
         private bool _failed, _hasFrame, _high;
         private long _lastFrame;
@@ -3419,17 +4321,26 @@ void main(){
             finally { if(vs!=0) Gl.DeleteShader(vs); if(fs!=0) Gl.DeleteShader(fs); }
             _vao=Gl.GenVao(); _water=Upload(water); _fall=Upload(fall); _color=Gl.GenTexture(); _fbo=Gl.GenFbo();
         }
-        internal bool TryDraw(IGfx g, Bitmap water, Bitmap fall, float x,float y,float w,float h,long now,bool high, bool tileMode = false)
+        internal bool TryDraw(IGfx g, Bitmap water, Bitmap fall, float x,float y,float w,float h,long now,bool high, bool tileMode = false, bool preserveAspect = false, bool fitScreen = false)
         {
             if(_failed) return false;
             int tw=tileMode?(high?128:64):(high?512:256), th=tileMode?tw:(high?498:249);
-            if(_hasFrame && _high==high && now>=_lastFrame && now-_lastFrame<(high?33:66)) { g.DrawImage(_bitmap,x,y,w,h); return true; }
+            // Quantized screen-size targets avoid full-size readback at distant zoom.
+            if (fitScreen) {
+                int target = w <= 128f ? 128 : w <= 256f ? 256 : 512;
+                tw = Math.Min(tw, target);
+            }
+            if(preserveAspect) { var source = water.Width > 1 ? water : fall; th = Math.Max(1, (int)Math.Round(tw * (double)source.Height / source.Width)); }
+            if(_hasFrame && _high==high && _w==tw && _h==th && now>=_lastFrame && now-_lastFrame<(high?33:66)) { g.DrawImage(_bitmap,x,y,w,h); return true; }
             _hasFrame=false;
+            // Release the main renderer's cached image before switching GL contexts.
+            if (_bitmap != null && (_w != tw || _h != th)) ReleaseBitmap();
+            if (g is ISvImageCacheRelease cache) _bitmapCache = new WeakReference<ISvImageCacheRelease>(cache);
             IntPtr dc=wglGetCurrentDC(),rc=wglGetCurrentContext();
             try {
                 if(_ctx==null) Init(water,fall); else _ctx.EnsureCurrent();
                 if(_bitmap==null || _w!=tw || _h!=th) {
-                    _bitmap?.Dispose(); _bitmap=new Bitmap(tw,th,PixelFormat.Format32bppPArgb); _pixels=new byte[tw*th*4]; _w=tw; _h=th;
+                    _bitmap=new Bitmap(tw,th,PixelFormat.Format32bppPArgb); _pixels=new byte[tw*th*4]; _w=tw; _h=th;
                     Gl.BindTexture(Gl.TEXTURE_2D,_color); Filter(); Gl.TexImage2D(Gl.TEXTURE_2D,0,(int)Gl.RGBA8,tw,th,0,Gl.RGBA,Gl.UNSIGNED_BYTE,IntPtr.Zero);
                     Gl.BindFramebuffer(Gl.FRAMEBUFFER,_fbo); Gl.FramebufferTexture2D(Gl.FRAMEBUFFER,Gl.COLOR_ATTACHMENT0,Gl.TEXTURE_2D,_color,0);
                     if(Gl.CheckFramebufferStatus(Gl.FRAMEBUFFER)!=Gl.FRAMEBUFFER_COMPLETE) throw new InvalidOperationException("Lotus FBO incomplete");
@@ -3445,11 +4356,11 @@ void main(){
                 var bd=_bitmap.LockBits(new Rectangle(0,0,tw,th),ImageLockMode.WriteOnly,PixelFormat.Format32bppPArgb);
                 try { for(int i=0;i<th;i++) Marshal.Copy(_pixels,(th-1-i)*tw*4,IntPtr.Add(bd.Scan0,i*bd.Stride),tw*4); } finally { _bitmap.UnlockBits(bd); }
                 GfxImages.Touch(_bitmap); _lastFrame=now; _high=high; _hasFrame=true;
-            } catch(Exception ex) { _failed=true; Release(); Console.Error.WriteLine("Lotus GPU fallback: "+ex.Message); return false; }
+            } catch(Exception ex) { _failed=true; wglMakeCurrent(dc,rc); ReleaseBitmap(); Release(); Console.Error.WriteLine("Lotus GPU fallback: "+ex.Message); return false; }
             finally { wglMakeCurrent(dc,rc); }
             g.DrawImage(_bitmap,x,y,w,h); return true;
         }
         private void Release() { try { _ctx?.Dispose(); } catch(Exception ex) { Console.Error.WriteLine("Lotus GPU cleanup: "+ex.Message); } finally { _ctx=null; _bitmap?.Dispose(); _bitmap=null; _pixels=null; _hasFrame=false; } }
-        public void Dispose() { _failed=true; if(_ctx==null && _bitmap==null) return; IntPtr dc=wglGetCurrentDC(),rc=wglGetCurrentContext(); try { Release(); } finally { wglMakeCurrent(dc,rc); } }
+        public void Dispose() { _failed=true; if(_ctx==null && _bitmap==null) return; IntPtr dc=wglGetCurrentDC(),rc=wglGetCurrentContext(); try { ReleaseBitmap(); Release(); } finally { wglMakeCurrent(dc,rc); } }
     }
 }

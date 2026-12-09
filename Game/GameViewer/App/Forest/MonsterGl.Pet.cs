@@ -34,6 +34,13 @@ namespace GameViewer.App.Forest
         private static readonly float[] _petMvp = new float[16], _petRot = new float[16];
 
         /// <summary>펫을 그릴 수 있는 상태인가(모델을 읽는 중이거나 GL 을 못 쓰면 false).</summary>
+        internal static void WarmPet()
+        {
+            if (!Usable || !GameViewer.Core.Config.EngineConfig.Current.Graphics.EnablePanda) return;
+            if (Pet.State == PState.Idle) { Pet.State = PState.Loading; LoadPetAsync(); }
+            if (_stage == Stage.Ready && Pet.State == PState.Parsed && TryUploadSlot()) MeasureUpload(UploadPet);
+        }
+
         public static bool PetReady { get { return !_shutdown && Enabled && _stage != Stage.Failed && Pet.State == PState.Uploaded; } }
 
         /// <summary>
@@ -46,10 +53,9 @@ namespace GameViewer.App.Forest
             try
             {
                 if (!GameViewer.Core.Config.EngineConfig.Current.Graphics.EnablePanda) { return null; }
-                if (_stage != Stage.Ready) { AdvanceInit(); return null; }
-                if (Pet.State == PState.Idle) { Pet.State = PState.Loading; LoadPetAsync(); return null; }
-                if (Pet.State == PState.Parsed && TryUploadSlot()) UploadPet();
-                if (Pet.State != PState.Uploaded) return null;
+                if (_stage != Stage.Ready) { WarmPet(); AdvanceInit(); FrameResourcesPending = _stage != Stage.Failed; return null; }
+                WarmPet();
+                if (Pet.State != PState.Uploaded) { if (Pet.State != PState.Failed) FrameResourcesPending = true; return null; }
 
                 int cell = (int)Math.Ceiling(MonsterCamera.CellWorld(PetView.Height) * ppu);
                 cell = Math.Max(MinCell, Math.Min(MaxCell, (cell + 15) & ~15));

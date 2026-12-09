@@ -240,6 +240,10 @@ public static class GameDataLoader
             return null;
         }
 
+        LogManager.Info("[GameData] spawn source={0}", Path.GetFullPath(Path.Combine(dir, SpawnRow.FileName)));
+        foreach (SpawnEntry spawn in data.Spawns)
+            LogManager.Info("[GameData] spawn row. zoneId={0}, monsterId={1}, count={2}, x={3}, y={4}, radius={5}",
+                spawn.ZoneId, spawn.MonsterId, spawn.Count, spawn.X, spawn.Y, spawn.Radius);
         LogManager.Info("[GameData] loaded. monsters={0}, spawns={1}", data.MonsterCount, data.Spawns.Count);
         return data;
     }

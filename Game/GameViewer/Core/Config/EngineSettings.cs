@@ -70,6 +70,15 @@
         // HQ features are opt-in where they add rendering or startup cost.
         public bool EnableHqTerrain { get; set; } = false;
         public bool EnableHqAsync { get; set; } = true;
+        public int LandscapeCacheMiB { get; set; } = 256;
+        public int LandscapeDecodeConcurrency { get; set; } = 3;
+        public int LandscapePrefetchMargin { get; set; } = 48;
+        public bool LandscapePreviewFallback { get; set; } = true;
+        public int LandscapePreviewCacheMiB { get; set; } = 32;
+        public int ModelGpuCacheMiB { get; set; } = 256;
+        public int ModelGpuKeepSeconds { get; set; } = 60;
+        public int WorldFrameHoldMs { get; set; } = 100;
+        public bool WaitForInitialGround { get; set; } = true;
         public bool EnableHqGpuCache { get; set; } = true;
         public bool EnableHqLod { get; set; } = true;
         public bool EnableHqOcclusion { get; set; } = false;
@@ -81,7 +90,16 @@
     public sealed class CameraSettings
     {
         public double WorldDefaultScale { get; set; } = 14.4;
-        public double WorldMinScale { get; set; } = 5;
+        // Multipliers relative to SV44 world presentation; previews are unaffected.
+        public float Zone1StartZoomMultiplier { get; set; } = 1.00f; // Legacy setting; not used for initial camera.
+        public double Zone1InitialScale { get; set; } = 7.8;
+        public float Zone1HeroMultiplier { get; set; } = 1.368421f;
+        public float Zone1PetMultiplier { get; set; } = 1.424242f;
+        public float Zone1NpcMultiplier { get; set; } = 1.321429f;
+        public float Zone1PlateMultiplier { get; set; } = .90f;
+        public static float VisualMultiplier(float value, float fallback) => float.IsFinite(value) ? System.Math.Clamp(value, .5f, 2f) : fallback;
+        public double WorldMinScale { get; set; } = 4.5;
+        public bool AllowWideTerrainView { get; set; } = true;
         public double WorldMaxScale { get; set; } = 30;
         public float? Pitch { get; set; }
         public float? Fov { get; set; }

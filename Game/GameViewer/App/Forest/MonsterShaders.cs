@@ -91,7 +91,7 @@ void main()
     float rim = pow(clamp(1.0 - n.z, 0.0, 1.0), 3.0) * 0.10;
     vec3 albedo = texture(uTex, vUv).rgb * uTint;
     float fill = max(dot(n, normalize(vec3(0.65, 0.25, 0.70))), 0.0);
-    vec3 c = albedo * (vec3(0.56, 0.59, 0.64) + vec3(0.52, 0.48, 0.42) * lam + 0.12 * fill + rim * 0.65);
+    vec3 c = albedo * (vec3(0.64, 0.65, 0.67) + vec3(0.48, 0.44, 0.39) * lam + 0.15 * fill + rim * 0.65);
     // Broad, restrained sheen: no artificial white outline on black fur.
     c += albedo * 0.07 * pow(max(dot(n, normalize(vec3(-0.25, 0.42, 1.0))), 0.0), 10.0);
     c = mix(c, vec3(1.0), uFlash * 0.45);
@@ -175,8 +175,8 @@ void main()
         float fill = max(dot(n, normalize(vec3(0.65, 0.25, 0.70))), 0.0);
         float sheen = pow(max(dot(n, halfDir), 0.0), 24.0) * lam;
         float lum = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
-        float reflectance = mix(0.025, 0.13, smoothstep(0.22, 0.75, lum));
-        vec3 lit = albedo * (vec3(0.53, 0.56, 0.62) + vec3(0.64, 0.59, 0.51) * lam + 0.13 * fill);
+        float reflectance = mix(0.035, 0.16, smoothstep(0.22, 0.75, lum));
+        vec3 lit = albedo * (vec3(0.68, 0.67, 0.66) + vec3(0.56, 0.52, 0.46) * lam + 0.18 * fill);
         lit += vec3(1.0, 0.91, 0.76) * sheen * reflectance;
         lit += albedo * rim * vec3(0.72, 0.85, 1.0);
         c = lit * max(uGain, 0.0);
@@ -202,7 +202,9 @@ void main()
         vec3 base = linearColor(texel.rgb)*uBase.rgb;
         base = mix(base,base*vec3(1.12,1.02,0.84),tier*0.35);
         rough = mix(rough, max(0.12,rough*0.75),tier);
-        c = displayColor(pbr(pn, base, metal, rough, ao, emission)*max(uGain,0.0));
+        vec3 materialLight = pbr(pn, base, metal, rough, ao, emission);
+        if (uHero > 0.5) materialLight += (base * (1.0-metal) * 0.10 + mix(vec3(0.04),base,metal)*0.10) * ao;
+        c = displayColor(materialLight*max(uGain,0.0));
     }
     c = mix(c, vec3(1.0), clamp(uFlash,0.0,1.0) * 0.48);
     oC = vec4(min(c, vec3(1.0)), 1.0);

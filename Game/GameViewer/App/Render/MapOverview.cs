@@ -26,7 +26,15 @@ namespace GameViewer.App.Render
                 var result = new Presentation();
                 try {
                     string path = System.IO.Path.Combine(data.MapDir, "Zone" + key.ZoneId, "Overview.png");
-                    if (System.IO.File.Exists(path)) using (var source = new Bitmap(path)) result.Image = new Bitmap(source);
+                    if (System.IO.File.Exists(path)) using (var source = new Bitmap(path))
+                    {
+                        result.Image = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppPArgb);
+                        using (var gg = Graphics.FromImage(result.Image))
+                        {
+                            gg.DrawImageUnscaled(source, 0, 0);
+                            if (key.ZoneId == 1) DrawForestSymbols(gg, key, source.Width, source.Height);
+                        }
+                    }
                 } catch (System.IO.IOException) { } catch (ArgumentException) { } catch (System.Runtime.InteropServices.ExternalException) { }
                 return result;
             });
@@ -36,6 +44,25 @@ namespace GameViewer.App.Render
                 g.DrawImage(entry.Image, new RectangleF(x0,y0,Math.Max(1f,x1-x0),Math.Max(1f,y1-y0)), new RectangleF(0,0,entry.Image.Width,entry.Image.Height), GraphicsUnit.Pixel, Wrap);
             } finally { g.InterpolationMode = old; }
             return true;
+        }
+        // Map symbols from the actual remaining map objects, not invented terrain.
+        private static void DrawForestSymbols(Graphics g, MapFile map, int width, int height)
+        {
+            if (map.WorldWidth <= 0 || map.WorldHeight <= 0) return;
+            float sx = width / map.WorldWidth, sy = height / map.WorldHeight;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var green = new SolidBrush(Color.FromArgb(105, 42, 100, 43)))
+            using (var pink = new SolidBrush(Color.FromArgb(125, 235, 151, 184)))
+            foreach (var o in map.Objects)
+            {
+                if (!map.Templates.TryGetValue(o.Template, out var t)) continue;
+                string name = o.Template ?? "";
+                bool blossom = name.Contains("cherry") || name.StartsWith("spring_blossom", StringComparison.Ordinal);
+                bool tree = name.StartsWith("bamboo_a", StringComparison.Ordinal) || name.StartsWith("bamboo_b", StringComparison.Ordinal) || name.StartsWith("bamboo_c", StringComparison.Ordinal) || name.StartsWith("pine_", StringComparison.Ordinal) || name.StartsWith("tree_", StringComparison.Ordinal);
+                if (!blossom && !tree) continue;
+                float r = Math.Clamp(t.Width * o.Scale * .22f, .6f, 2.5f);
+                g.FillEllipse(blossom ? pink : green, (o.X-r)*sx, (o.Y-r)*sy, 2*r*sx, 2*r*sy);
+            }
         }
         private static ImageAttributes _wrap;
         private static ImageAttributes Wrap { get { if (_wrap == null) { _wrap = new ImageAttributes(); _wrap.SetWrapMode(WrapMode.TileFlipXY); } return _wrap; } }      // 화면 호출마다 새로 만들지 않는다
