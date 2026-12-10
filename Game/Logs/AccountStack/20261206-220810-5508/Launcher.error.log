@@ -1,5 +1,0 @@
-﻿2026-12-06 22:08:10 WARNING: AdminCommands enabled; local development only.
-2026-12-06 22:08:12 START AccountServer PID=22080
-2026-12-06 22:08:13 START GatewayServer PID=5984
-2026-12-06 22:08:14 EXIT GatewayServer PID=5984 code=-1
-2026-12-06 22:08:14 Launcher failed: Startup failed: GatewayServer. See K:\GitHub\CSharp\Game\Logs\AccountStack\20261206-220810-5508 (if logging enabled)

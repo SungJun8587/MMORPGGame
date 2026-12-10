@@ -1,0 +1,3 @@
+# WS06C-3C-3D-8 — activation staging
+
+Apply after 3D-7. Zone claim completion can invoke activation only with explicit Admission.EnableActivationStaging and EnableClaimStaging. Both default off. Exact packet replay is restricted to already activated entries. Gateway dispatch validates the extended ACK before confirmation; failure queues existing cancellation. The live startup guard is unchanged. No live Gateway producer or transfer coordinator is connected. Ambiguous activation, disconnect and restart recovery remain unresolved. Do not enable in production. Build and integration tests required.

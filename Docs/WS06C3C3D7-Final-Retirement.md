@@ -1,0 +1,3 @@
+# WS06C-3C-3D-7
+
+After exact Zone cleanup confirmation, retire exact Gateway indexes under ZoneLock then travelLock. Require detached client; do not release local slot again. Retain barriers on mismatches. Reuse existing account final confirmation (asynchronous release for disconnected accounts); this is not a durable account release receipt. Parked entries resume via existing scheduler. Rotate ACK retry cursor. Completed proof entries are removed, unresolved proofs are not evicted. No restart recovery or live entry activation. Test duplicate ACK, partial removal, wrong binding, disconnected client, slot count, account release failure, and >32 pending ACKs. Build and integration tests not run.

@@ -1,0 +1,5 @@
+# WS07–08 bounded reconnect
+
+After a successful zone entry, automatic reconnect retries explicit account Busy, character AlreadyLoggedIn, and ZoneNotFound/ZoneFull responses using the existing five-attempt budget. The rejected connection is closed before retry; selected character and token remain intact. Exhaustion leaves Failed state for manual intervention. No ownership bypass, token refresh, gateway rediscovery, or live session migration is introduced. Manual F5 starts a new budget; the initial manual attempt is not retried on refusal. Invalid tokens and permanent errors retain existing behavior.
+
+Build and run `dotnet run --project GameViewer/RouteRegression/RouteRegression.csproj -c Release`. Integration checks: disconnect an entered character, return Busy/AlreadyLoggedIn then success, confirm only one new connection per retry and no character selection reset; repeat until exhausted; test invalid token and initial login refusal; verify server ownership and save state. These integration checks have not been run.

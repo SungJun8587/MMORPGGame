@@ -1,0 +1,5 @@
+# WS06C-3C-4L — Pending account startup guard
+
+Opt-in `Recovery.RequireNoPendingAccounts` (default false). Requires production, account recording, current producer and `Recovery.OfflineFenceConfirmed`. Runs before released-account replay. This is an offline whole-world guard, not rolling restart support. It blocks on any pending account record in the configured world or any SQL account claim in the database, including legacy claims. No account or Redis mutation. The producer lock does not fence other producers; external exclusion is mandatory. No exposure tracking, pending replay or Zone reconciliation is implemented. Keep experimental flags disabled.
+
+Manual integration cases (not executed): empty database passes; exact pending owner blocks; pending without owner blocks; legacy claim without record blocks; other producer claim blocks; stale producer blocks; DB failure blocks; flag absent preserves startup behavior. Verify SQL rows and Redis keys unchanged. Existing startup guards may block earlier. Do not bypass them.

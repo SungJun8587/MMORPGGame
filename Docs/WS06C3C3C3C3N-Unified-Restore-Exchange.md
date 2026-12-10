@@ -1,0 +1,3 @@
+# Unified restore exchange (3N)
+
+Experimental only. Optional admission parameter selects extended restore and activate wire format; ACKs must match source, generation, reservation and existing ownership identity. Legacy path remains separate. No live caller passes admission yet. Do not enable experimental ownership or distributed admission. Before live wiring, reserve and retain cancellation authority before first restore send, including failures before OwnedSessionBinding creation. Test wrong generation/reservation/source, early ACK, disconnect, timeout and legacy round trip. No compilation or integration test performed.

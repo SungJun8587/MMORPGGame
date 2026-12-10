@@ -1,0 +1,470 @@
+{
+  "Version": 5,
+  "Enabled": false,
+  "Cells": [
+    {
+      "X": 212,
+      "Y": 87,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 213,
+      "Y": 87,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 214,
+      "Y": 87,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 215,
+      "Y": 87,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 216,
+      "Y": 87,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 217,
+      "Y": 87,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 212,
+      "Y": 88,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 213,
+      "Y": 88,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 214,
+      "Y": 88,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 215,
+      "Y": 88,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 216,
+      "Y": 88,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 217,
+      "Y": 88,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 212,
+      "Y": 89,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 213,
+      "Y": 89,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 214,
+      "Y": 89,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 215,
+      "Y": 89,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 216,
+      "Y": 89,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 217,
+      "Y": 89,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 212,
+      "Y": 90,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 213,
+      "Y": 90,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 214,
+      "Y": 90,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 215,
+      "Y": 90,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 216,
+      "Y": 90,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 217,
+      "Y": 90,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 212,
+      "Y": 91,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 213,
+      "Y": 91,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 214,
+      "Y": 91,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 215,
+      "Y": 91,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 216,
+      "Y": 91,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 217,
+      "Y": 91,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 212,
+      "Y": 92,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 213,
+      "Y": 92,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 214,
+      "Y": 92,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 215,
+      "Y": 92,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 216,
+      "Y": 92,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 217,
+      "Y": 92,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 212,
+      "Y": 93,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 213,
+      "Y": 93,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 214,
+      "Y": 93,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 215,
+      "Y": 93,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 216,
+      "Y": 93,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 217,
+      "Y": 93,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 212,
+      "Y": 94,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 213,
+      "Y": 94,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 214,
+      "Y": 94,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 215,
+      "Y": 94,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 216,
+      "Y": 94,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 217,
+      "Y": 94,
+      "Sprite": "tile_s_grass"
+    },
+    {
+      "X": 212,
+      "Y": 95,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 213,
+      "Y": 95,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 214,
+      "Y": 95,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 215,
+      "Y": 95,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 216,
+      "Y": 95,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 217,
+      "Y": 95,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 212,
+      "Y": 96,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 213,
+      "Y": 96,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 214,
+      "Y": 96,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 215,
+      "Y": 96,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 216,
+      "Y": 96,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 217,
+      "Y": 96,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 212,
+      "Y": 97,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 213,
+      "Y": 97,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 214,
+      "Y": 97,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 215,
+      "Y": 97,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 216,
+      "Y": 97,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 217,
+      "Y": 97,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 212,
+      "Y": 98,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 213,
+      "Y": 98,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 214,
+      "Y": 98,
+      "Sprite": "tile_s_dirt"
+    },
+    {
+      "X": 215,
+      "Y": 98,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 216,
+      "Y": 98,
+      "Sprite": "tile_s_stone"
+    },
+    {
+      "X": 217,
+      "Y": 98,
+      "Sprite": "tile_s_stone"
+    }
+  ],
+  "ZoneId": 1,
+  "Profile": {
+    "MinX": 424,
+    "MaxX": 436,
+    "MinY": 174,
+    "MaxY": 198,
+    "EdgeWidth": 4,
+    "RampWidth": 6,
+    "Height": 8,
+    "Kind": "ShoreVertexGrid",
+    "Vertices": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      2.0,
+      2.0,
+      2.0,
+      1.0,
+      0.0,
+      0.0,
+      2.0,
+      4.0,
+      4.0,
+      4.0,
+      2.0,
+      0.0,
+      0.0,
+      3.0,
+      6.0,
+      6.0,
+      6.0,
+      3.0,
+      0.0,
+      0,
+      4,
+      8,
+      8,
+      8,
+      4,
+      0,
+      0,
+      4,
+      8,
+      8,
+      8,
+      4,
+      0,
+      0,
+      4,
+      8,
+      8,
+      8,
+      4,
+      0,
+      0,
+      4,
+      8,
+      8,
+      8,
+      4,
+      0,
+      0,
+      4,
+      8,
+      8,
+      8,
+      4,
+      0,
+      0,
+      4,
+      8,
+      8,
+      8,
+      4,
+      0,
+      0,
+      4,
+      8,
+      8,
+      8,
+      4,
+      0,
+      0,
+      4,
+      8,
+      8,
+      8,
+      4,
+      0,
+      0,
+      4,
+      8,
+      8,
+      8,
+      4,
+      0
+    ]
+  }
+}

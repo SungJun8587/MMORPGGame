@@ -1,0 +1,11 @@
+﻿2026-12-10 19:19:20.068 [stdout] [2026-12-10 19:19:20] # --------------- [Gateway Server Setting] ---------------
+2026-12-10 19:19:20.068 [stdout] [2026-12-10 19:19:20] # ServerName : GatewayServer
+2026-12-10 19:19:20.068 [stdout] [2026-12-10 19:19:20] # Client : 0.0.0.0:7000, MaxSessionCount : 5000
+2026-12-10 19:19:20.068 [stdout] [2026-12-10 19:19:20] # Zone : 127.0.0.1:7100, MaxSessionCount : 64
+2026-12-10 19:19:20.068 [stdout] [2026-12-10 19:19:20] # HeartbeatIntervalMs : 2000, HeartbeatTimeoutMs : 10000
+2026-12-10 19:19:20.068 [stdout] [2026-12-10 19:19:20] # ClientMaxPacketsPerSec : 120, ClientMaxSendQueueBytes : 1048576
+2026-12-10 19:19:20.068 [stdout] [2026-12-10 19:19:20] # AdminCommands : True
+2026-12-10 19:19:20.068 [stdout] [2026-12-10 19:19:20] # RequireAccountAuth : True, AuthTokenTtlSec : 43200, MaxCharactersPerAccount : 5
+2026-12-10 19:19:20.324 [stdout] [2026-12-10 19:19:20] # [GatewayServerMain] Plaintext listeners must bind to loopback until TLS is implemented.
+2026-12-10 19:19:20.324 [stdout] [2026-12-10 19:19:20] # GatewayServerMain.Start failed.
+Process exit code: -1

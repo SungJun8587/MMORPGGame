@@ -1,0 +1,3462 @@
+{
+  "tables": {
+    "ZoneRule": {
+      "required": false,
+      "fields": [
+        "MinLevel",
+        "Terrain",
+        "ZoneId"
+      ]
+    },
+    "Hero": {
+      "required": true,
+      "fields": [
+        "Attack",
+        "AttackIntervalMs",
+        "AttackRange",
+        "Defense",
+        "Id",
+        "MaxHp",
+        "MaxMp",
+        "Name",
+        "Speed"
+      ]
+    },
+    "Monster": {
+      "required": true,
+      "fields": [
+        "AggroRange",
+        "Attack",
+        "AttackIntervalMs",
+        "AttackRange",
+        "Defense",
+        "Id",
+        "MaxHp",
+        "Name",
+        "RespawnMs",
+        "Speed"
+      ]
+    },
+    "Rank": {
+      "required": false,
+      "fields": [
+        "Merit",
+        "MinLevel",
+        "Name",
+        "Rank"
+      ]
+    },
+    "PetTier": {
+      "required": false,
+      "fields": [
+        "Attack",
+        "AttackIntervalMs",
+        "DefenseBonusPermille",
+        "HpBonusPermille",
+        "Name",
+        "Price",
+        "PriceCurrencyId",
+        "Tier",
+        "UnlockLevel"
+      ]
+    },
+    "Consumable": {
+      "required": false,
+      "fields": [
+        "HeroExp",
+        "HpHeal",
+        "Id",
+        "Material",
+        "MpHeal",
+        "Name",
+        "NoSlot",
+        "PetExp",
+        "Teleport"
+      ]
+    },
+    "Shop": {
+      "required": false,
+      "fields": [
+        "Count",
+        "CurrencyId",
+        "DailyLimit",
+        "Id",
+        "ItemId",
+        "Price"
+      ]
+    },
+    "Attendance": {
+      "required": false,
+      "fields": [
+        "Days",
+        "Desc",
+        "Id",
+        "Name",
+        "Title"
+      ]
+    },
+    "AttendanceReward": {
+      "required": false,
+      "fields": [
+        "Count",
+        "CurrencyId",
+        "Day",
+        "EventId",
+        "ItemId"
+      ]
+    },
+    "Enhance": {
+      "required": false,
+      "fields": [
+        "BonusPermille",
+        "FailDown",
+        "Floor",
+        "Gold",
+        "Level",
+        "PityGuarantee",
+        "PityStepPermille",
+        "ProtectItemId",
+        "RatePermille",
+        "StoneItemId",
+        "Stones"
+      ]
+    },
+    "EquipUpgrade": {
+      "required": false,
+      "fields": [
+        "Category",
+        "Gold",
+        "PieceItemId",
+        "Pieces",
+        "Tier"
+      ]
+    },
+    "Growth": {
+      "required": false,
+      "fields": [
+        "Days",
+        "Desc",
+        "Id",
+        "Name",
+        "Title"
+      ]
+    },
+    "GrowthReward": {
+      "required": false,
+      "fields": [
+        "Cond",
+        "Count",
+        "CurrencyId",
+        "EventId",
+        "ItemId",
+        "No",
+        "Target"
+      ]
+    },
+    "Package": {
+      "required": false,
+      "fields": [
+        "CurrencyId",
+        "Desc",
+        "Id",
+        "MinLevel",
+        "Name",
+        "Price"
+      ]
+    },
+    "PackageReward": {
+      "required": false,
+      "fields": [
+        "Count",
+        "CurrencyId",
+        "ItemId",
+        "Level",
+        "No",
+        "PackageId"
+      ]
+    },
+    "Quest": {
+      "required": false,
+      "fields": [
+        "Category",
+        "Done",
+        "GiverNpcId",
+        "Id",
+        "MinLevel",
+        "Name",
+        "PrereqId",
+        "Repeat",
+        "Skippable",
+        "Story",
+        "Summary",
+        "TurnInNpcId"
+      ]
+    },
+    "QuestObjective": {
+      "required": false,
+      "fields": [
+        "Count",
+        "Kind",
+        "No",
+        "QuestId",
+        "Radius",
+        "Target",
+        "TargetId",
+        "Text",
+        "Tip",
+        "X",
+        "Y",
+        "ZoneId"
+      ]
+    },
+    "QuestReward": {
+      "required": false,
+      "fields": [
+        "AccKind",
+        "AccTier",
+        "Count",
+        "CurrencyId",
+        "EquipSlot",
+        "EquipTier",
+        "HeroExp",
+        "ItemId",
+        "No",
+        "QuestId"
+      ]
+    },
+    "Currency": {
+      "required": false,
+      "fields": [
+        "Id",
+        "MaxAmount",
+        "Name"
+      ]
+    },
+    "Level": {
+      "required": false,
+      "fields": [
+        "ExpToNext",
+        "Level"
+      ]
+    },
+    "PetLevel": {
+      "required": false,
+      "fields": [
+        "ExpToNext",
+        "Level"
+      ]
+    },
+    "Skill": {
+      "required": true,
+      "fields": [
+        "Angle",
+        "CastTimeMs",
+        "CooldownMs",
+        "DamagePercent",
+        "FlatDamage",
+        "FlatHeal",
+        "HealPercent",
+        "Id",
+        "MaxTargets",
+        "MpCost",
+        "Name",
+        "ProjectileSpeed",
+        "Radius",
+        "Range",
+        "Shape",
+        "StatusId",
+        "Target"
+      ]
+    },
+    "Status": {
+      "required": true,
+      "fields": [
+        "AttackPercent",
+        "DamagePercent",
+        "DefensePercent",
+        "DurationMs",
+        "FlatHeal",
+        "Id",
+        "Kind",
+        "Name",
+        "SpeedPercent",
+        "Target",
+        "TickMs"
+      ]
+    },
+    "HeroSkill": {
+      "required": true,
+      "fields": [
+        "HeroId",
+        "Price",
+        "PriceCurrencyId",
+        "SkillId",
+        "Slot",
+        "UnlockLevel"
+      ]
+    },
+    "Block": {
+      "required": true,
+      "fields": [
+        "H",
+        "R",
+        "Type",
+        "W",
+        "X",
+        "Y",
+        "ZoneId"
+      ]
+    },
+    "Spawn": {
+      "required": true,
+      "fields": [
+        "Count",
+        "MonsterId",
+        "Radius",
+        "X",
+        "Y",
+        "ZoneId"
+      ]
+    },
+    "Equip": {
+      "required": false,
+      "fields": [
+        "AttackPermille",
+        "DefensePermille",
+        "HpPermille",
+        "MpPermille",
+        "Slot",
+        "Tier"
+      ]
+    },
+    "Accessory": {
+      "required": false,
+      "fields": [
+        "AttackPermille",
+        "DefensePermille",
+        "ExpPermille",
+        "HpPermille",
+        "Kind",
+        "MeritPermille",
+        "MpPermille",
+        "SpeedPermille",
+        "Tier"
+      ]
+    },
+    "Npc": {
+      "required": false,
+      "fields": [
+        "Done",
+        "Id",
+        "Intro",
+        "Kind",
+        "Look",
+        "MinLevel",
+        "Name",
+        "PetTier",
+        "Ready",
+        "Thanks",
+        "Title",
+        "TooLow",
+        "X",
+        "Y",
+        "ZoneId"
+      ]
+    },
+    "ZoneLink": {
+      "required": false,
+      "fields": [
+        "Edge",
+        "Pos",
+        "TargetX",
+        "TargetY",
+        "TargetZone",
+        "Width",
+        "ZoneId"
+      ]
+    },
+    "Boss": {
+      "required": false,
+      "fields": [
+        "EnrageAfterMs",
+        "EnrageStatusId",
+        "Id",
+        "MonsterId",
+        "Name"
+      ]
+    },
+    "BossPhase": {
+      "required": false,
+      "fields": [
+        "BossId",
+        "EnterStatusId",
+        "HpBelowPercent",
+        "Phase"
+      ]
+    },
+    "CombatPower": {
+      "required": false,
+      "fields": [
+        "OffenseWeight",
+        "DefenseWeight",
+        "MaxHpWeight"
+      ],
+      "object": true
+    }
+  },
+  "maps": {
+    "zone1.height.json": {
+      "Version": "scalar",
+      "ZoneId": "scalar",
+      "TileSize": "scalar",
+      "Width": "scalar",
+      "Height": "scalar",
+      "Units": "scalar",
+      "Status": "scalar",
+      "Cells": []
+    },
+    "zone1.layout.json": {
+      "ZoneId": "scalar",
+      "WorldWidth": "scalar",
+      "WorldHeight": "scalar",
+      "SpawnX": "scalar",
+      "SpawnY": "scalar"
+    },
+    "zone1.map.json": {
+      "Version": "scalar",
+      "ZoneId": "scalar",
+      "Width": "scalar",
+      "Height": "scalar",
+      "TileSize": "scalar",
+      "TileDefs": [
+        {
+          "Id": "scalar",
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Color": "scalar",
+          "Blocked": "scalar",
+          "Priority": "scalar",
+          "Blend": "scalar"
+        }
+      ],
+      "Templates": {
+        "house_k1": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "house_k2": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "house_k3": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "house_k4": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "house_k5": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "crate": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "well": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "sign": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "flowers_a": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "flowers_b": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "flowers_c": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "flowers_d": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "fence_h": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "stump": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "log": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "mushrooms": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "tuft": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "barrel": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "lamp": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "campfire": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "tree_s1": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "tree_s2": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "tree_s3": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "tree_s4": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "tree_s5": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "tree_s6": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "pine_k1": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "pine_k2": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "pine_k3": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "pine_k4": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "pine_k5": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "pine_k6": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "pine_k7": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bush_s1": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bush_s2": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bush_s3": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "bush_s4": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bush_s5": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bush_s6": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bush_s7": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "rock_k1": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "rock_k2": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "rock_k3": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "rock_k4": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "training_yard": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bamboo_a": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bamboo_b": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bamboo_c": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "spring_blossom_a": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "spring_blossom_b": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "prop_bench": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "prop_banner": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "prop_notice": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "prop_bench_bush": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "spring_pavilion_01": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "R": "scalar",
+              "W": "scalar",
+              "H": "scalar"
+            }
+          ]
+        },
+        "spring_ruins_01": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "R": "scalar",
+              "W": "scalar",
+              "H": "scalar"
+            }
+          ]
+        },
+        "spring_fountain_01": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "R": "scalar",
+              "W": "scalar",
+              "H": "scalar"
+            }
+          ]
+        },
+        "spring_lantern_01": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "R": "scalar",
+              "W": "scalar",
+              "H": "scalar"
+            }
+          ]
+        },
+        "spring_flowerbed_01": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "R": "scalar",
+              "W": "scalar",
+              "H": "scalar"
+            }
+          ]
+        },
+        "shop_alchemy": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "shop_armory": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "shop_produce": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "shop_general": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "grove_fern": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "grove_pebble": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "grove_fallen": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "grove_stump": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "grove_leaf": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "grove_flower": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "village_decor_flowers_a": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "village_decor_flowers_b": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "village_decor_flowers_c": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "village_decor_flowers_d": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "village_decor_grove_flower": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "village_market_prop_potions3_0": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "village_market_jar_k11_4": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "village_market_jar_k21_3": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "village_market_prop_brazier2_1": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "village_market_crate1_5": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "village_market_barrel1_3": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "village_market_crate1_7": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "village_market_crate1_6": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "village_market_prop_potions2_5": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "tree_s3_village_cherry_c": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "tree_s3_village_cherry_a": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "tree_s3_village_cherry_b": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "tree_s6_village_cherry_a": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "tree_s6_village_cherry_c": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "tree_s6_village_cherry_b": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "spring_flowerbed_01_village_mixed_bed": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "R": "scalar",
+              "W": "scalar",
+              "H": "scalar"
+            }
+          ]
+        },
+        "village_decor_bush_s3_village_pink_shrub": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "village_decor_grove_flower_village_mixed_bed": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "spring_lantern_01_village07": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "R": "scalar",
+              "W": "scalar",
+              "H": "scalar"
+            }
+          ]
+        },
+        "lamp_village07": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "prop_bench_village07": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "prop_bench_bush_village07": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "village_garden_fence": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "hunt_entry_lamp_village07": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "hunt_entry_village_decor_bush_s3_village_pink_shrub": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "hunt_entry_village_decor_grove_flower_village_mixed_bed": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "trail_tree_s3_village_cherry_a": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "trail_tree_s3_village_cherry_b": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "trail_tree_s3_village_cherry_c": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "house_village_traditional_west": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bamboo_house_01": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bamboo_bench_01": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "bamboo_water_pavilion_base_01": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bamboo_water_pavilion_roof_01": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "bamboo_water_bridge_ns": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "bamboo_water_bridge_ew": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "bamboo_water_rail_ns": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bamboo_water_rail_ew": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "h07e_lotus": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "h07e_reeds": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "h07e_stone_lantern": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "R": "scalar",
+              "W": "scalar",
+              "H": "scalar"
+            }
+          ]
+        },
+        "bamboo_b_h07f_113": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bamboo_a_h07f_113": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bamboo_c_h07f_113": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bamboo_a_h07f_76": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bamboo_b_h07f_84": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bamboo_c_h07f_84": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bamboo_a_h07f_84": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bamboo_b_h07f_76": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bamboo_c_h07f_76": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "spring_ruins_01_r20_decor": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "bamboo_c_r20_decor": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "bamboo_b_r20_decor": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "bamboo_a_r20_decor": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "rock_k2_r20_decor": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "spring_lantern_01_r20_decor": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "grove_flower_r20_decor": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "grove_fern_r20_decor": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "rock_k3_r20_decor": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "r27_south_gate": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "R": "scalar",
+              "W": "scalar",
+              "H": "scalar"
+            }
+          ]
+        },
+        "r28_lotus_garden": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "r29_bamboo_ruins": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "R": "scalar",
+              "W": "scalar",
+              "H": "scalar"
+            }
+          ]
+        },
+        "r27_south_gate_roof": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "wv06_tree_s3_bamboo_a": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "wv06_tree_s5_bamboo_b": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "wv06_pine_k4_bamboo_c": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "wv06_tree_s1_tree_s3_village_cherry_a": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "wv06_pine_k6_bamboo_a": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "wv06_tree_s5_bamboo_c": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "wv06_tree_s2_tree_s3_village_cherry_a": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "wv06_tree_s2_bamboo_a": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "bamboo_water_house_01": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        }
+      },
+      "Objects": [
+        {
+          "Template": "scalar",
+          "X": "scalar",
+          "Y": "scalar",
+          "Scale": "scalar",
+          "Rotation": "scalar",
+          "Flip": "scalar"
+        }
+      ],
+      "Spawns": [
+        {
+          "MonsterId": "scalar",
+          "Count": "scalar",
+          "X": "scalar",
+          "Y": "scalar",
+          "Radius": "scalar"
+        }
+      ],
+      "Regions": [
+        {
+          "Name": "scalar",
+          "Icon": "scalar",
+          "Desc": "scalar",
+          "X": "scalar",
+          "Y": "scalar",
+          "Rx": "scalar",
+          "Ry": "scalar"
+        }
+      ],
+      "Tiles": "scalar",
+      "Blocked": "scalar",
+      "WorldWidth": "scalar",
+      "WorldHeight": "scalar"
+    }
+  }
+}

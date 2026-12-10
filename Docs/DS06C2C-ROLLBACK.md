@@ -1,0 +1,6 @@
+# DS06C2C: operator-approved forward rollback
+Keep each immutable PatchStore in an operator-controlled archive. Never delete or reset .patch-release. Reissue old public data and assets under a NEW sequence greater than every previously issued sequence. The current-store argument must identify the latest issued release, not merely the currently served release. The tool checks the supplied current and archived signatures, reconstructs and verifies every archived blob and both nested manifests, then signs a new store. No private key is deployed to clients. Switch PatchServer to the new store only after coordinating matching server GameData and World version configuration. Existing Updater --apply performs normal transactional installation. No offline client rollback or automatic archive retention is implemented. Freeze archives during execution; trust operator-controlled local paths and keys. Keep backups separately. Example:
+
+```powershell
+python .\Tools\Reissue-PatchRelease.py --archive C:/PatchStore_001 --release OLD_ID --current-store C:/PatchStore_002 --current-release CURRENT_ID --output C:/PatchStore_003 --public C:/Keys/public.pem --private C:/Keys/private.pem --sequence 3
+```

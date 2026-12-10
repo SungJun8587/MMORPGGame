@@ -1,0 +1,5 @@
+# WS07–10 public discovery foundation
+
+Opt-in AccountServer setting: `World:PublicDiscoveryEnabled=true` (default false). Requires World.Enabled, configured Redis, both expected data versions, and direct HTTPS. GET /worlds/{id}/gateway?clientVersion=<64 lowercase hex>. Returns only configured World host/port and client data version when a compatible live Gateway advertises exactly that endpoint and has capacity. 403 HTTP, 404 unknown world, 400 invalid version, 409 mismatch, 503 unavailable. No cache. No credentials, reservation or internal key. Existing internal API unchanged. This is a conservative single-endpoint discovery API, not multi-Gateway failover. Do not expose publicly without ingress rate limiting and TLS review. Client integration is not included. Existing TCP Gateway transport is unchanged; HTTPS discovery does not secure game traffic.
+
+Validation: archive integrity and UTF-8 BOM only. .NET SDK unavailable; compile and HTTPS/Redis integration tests required before activation. Test disabled route, HTTP denial, malformed/mismatched versions, expired pulse, full Gateway, mismatched endpoint and valid matching pulse.

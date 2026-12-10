@@ -1,0 +1,2 @@
+# Map asset split
+Server GameData/Maps retains zone1.map.json, zone1.layout.json and zone1.height.json. All other map files move to GameViewer/Assets/Maps, unchanged. Viewer uses shared geometry and height from GameData and resolves visual assets separately. Existing legacy map directories remain supported. Shared JSON tables and XLSX sources remain under GameServer/GameData. Map editing/export still writes shared map and collision data. Historical cleanup reports are not rewritten. Runtime and Windows build verification required.

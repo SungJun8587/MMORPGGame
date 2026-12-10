@@ -1,0 +1,7 @@
+{
+  "Urls": "http://127.0.0.1:5080",
+  "Patch": {
+    "Root": "../PatchStore",
+    "Release": "REPLACE_WITH_RELEASE_ID"
+  }
+}

@@ -1,0 +1,5 @@
+# WS06C-2: Zone generation registration
+
+Apply after WS06C-1. Deploy Gateway first, then ZoneServer. New ZoneServer sends registration version 3 (65 bytes), old Gateway rejects it. New Gateway accepts legacy version 2 (49 bytes) with empty generation; legacy links cannot construct an admission binding. Existing generated packets and Packet.xlsx are unchanged. The extension is server-only. Zone generation is a random UUID per BattleZone start and is preserved across link reconnects. It is not a distributed fencing token or proof of exclusive ownership. Registry includes Generation for diagnostics. No Redis initialization, reservation activation, removal ACK or generation replacement is enabled. Existing production restrictions remain.
+
+Validation to run: build Gateway and ZoneServer; register legacy probe; register updated Zone; inspect registry Generation; reconnect same Zone and compare UUID; restart Zone and verify changed UUID; reject truncated v3 and empty UUID; verify old Gateway rejects v3. Build and live tests not run in authoring environment.

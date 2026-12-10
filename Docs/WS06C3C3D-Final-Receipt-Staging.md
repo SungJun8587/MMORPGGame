@@ -1,0 +1,3 @@
+# WS06C-3C-3D: final receipt staging
+
+Distributed admission rejects legacy owned saves before receipt replay. The new staging helper is deliberately not dispatched: a generation/reservation-bound final-save wire and proof of removal are required first. It reuses exact binding and payload checks, durable receipt lookup and Released snapshot readback. It never sends ACK, releases Redis, clears travel barriers or confirms account claims. Interim unified saves are not implemented. No schema change. Keep experimental flags disabled. Build and integration tests not run (no SDK). Future work: bounded duplicate verification, correlated wire, removal proof, retirement and restart recovery.

@@ -1,0 +1,9 @@
+﻿2026-12-10 19:20:45.836 [stdout] info: Microsoft.Hosting.Lifetime[14]
+2026-12-10 19:20:45.837 [stdout]       Now listening on: https://localhost:7443
+2026-12-10 19:20:45.837 [stdout] info: Microsoft.Hosting.Lifetime[0]
+2026-12-10 19:20:45.837 [stdout]       Application started. Press Ctrl+C to shut down.
+2026-12-10 19:20:45.838 [stdout] info: Microsoft.Hosting.Lifetime[0]
+2026-12-10 19:20:45.838 [stdout]       Hosting environment: Production
+2026-12-10 19:20:45.838 [stdout] info: Microsoft.Hosting.Lifetime[0]
+2026-12-10 19:20:45.838 [stdout]       Content root path: K:\GitHub\MMORPGGame\GameServer\AccountServer
+Process exit code: -1

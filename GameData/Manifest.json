@@ -1,0 +1,197 @@
+{
+  "schemaVersion": 1,
+  "scope": "server",
+  "files": [
+    {
+      "path": "Accessory.json",
+      "size": 9267,
+      "sha256": "99fb5fa43ef92fe973761b2a3af78025cba75a66336599d0d5b854685b84ad39"
+    },
+    {
+      "path": "Attendance.json",
+      "size": 1467,
+      "sha256": "683c07e82b1bae6a53ae144e693a5253ab694d319a47b66f133bd2fc88ffd351"
+    },
+    {
+      "path": "AttendanceReward.json",
+      "size": 8086,
+      "sha256": "edc77241cc8e3fef8bf9bdceac51800db0fae269de2e9dccb953eed75fa3c45c"
+    },
+    {
+      "path": "Block.json",
+      "size": 82085,
+      "sha256": "6e92b84324c07760162305f13c7f3d7f9d785b90442c2d84425e67bf24d647ca"
+    },
+    {
+      "path": "Boss.json",
+      "size": 707,
+      "sha256": "249729cfcb7c467853a952c80fa9ccdb0bd6bddac5ada062038e867c9b23255a"
+    },
+    {
+      "path": "BossAction.json",
+      "size": 7243,
+      "sha256": "ea03299d351230bb7c2d45b0cf982f247eb8a3c597d04afabc2c07e9b4e1b2ee"
+    },
+    {
+      "path": "BossPhase.json",
+      "size": 1776,
+      "sha256": "e30608e0800f6f92071160a95234a184fe25633bd6f00d214367f930035c0038"
+    },
+    {
+      "path": "CombatPower.json",
+      "size": 141,
+      "sha256": "bd578438dc6cba89d329ca6dacf7b7cdd95325ade6118f93e0a153bf27a42801"
+    },
+    {
+      "path": "Consumable.json",
+      "size": 1547,
+      "sha256": "7945eb504c03d056fd23e0078e098a9ca94ea194499ace18407bb888ea106daa"
+    },
+    {
+      "path": "Currency.json",
+      "size": 300,
+      "sha256": "ac246bc64b548e5d5848d3365a23d94aed3c076fa9f98525c0e44e25eeec112d"
+    },
+    {
+      "path": "DropGroup.json",
+      "size": 16497,
+      "sha256": "7ca0254d644f7c1f6738f1fbbae8bc1f8642be75731a386eb2c84d8d532e82a1"
+    },
+    {
+      "path": "Equip.json",
+      "size": 5434,
+      "sha256": "39a6ef9e8f135cd896a2bb4c78a06e3c4c253f555a9a4a3f6d1d4fd30f308a21"
+    },
+    {
+      "path": "Hero.json",
+      "size": 1032,
+      "sha256": "435ddd3aea0b693fe2d705a432bada31f779cc19277188e0d7e5ed22515c08e9"
+    },
+    {
+      "path": "HeroSkill.json",
+      "size": 4513,
+      "sha256": "07910b44394dedf10b04a6219b472fe6a7592073f8588b0acfec9dfe8d2932cb"
+    },
+    {
+      "path": "Level.json",
+      "size": 8356,
+      "sha256": "14710f41d1b3ecd606237afe8a3a526b8c9e5e95bb4e77f918de2bdf6b2b11d0"
+    },
+    {
+      "path": "Maps/zone1.height.json",
+      "size": 116,
+      "sha256": "c9a9ce7d2453c522f8e8c6c62a355eba20f8752f1b722e4275510fd6d3d880f8"
+    },
+    {
+      "path": "Maps/zone1.layout.json",
+      "size": 94,
+      "sha256": "f90725406423bf5c0f10af868ad5e3d0b93a81ec952da1a1544b6cee54f2674d"
+    },
+    {
+      "path": "Maps/zone1.map.json",
+      "size": 374648,
+      "sha256": "91d62875fef918cb41f3867510477e704cd7ce3a4efac6a5d3263a9bf5a0d357"
+    },
+    {
+      "path": "Monster.json",
+      "size": 18467,
+      "sha256": "951c2294763598e407b1f083451e0b09c73331e9065ae386827ebd26017f6584"
+    },
+    {
+      "path": "MonsterCurrency.json",
+      "size": 7248,
+      "sha256": "bf5a7acd0da3d5fa1af05affd80620aa3562f8ee580eab6d4acd4605dd3bd777"
+    },
+    {
+      "path": "MonsterExp.json",
+      "size": 2876,
+      "sha256": "d4c1ccc78864c456295423b15c9be702e32e8d53c2f45a809e3adadda77a87e4"
+    },
+    {
+      "path": "Npc.json",
+      "size": 3228,
+      "sha256": "e62c367a148195c35a35577dd8c8d5a696d95016571265756c86168354cb7647"
+    },
+    {
+      "path": "Package.json",
+      "size": 892,
+      "sha256": "390a1b4ab8168c510e75aaf1d40da39ed9a5846426fe25fcbe0fa8de017baa39"
+    },
+    {
+      "path": "PackageReward.json",
+      "size": 2002,
+      "sha256": "23bcec65a1d33ce49e9bc63390fec5d24212eacb725fd2daedace88a957e9dd8"
+    },
+    {
+      "path": "PetFood.json",
+      "size": 122,
+      "sha256": "f601252305a05ab20cd1f6941eb8396de6e6b4c90fc6a60a3d11f8bfd095e47c"
+    },
+    {
+      "path": "PetLevel.json",
+      "size": 7627,
+      "sha256": "5faea409098994b3667977ac833f9ac1c6b27f8b5f5bdd7692256508d79c7ccc"
+    },
+    {
+      "path": "PetTier.json",
+      "size": 1220,
+      "sha256": "6ad78a21cc681eceb08fe2cd623348feab046bb4228e9d67be2638c5f70f72bc"
+    },
+    {
+      "path": "Quest.json",
+      "size": 21748,
+      "sha256": "bae2d0f691a44294104dfe6a5e30fb0567cd6b02cba1862847b5193b03e02670"
+    },
+    {
+      "path": "QuestObjective.json",
+      "size": 13562,
+      "sha256": "7d75f7da52eb4d8fbf43b5e57414e76048bd670bfffe5722ca094125c2e6fa0e"
+    },
+    {
+      "path": "QuestReward.json",
+      "size": 11860,
+      "sha256": "c92db4b9a54ad0fa29135266540a920539cfad3cc3d97346ac41dc453a35b5dc"
+    },
+    {
+      "path": "Rank.json",
+      "size": 3576,
+      "sha256": "2d3376fba424c270f04bde1131f49229cf873020b248ddbf2a1b4fc883962f0c"
+    },
+    {
+      "path": "RankRule.json",
+      "size": 96,
+      "sha256": "1b9f02a21c9b1743c4ca1217380c8bf5e4255d7abdef008569fb65ff57e5a76c"
+    },
+    {
+      "path": "Shop.json",
+      "size": 613,
+      "sha256": "eca42cde64ba7f50830365a71935a08c44af266ca70c77c9c6cdc6eaf87dc8fa"
+    },
+    {
+      "path": "Skill.json",
+      "size": 23598,
+      "sha256": "6748ed14af6dc39ec8bf6606261c8a325abdcbf32565bbbe25cc094e49a128bc"
+    },
+    {
+      "path": "Spawn.json",
+      "size": 665,
+      "sha256": "c0170ac99417070633d1927541fef80e6c89ee8622de31dac3c0e290ce65a5af"
+    },
+    {
+      "path": "Status.json",
+      "size": 5353,
+      "sha256": "07c7691a33a6825e851d415f1958ebbbf5d4751929ed636c3f0f592471120dab"
+    },
+    {
+      "path": "ZoneLink.json",
+      "size": 20,
+      "sha256": "32d5d37a05c23a8fd087f404e2bc2837ccd7408680477a7f0d06723abd95abd4"
+    },
+    {
+      "path": "ZoneRule.json",
+      "size": 146,
+      "sha256": "9f49f00ab5f0168461a5aa1e8ad319c44179dafd97abfce0466f9286636267c2"
+    }
+  ],
+  "dataVersion": "fa3f0a66a8a1427b44a19cfe2bdfcf344ad00e81a305a6955e18c922cdbcf77f"
+}

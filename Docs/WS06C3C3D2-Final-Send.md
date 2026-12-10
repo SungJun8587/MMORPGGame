@@ -1,0 +1,3 @@
+# WS06C-3C-3D-2 — final send staging
+
+Unified final retries use the original link and reservation identity. Sending is deferred until local entity and session removal is verified. Missing identity in ownership preflight mode fails closed. Existing final snapshots are retained and retried by BattleZone. Gateway limits receipt verification to eight concurrent reservations; busy requests return false and are not acknowledged. Check dispatch behavior for false returns before enabling. No final ACK, Redis release, account retirement, or activation is enabled here. Keep experimental features disabled. Build and integration tests required.

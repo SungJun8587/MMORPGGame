@@ -1,0 +1,3 @@
+# WS06C-3C-5F Exact Session Correlation
+
+Persist the immutable client session with new zone intents before ownership reservation. Duplicate records must match the original session, including NULL. Existing records are not backfilled. Offline preflight rejects missing session evidence and compares exact decimal session and character strings in Redis tombstones. SeenInactive remains acceptable only for cancellation under existing SQL proof rules. No automatic release or startup flag changes. External process fencing remains required. Tests added for mismatched and omitted session; run existing recovery integration script. Compilation and live integration not executed in this environment.

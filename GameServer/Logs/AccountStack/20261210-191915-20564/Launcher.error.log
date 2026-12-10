@@ -1,0 +1,5 @@
+﻿2026-12-10 19:19:15 WARNING: AdminCommands enabled; local development only.
+2026-12-10 19:19:17 START AccountServer PID=8020
+2026-12-10 19:19:19 START GatewayServer PID=14996
+2026-12-10 19:19:20 EXIT GatewayServer PID=14996 code=-1
+2026-12-10 19:19:20 Launcher failed: Startup failed: GatewayServer. See K:\GitHub\MMORPGGame\GameServer\Logs\AccountStack\20261210-191915-20564 (if logging enabled)

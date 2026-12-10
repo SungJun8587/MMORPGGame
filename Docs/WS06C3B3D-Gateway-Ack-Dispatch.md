@@ -1,0 +1,2 @@
+# WS06C3B3D
+Gateway ACK dispatch and immutable admission identity. PrepareEnterAsync marks exposure before returning bytes; ReleaseUnclaimedAsync cannot release exposed reservations. ACK dispatch requires authenticated current Zone link and matches stored identity. TrackAdmission must be called before exposure by future admission orchestration; no production caller exists yet. Zone ACK emission and distributed enter remain disabled. Uncertain releases retain tracking; no automatic recovery or retry. Build and integration tests not run. Keep production guards.

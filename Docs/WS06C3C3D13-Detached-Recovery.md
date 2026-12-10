@@ -1,0 +1,2 @@
+# WS06C3C3D13 — Detached never-activated recovery
+Experimental only. Detached unconfirmed entries request exact local and durable cancellation proof using existing recovery. Activated entries cannot supply never-activated proof and retain final-save fences. Detached retirement does not release the slot twice. Account finalization uses existing asynchronous mechanism. Maintenance scans pending entries; active entries may incur cancellation probes until final retirement. Partial handoff and restart recovery remain unresolved. No SDK/runtime tests performed.

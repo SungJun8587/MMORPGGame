@@ -1,0 +1,2 @@
+﻿2026-12-10 19:23:32 WARNING: AdminCommands enabled; local development only.
+2026-12-10 19:23:32 Launcher failed: Port already in use: localhost:7443. Stop existing stack before launching again.

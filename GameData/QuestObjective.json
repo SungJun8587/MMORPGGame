@@ -1,0 +1,491 @@
+{
+  "QuestObjective": [
+    {
+      "QuestId": 1,
+      "No": 1,
+      "Kind": "TalkNpc",
+      "TargetId": 1,
+      "Text": "죽림 노인 하오와 대화",
+      "Tip": "NPC를 마우스로 누르면 알아서 걸어가 말을 겁니다."
+    },
+    {
+      "QuestId": 2,
+      "No": 1,
+      "Kind": "OpenWindow",
+      "Target": "shop",
+      "Text": "상점 열기",
+      "Tip": "상점 단추를 누르세요."
+    },
+    {
+      "QuestId": 3,
+      "No": 1,
+      "Kind": "OpenWindow",
+      "Target": "inventory",
+      "Text": "가방 열기",
+      "Tip": "가방 단추를 누르세요."
+    },
+    {
+      "QuestId": 4,
+      "No": 1,
+      "Kind": "Kill",
+      "TargetId": 1,
+      "Count": 3,
+      "Text": "슬라임 처치",
+      "Tip": "몬스터를 마우스로 누르면 다가가 공격합니다. {Key:BasicAttack} 키는 기본 공격입니다. 체력이 줄면 물약을 마시는 것을 잊지 마세요.",
+      "ZoneId": 1,
+      "X": 105.0,
+      "Y": 329.0,
+      "Radius": 20.0
+    },
+    {
+      "QuestId": 5,
+      "No": 1,
+      "Kind": "Pickup",
+      "Text": "아이템 줍기",
+      "Tip": "바닥에 떨어진 아이템을 마우스로 누르면 걸어가서 주워 가방에 담습니다. 아직 나오지 않았다면 슬라임을 더 사냥해 보세요.",
+      "ZoneId": 1,
+      "X": 105.0,
+      "Y": 329.0,
+      "Radius": 20.0
+    },
+    {
+      "QuestId": 6,
+      "No": 1,
+      "Kind": "UseSkill",
+      "Count": 3,
+      "Text": "스킬 사용",
+      "Tip": "스킬 칸에 적힌 키({Key:Skill1}~{Key:Skill4})를 누르세요. 마나가 모자라면 마나 물약({Key:PotionMp})을 마십니다.",
+      "ZoneId": 1,
+      "X": 105.0,
+      "Y": 329.0,
+      "Radius": 20.0
+    },
+    {
+      "QuestId": 7,
+      "No": 1,
+      "Kind": "UseItem",
+      "TargetId": 1001,
+      "Text": "체력 물약 사용",
+      "Tip": "체력 물약은 {Key:PotionHp} 키, 마나 물약은 {Key:PotionMp} 키로 마십니다."
+    },
+    {
+      "QuestId": 8,
+      "No": 1,
+      "Kind": "OpenWindow",
+      "Target": "inventory",
+      "Text": "가방 열기",
+      "Tip": "오른쪽 위의 가방 단추를 누르세요."
+    },
+    {
+      "QuestId": 9,
+      "No": 1,
+      "Kind": "OpenWindow",
+      "Target": "skillbook",
+      "Text": "스킬북 열기",
+      "Tip": "오른쪽 위의 스킬 단추를 누르세요."
+    },
+    {
+      "QuestId": 10,
+      "No": 1,
+      "Kind": "TalkNpc",
+      "TargetId": 4,
+      "Text": "훈련교관과 대화",
+      "Tip": "훈련교관을 마우스로 누르면 걸어가 말을 겁니다. 지도(지도 단추)에서 NPC 표시를 눌러 찾아갈 수도 있습니다."
+    },
+    {
+      "QuestId": 10,
+      "No": 2,
+      "Kind": "Promote",
+      "Count": 1,
+      "Text": "이병으로 진급",
+      "Tip": "진급 창에서 현재 계급과 다음 계급의 조건을 볼 수 있습니다."
+    },
+    {
+      "QuestId": 11,
+      "No": 1,
+      "Kind": "OpenWindow",
+      "Target": "hero",
+      "Text": "영웅 정보 창 열기",
+      "Tip": "오른쪽 위의 영웅 단추를 누르고 장비 탭을 보세요."
+    },
+    {
+      "QuestId": 12,
+      "No": 1,
+      "Kind": "WearEquip",
+      "Count": 1,
+      "Text": "장비 1부위 착용",
+      "Tip": "가방 창의 장비 칸에서 장비를 골라 [장착]을 누르세요. 더블클릭이나 오른쪽 클릭으로도 입을 수 있습니다."
+    },
+    {
+      "QuestId": 13,
+      "No": 1,
+      "Kind": "ReachLevel",
+      "Count": 5,
+      "Text": "영웅 레벨 5 달성",
+      "Tip": "몬스터를 쓰러뜨리면 경험치를 얻습니다. 자동 전투 단추를 누르면 사냥을 맡겨 둘 수 있습니다."
+    },
+    {
+      "QuestId": 101,
+      "No": 1,
+      "Kind": "EnterRegion",
+      "Target": "대나무 군락",
+      "Text": "대나무 군락 찾아가기",
+      "Tip": "월드맵(지도 단추)에서 대나무 군락 표시 근처를 누르면 그 지점까지 자동으로 이동합니다.",
+      "ZoneId": 1,
+      "X": 381.0,
+      "Y": 147.0,
+      "Radius": 60.0
+    },
+    {
+      "QuestId": 102,
+      "No": 1,
+      "Kind": "Kill",
+      "TargetId": 1,
+      "Count": 10,
+      "Text": "슬라임 처치",
+      "Tip": "슬라임을 처치하세요.",
+      "ZoneId": 1,
+      "X": 105.0,
+      "Y": 329.0,
+      "Radius": 20.0
+    },
+    {
+      "QuestId": 103,
+      "No": 1,
+      "Kind": "Kill",
+      "TargetId": 2,
+      "Count": 10,
+      "Text": "두꺼비 처치",
+      "Tip": "두꺼비는 방어력이 높습니다. 기본 공격보다 스킬이 더 잘 듭니다.",
+      "ZoneId": 1,
+      "X": 179.0,
+      "Y": 449.0,
+      "Radius": 20.0
+    },
+    {
+      "QuestId": 104,
+      "No": 1,
+      "Kind": "Kill",
+      "TargetId": 1,
+      "Count": 5,
+      "Text": "슬라임 처치",
+      "Tip": "슬라임을 처치하세요.",
+      "ZoneId": 1,
+      "X": 105.0,
+      "Y": 329.0,
+      "Radius": 20.0
+    },
+    {
+      "QuestId": 105,
+      "No": 1,
+      "Kind": "ReachLevel",
+      "Count": 10,
+      "Text": "영웅 레벨 10 달성",
+      "Tip": "두꺼비와 꼬마 공룡이 경험치가 넉넉합니다. 지도에서 몬스터 서식지를 확인하세요."
+    },
+    {
+      "QuestId": 106,
+      "No": 1,
+      "Kind": "GetPet",
+      "Count": 1,
+      "Text": "아기 판다 받기",
+      "Tip": "하오 노인과 대화하면 아기 판다를 맡아 달라는 부탁을 받습니다."
+    },
+    {
+      "QuestId": 107,
+      "No": 1,
+      "Kind": "OpenWindow",
+      "Target": "pet",
+      "Text": "판다 창 열기",
+      "Tip": "오른쪽 위의 판다 단추를 누르세요."
+    },
+    {
+      "QuestId": 301,
+      "No": 1,
+      "Kind": "UseItem",
+      "TargetId": 1102,
+      "Text": "판다 경험치 물약 사용",
+      "Tip": "가방에서 판다 경험치 물약을 골라 [사용]하면 장착한 판다가 경험치를 얻습니다."
+    },
+    {
+      "QuestId": 302,
+      "No": 1,
+      "Kind": "PetLevel",
+      "Count": 5,
+      "Text": "판다 레벨 5 달성",
+      "Tip": "판다는 영웅이 싸우는 몬스터를 거들고, 땅에 떨어진 대나무를 먹습니다. 판다 창에서 레벨을 확인하세요."
+    },
+    {
+      "QuestId": 303,
+      "No": 1,
+      "Kind": "PetLevel",
+      "Count": 10,
+      "Text": "판다 레벨 10 달성",
+      "Tip": "판다 경험치 물약은 상점에서도 살 수 있습니다."
+    },
+    {
+      "QuestId": 304,
+      "No": 1,
+      "Kind": "GetPet",
+      "Count": 2,
+      "Text": "초록 판다 맞이하기",
+      "Tip": "판다 창에서 초록 판다를 살 수 있습니다. 레벨 20과 레드 다이아가 필요합니다."
+    },
+    {
+      "QuestId": 311,
+      "No": 1,
+      "Kind": "WearEquip",
+      "Count": 3,
+      "Text": "장비 3부위 착용",
+      "Tip": "몬스터를 쓰러뜨리면 낮은 확률로 장비가 나옵니다(부위는 무작위). 얻은 장비는 가방의 장비 칸에서 입으세요.",
+      "ZoneId": 1,
+      "X": 105.0,
+      "Y": 329.0,
+      "Radius": 20.0
+    },
+    {
+      "QuestId": 312,
+      "No": 1,
+      "Kind": "WearEquip",
+      "Count": 5,
+      "Text": "장비 5부위 착용",
+      "Tip": "부위마다 한 점씩만 입을 수 있습니다. 같은 부위는 단계가 높은 것으로 바꿔 입으세요."
+    },
+    {
+      "QuestId": 313,
+      "No": 1,
+      "Kind": "WearEquip",
+      "TargetId": 3,
+      "Count": 1,
+      "Text": "희귀 장비 착용",
+      "Tip": "희귀는 장비 3단계입니다."
+    },
+    {
+      "QuestId": 314,
+      "No": 1,
+      "Kind": "WearAccessory",
+      "Count": 1,
+      "Text": "장신구 착용",
+      "Tip": "얻은 장신구는 가방의 장신구 칸에서 낄 수 있습니다. 한 번에 한 점만 낄 수 있습니다.",
+      "ZoneId": 1,
+      "X": 105.0,
+      "Y": 329.0,
+      "Radius": 20.0
+    },
+    {
+      "QuestId": 315,
+      "No": 1,
+      "Kind": "WearAccessory",
+      "TargetId": 2,
+      "Count": 1,
+      "Text": "고급 장신구 착용",
+      "Tip": "고급은 2단계입니다. 보스가 떨어뜨릴 때가 있습니다.",
+      "ZoneId": 1,
+      "X": 249.0,
+      "Y": 61.0,
+      "Radius": 20.0
+    },
+    {
+      "QuestId": 321,
+      "No": 1,
+      "Kind": "Promote",
+      "Count": 2,
+      "Text": "일병(으)로 진급",
+      "Tip": "공적치는 몬스터를 쓰러뜨리면 쌓입니다. 진급 심사는 훈련교관과 대화해서 받습니다."
+    },
+    {
+      "QuestId": 322,
+      "No": 1,
+      "Kind": "Promote",
+      "Count": 3,
+      "Text": "상병(으)로 진급",
+      "Tip": "공적치는 몬스터를 쓰러뜨리면 쌓입니다. 진급 심사는 훈련교관과 대화해서 받습니다."
+    },
+    {
+      "QuestId": 323,
+      "No": 1,
+      "Kind": "Promote",
+      "Count": 4,
+      "Text": "병장(으)로 진급",
+      "Tip": "공적치는 몬스터를 쓰러뜨리면 쌓입니다. 진급 심사는 훈련교관과 대화해서 받습니다."
+    },
+    {
+      "QuestId": 324,
+      "No": 1,
+      "Kind": "Promote",
+      "Count": 5,
+      "Text": "하사(으)로 진급",
+      "Tip": "공적치는 몬스터를 쓰러뜨리면 쌓입니다. 진급 심사는 훈련교관과 대화해서 받습니다."
+    },
+    {
+      "QuestId": 325,
+      "No": 1,
+      "Kind": "Promote",
+      "Count": 6,
+      "Text": "중사(으)로 진급",
+      "Tip": "공적치는 몬스터를 쓰러뜨리면 쌓입니다. 진급 심사는 훈련교관과 대화해서 받습니다."
+    },
+    {
+      "QuestId": 326,
+      "No": 1,
+      "Kind": "Promote",
+      "Count": 7,
+      "Text": "상사(으)로 진급",
+      "Tip": "공적치는 몬스터를 쓰러뜨리면 쌓입니다. 진급 심사는 훈련교관과 대화해서 받습니다."
+    },
+    {
+      "QuestId": 331,
+      "No": 1,
+      "Kind": "BuySkill",
+      "Count": 1,
+      "Text": "상점 스킬 구매",
+      "Tip": "스킬 창에서 상점 스킬을 살 수 있습니다. 산 스킬은 7·8번 칸에 장착합니다."
+    },
+    {
+      "QuestId": 341,
+      "No": 1,
+      "Kind": "BuyItem",
+      "TargetId": 1001,
+      "Count": 5,
+      "Text": "체력 물약 5개 구입",
+      "Tip": "상점 단추에서 체력 물약을 골라 사세요. 개당 50 골드입니다."
+    },
+    {
+      "QuestId": 342,
+      "No": 1,
+      "Kind": "BuyItem",
+      "TargetId": 1002,
+      "Count": 5,
+      "Text": "마나 물약 5개 구입",
+      "Tip": "마나 물약은 개당 60 골드입니다."
+    },
+    {
+      "QuestId": 343,
+      "No": 1,
+      "Kind": "BuyItem",
+      "TargetId": 1003,
+      "Count": 2,
+      "Text": "고급 체력 물약 2개 구입",
+      "Tip": "고급 체력 물약은 개당 260 골드입니다."
+    },
+    {
+      "QuestId": 351,
+      "No": 1,
+      "Kind": "OpenWindow",
+      "Target": "mail",
+      "Text": "우편함 열기",
+      "Tip": "오른쪽 위의 우편함 단추를 누르세요."
+    },
+    {
+      "QuestId": 361,
+      "No": 1,
+      "Kind": "Kill",
+      "TargetId": 25,
+      "Count": 15,
+      "Text": "닭 요괴 처치",
+      "Tip": "닭 요괴는 약해서 연습 상대로 좋습니다.",
+      "ZoneId": 1,
+      "X": 329.0,
+      "Y": 349.0,
+      "Radius": 20.0
+    },
+    {
+      "QuestId": 362,
+      "No": 1,
+      "Kind": "Kill",
+      "TargetId": 26,
+      "Count": 15,
+      "Text": "전령 비둘기 처치",
+      "Tip": "전령 비둘기는 숲 동쪽에 모여 삽니다.",
+      "ZoneId": 1,
+      "X": 449.0,
+      "Y": 359.0,
+      "Radius": 20.0
+    },
+    {
+      "QuestId": 363,
+      "No": 1,
+      "Kind": "Kill",
+      "Count": 100,
+      "Text": "몬스터 처치",
+      "Tip": "자동 전투를 켜 두면 편합니다. 체력 물약을 잊지 마세요."
+    },
+    {
+      "QuestId": 371,
+      "No": 1,
+      "Kind": "Kill",
+      "TargetId": 1,
+      "Count": 10,
+      "Text": "슬라임 처치",
+      "Tip": "슬라임은 숲 곳곳에 있습니다. 숲 어귀 쪽 슬라임부터 잡아 보세요.",
+      "ZoneId": 1,
+      "X": 149.0,
+      "Y": 159.0,
+      "Radius": 18.0
+    },
+    {
+      "QuestId": 372,
+      "No": 1,
+      "Kind": "Kill",
+      "TargetId": 25,
+      "Count": 12,
+      "Text": "닭 요괴 처치",
+      "Tip": "닭 요괴는 대나무 군락 남쪽 들판에 모여 삽니다.",
+      "ZoneId": 1,
+      "X": 409.0,
+      "Y": 419.0,
+      "Radius": 20.0
+    },
+    {
+      "QuestId": 373,
+      "No": 1,
+      "Kind": "Kill",
+      "TargetId": 1,
+      "Count": 10,
+      "Text": "슬라임 처치",
+      "Tip": "슬라임을 처치하세요.",
+      "ZoneId": 1,
+      "X": 105.0,
+      "Y": 329.0,
+      "Radius": 20.0
+    },
+    {
+      "QuestId": 201,
+      "No": 1,
+      "Kind": "Kill",
+      "Count": 30,
+      "Text": "몬스터 처치",
+      "Tip": "어떤 몬스터든 셉니다. 자동 전투로 맡겨 두면 편합니다."
+    },
+    {
+      "QuestId": 202,
+      "No": 1,
+      "Kind": "UseSkill",
+      "Count": 30,
+      "Text": "스킬 사용",
+      "Tip": "재사용 대기시간이 짧은 스킬부터 번갈아 쓰세요."
+    },
+    {
+      "QuestId": 203,
+      "No": 1,
+      "Kind": "Kill",
+      "TargetId": 1,
+      "Count": 5,
+      "Text": "슬라임 처치",
+      "Tip": "슬라임을 처치하세요.",
+      "ZoneId": 1,
+      "X": 105.0,
+      "Y": 329.0,
+      "Radius": 20.0
+    },
+    {
+      "QuestId": 204,
+      "No": 1,
+      "Kind": "BuyItem",
+      "TargetId": 1001,
+      "Count": 10,
+      "Text": "체력 물약 10개 구입",
+      "Tip": "체력 물약은 개당 50 골드입니다. 상점 단추에서 살 수 있습니다."
+    }
+  ]
+}

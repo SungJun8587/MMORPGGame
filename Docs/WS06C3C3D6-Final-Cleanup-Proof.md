@@ -1,0 +1,2 @@
+# WS06C-3C-3D-6
+Adds packet 1124, exact final revision cleanup proof and Gateway ACK retry. Zone retains revision in reservation tombstone and replays proof after duplicate ACK. Gateway retains account/travel fences. Retry is bounded per tick but dictionary iteration may starve later entries; no restart durability or retirement yet. Deploy Gateway and Zone together, keep experimental flags disabled. Test lost ACK in both directions, wrong revision/generation/source, duplicate ACK after new ownership, and restart. No SDK or integration test executed.

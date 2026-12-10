@@ -1,0 +1,19 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- UI/엔진 비의존 코어. 접속은 라이브러리 Core.Net 을 쓰므로 .NET 8 대상이다. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>GameViewer.Core</RootNamespace>
+    <AssemblyName>GameViewer.Core</AssemblyName>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Library\Core\Net\Core.Net.csproj" />
+    <ProjectReference Include="..\..\Library\Core\Gfx\Core.Gfx.csproj" />
+    <ProjectReference Include="..\..\Library\Core\Util\Core.Util.csproj" />
+    <ProjectReference Include="..\..\Library\Core\Ui\Core.Ui.csproj" />
+    <ProjectReference Include="..\MapCore\Game.MapCore.csproj" />
+  </ItemGroup>
+
+</Project>

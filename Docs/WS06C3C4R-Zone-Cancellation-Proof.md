@@ -1,0 +1,5 @@
+# WS06C-3C-4R — cancellation evidence
+
+Opt-in existing zone recording only. After exact local/durable ACK (or the existing never-dispatched early path), SQL release/readback and Redis release, persist cancellation evidence before retiring local barriers. Producer and recovery row locks, exact released ownership and revision zero, no final receipt. Final and cancellation evidence mutually exclusive. No restart release authorization; no phase transition or account correlation changes. Existing mode restrictions remain. External fencing remains required. A failure after Redis release retains barriers and retries existing idempotent release/ACK path. Historical proof is not current ownership. Migration 034 required.
+
+Manual tests (not executed): sent cancel, undispatched cancel, wrong generation, wrong transfer, nonzero revision, missing save version, existing final proof, duplicate cancel, commit response loss, DB outage, restart before/after commit. Confirm no local retirement on failure and disabled feature preserves legacy behavior.

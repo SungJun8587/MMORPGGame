@@ -1,0 +1,5 @@
+# DS05A runtime data verification
+
+Production Gateway and Zone require a valid server manifest before opening resources. Development can opt in with `Data.RequireManifest: true` in both Features JSON files. Both peers must use the same mode. Version 4 registration appends the 32-byte server data digest after the existing generation UUID. Version 2/3 remain usable only when the gateway has no verified digest. A mismatched or missing digest is rejected before routing. Upgrade both peers together; legacy probes cannot register against strict gateways.
+
+GameViewer verifies a present manifest and requires one in its executable-local GameData directory. Development paths can use server manifests. This is local integrity only, not authentication or login enforcement. DS05B must add public-version provisioning and client handshake, including legacy client policy. Multi-Gateway global agreement is not implemented. Do not mutate data while servers run; manifest validation is a startup snapshot, not a file lock. Portable ASCII paths only. SHA-256 is not a signature. .NET runtime tests required before production rollout.

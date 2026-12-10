@@ -1,0 +1,3 @@
+# WS06C-3C-3D-1: Final wire staging
+
+Extended OwnedSave and OwnedSaveAck use the existing packet types with a 32-byte generation/reservation suffix. Only release snapshots are accepted. Legacy and distributed Gateway dispatch are mutually exclusive. The distributed handler checks the suffix against the current admission binding under the travel lock before submitting a save. No ACK is emitted by the staging verifier. Zone send/receive integration, bounded verification, removal proof, Redis retirement and account release remain pending. Keep experimental flags disabled. Rebuild both servers together. Test wrong length/type, empty or mismatched GUIDs, interim snapshot, legacy packet in distributed mode, and duplicate final payload. No runtime tests performed.

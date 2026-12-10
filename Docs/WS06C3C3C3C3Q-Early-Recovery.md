@@ -1,0 +1,2 @@
+# WS06C-3C-3C-3C-3Q
+Early restore failure handoff after producer completion; shared recovery concurrency budget; undispatched ownership release or exact local cancellation proof before durable release; Redis unclaimed release; character barrier last. Account claims retained. No live unified entry caller, no restart recovery, no partial retirement repair, no claim activation. Keep experimental features disabled. Build and integration tests not run.

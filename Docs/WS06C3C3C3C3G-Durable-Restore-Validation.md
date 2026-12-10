@@ -1,0 +1,3 @@
+# Durable restore validation
+
+Requires previous 3F patch. Before staging, check exact Restoring ownership (character, epoch, transfer, revision zero), committed Redis reservation, and repeat ownership read. Recheck exact entry, source, generation and providers on control queue. Shared limit eight and cooperative ten-second cancellation. Failed requests retain reservation binding; same identity may retry. Cancelled entries never stage. A failed queue post leaves the entry fenced. This is read-only validation, not atomic fencing or payload authentication. No Claim, gameplay activation, or durable cancellation enabled. Keep feature flags disabled. Build and integration tests required.

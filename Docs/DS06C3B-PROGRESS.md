@@ -1,0 +1,3 @@
+# DS06C3B
+
+Updater stdout emits `PATCH_PROGRESS ` followed by JSON: phase, done, count, verified, total, reused, network, seconds. Verified bytes include reused files; network counts received body bytes including retries, not HTTP overhead. Periodic snapshots every 500 ms during transfer and on file completion. Installation uses indeterminate progress. ETA intentionally unavailable because remaining network bytes and installation duration are unknown. No cancellation changes. Launcher accepts legacy plain logs. Build both projects and test with a fresh stage, mixed reused/downloaded files, interrupted HTTP, and failed installation. No .NET runtime test performed.

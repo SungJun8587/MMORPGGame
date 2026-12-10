@@ -1,0 +1,3 @@
+# Local cancellation proof
+
+Extended OwnedCancelAck means local cancellation only. Legacy ACK is not accepted in distributed admission. Gateway helper is not wired into live ownership transfer. No MySQL writes or barrier release added. Retry after pending restore validation completes. Unknown or possibly claimed entries fail closed. Future coordinator must bind request to exact durable ownership, retain barriers, release MySQL after proof, and obtain separate Redis retirement confirmation. Test duplicate cancel, stale generation, wrong source/epoch/transfer/session, lost ACK, validation race and disconnect. No SDK available; compile and integration tests pending.

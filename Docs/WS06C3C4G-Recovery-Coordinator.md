@@ -1,0 +1,4 @@
+# WS06C-3C-4G
+Optional startup inventory: Recovery.EnableStartupReport (default false). Runs after store/account initialization and before listeners. Requires migrations 028/029 and MySQL. Query failure blocks startup only when enabled. Successful inventory does not imply clean ownership; existing RequireCleanStartup is independent. All worlds/producers are included; no IDs or credentials are logged. Single aggregate SQL statement, 10s command timeout and 15s cancellation budget; full database scan possible. No automatic release, Redis proof, epoch advancement, or completion. Keep experimental flags disabled.
+
+Validation checklist (not executed): empty registry; current/older/unknown producer; exact/different/absent account owner; matching released/nonreleased ownership; newer epoch; missing schema; unavailable MySQL; SkipMySql build; disabled flag preserves startup. Verify no rows change and existing clean-start gate still runs.

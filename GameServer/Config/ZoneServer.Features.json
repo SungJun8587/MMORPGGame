@@ -1,0 +1,24 @@
+{
+  "MultiGateway": {
+    "SecondaryGateways": "",
+    "EnableGameplay": false,
+    "EnableDiscovery": false
+  },
+  "World": {
+    "Endpoint": null,
+    "Id": null,
+    "Key": null
+  },
+  "Diagnostics": {
+    "ProbeSecret": ""
+  },
+  "Admission": {
+    "Enabled": false,
+    "WorldId": 1,
+    "Host": "127.0.0.1",
+    "Port": 6379,
+    "DbIndex": 0,
+    "UserId": "",
+    "Password": ""
+  }
+}

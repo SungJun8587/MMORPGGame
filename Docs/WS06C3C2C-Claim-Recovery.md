@@ -1,0 +1,4 @@
+# WS06C-3C-2C: uncertain claim recovery
+Apply after WS06C3C2B. Update ZoneServer and Core.Redis together. Keep distributed admission disabled.
+Read-only verify_claim checks generation, active membership and exact session/character. Never retries activation. Unavailable claim cancels entry; verification runs immediately and on matching Leave retries, bounded to eight concurrent checks per Zone control queue. Negative reads are not proof that a delayed claim cannot execute. Positive reads allow existing removal verification and ACK only. Existing Gateway unclaimed release remains atomic against claim.
+Limitations: no restart/reconnect recovery, no tombstone cleanup, no full metrics, no Redis failover guarantee. A stopped control queue can discard completion; recovery is process-local. No SDK or Redis runtime available; integration assertions added but not executed.

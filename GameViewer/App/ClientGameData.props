@@ -1,0 +1,54 @@
+﻿<Project>
+  <PropertyGroup>
+    <ClientDataSource Condition="'$(ClientDataSource)' == ''">$(MSBuildThisFileDirectory)../../GameData</ClientDataSource>
+    <ClientDataTools>$(MSBuildThisFileDirectory)../../Tools</ClientDataTools>
+    <ClientDataPythonArgs Condition="'$(ClientDataPythonArgs)' == ''"></ClientDataPythonArgs>
+    <!-- The public-data pipeline checks content, not just timestamps.
+         Keep VS from bypassing it unless the developer explicitly opts in. -->
+    <DisableFastUpToDateCheck Condition="'$(DisableFastUpToDateCheck)' == ''">true</DisableFastUpToDateCheck>
+    <ClientDataCache>$(MSBuildProjectDirectory)/obj/ClientPublicCache</ClientDataCache>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(DisableFastUpToDateCheck)' == 'false'">
+    <UpToDateCheckInput Include="$(ClientDataSource)/**/*.json" />
+    <UpToDateCheckInput Include="$(ClientDataTools)/ClientDataPolicy.json;$(ClientDataTools)/GameDataManifest.py;$(ClientDataTools)/Export-ClientData.py;$(ClientDataTools)/Cache-ClientData.py;$(ClientDataTools)/Sync-ClientData.py" />
+  </ItemGroup>
+  <Target Name="GeneratePublicClientData" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(ClientDataTools)/Sync-ClientData.py')" Text="Client data sync helper missing." />
+    <Error Condition="!Exists('$(ClientDataTools)/Cache-ClientData.py')" Text="Client data cache helper missing." />
+    <Error Condition="!Exists('$(ClientDataTools)/Export-ClientData.py')" Text="Client data exporter missing: $(ClientDataTools)/Export-ClientData.py" />
+    <Error Condition="!Exists('$(ClientDataTools)/ClientDataPolicy.json')" Text="Client data policy missing: $(ClientDataTools)/ClientDataPolicy.json" />
+    <Error Condition="!Exists('$(ClientDataTools)/GameDataManifest.py')" Text="Client data manifest module missing: $(ClientDataTools)/GameDataManifest.py" />
+    <Error Condition="!Exists('$(ClientDataSource)')" Text="Client data source missing: $(ClientDataSource)" />
+    <PropertyGroup>
+      <_ClientPythonProbe>-c &quot;import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)&quot;</_ClientPythonProbe>
+    </PropertyGroup>
+    <Exec Condition="'$(ClientDataPython)' == ''" Command="python $(_ClientPythonProbe)" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" StandardOutputImportance="Low" StandardErrorImportance="Low">
+      <Output TaskParameter="ExitCode" PropertyName="_ClientPythonExit" />
+    </Exec>
+    <PropertyGroup Condition="'$(ClientDataPython)' == '' And '$(_ClientPythonExit)' == '0'">
+      <ClientDataPython>python</ClientDataPython>
+    </PropertyGroup>
+    <Exec Condition="'$(ClientDataPython)' == '' And '$(OS)' == 'Windows_NT'" Command="py -3 $(_ClientPythonProbe)" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" StandardOutputImportance="Low" StandardErrorImportance="Low">
+      <Output TaskParameter="ExitCode" PropertyName="_ClientPyExit" />
+    </Exec>
+    <PropertyGroup Condition="'$(ClientDataPython)' == '' And '$(_ClientPyExit)' == '0'">
+      <ClientDataPython>py</ClientDataPython>
+      <ClientDataPythonArgs>-3</ClientDataPythonArgs>
+    </PropertyGroup>
+    <Exec Condition="'$(ClientDataPython)' == ''" Command="python3 $(_ClientPythonProbe)" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" StandardOutputImportance="Low" StandardErrorImportance="Low">
+      <Output TaskParameter="ExitCode" PropertyName="_ClientPython3Exit" />
+    </Exec>
+    <PropertyGroup Condition="'$(ClientDataPython)' == '' And '$(_ClientPython3Exit)' == '0'">
+      <ClientDataPython>python3</ClientDataPython>
+    </PropertyGroup>
+    <Error Condition="'$(ClientDataPython)' == ''" Text="Python 3.8+ is required to export public client data. Install Python, restart Visual Studio, or set ClientDataPython to the full python.exe path." />
+  </Target>
+  <Target Name="SyncPublicClientDataBuild" AfterTargets="CopyFilesToOutputDirectory" DependsOnTargets="GeneratePublicClientData" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'$(TargetDir)' == ''" Text="Client output directory missing." />
+    <Exec Command="&quot;$(ClientDataPython)&quot; $(ClientDataPythonArgs) &quot;$(ClientDataTools)/Cache-ClientData.py&quot; --source &quot;$(ClientDataSource)&quot; --cache &quot;$(ClientDataCache)&quot; --destination &quot;$(TargetDir)/GameData&quot;" />
+  </Target>
+  <Target Name="SyncPublicClientDataPublish" AfterTargets="Publish" DependsOnTargets="GeneratePublicClientData" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'$(PublishDir)' == ''" Text="Client publish directory missing." />
+    <Exec Command="&quot;$(ClientDataPython)&quot; $(ClientDataPythonArgs) &quot;$(ClientDataTools)/Cache-ClientData.py&quot; --source &quot;$(ClientDataSource)&quot; --cache &quot;$(ClientDataCache)&quot; --destination &quot;$(PublishDir)/GameData&quot;" />
+  </Target>
+</Project>

@@ -1,0 +1,5 @@
+# DS07D2A — Shutdown result propagation
+
+Apply after DS07D1. Gateway Stop now reports observed incomplete drain, persistence fault/drop/pending and outstanding recovery work by throwing after normal cleanup. During drain, retry account releases and admission leaves using existing bounded retry routines. Common ServerMain returns -1 for failed, skipped or timed-out shutdown hooks (also affects ZoneServer). Existing stop timeout remains 20 seconds. No automatic restart or forced ownership release.
+
+Validation: static source comparison and ZIP integrity only; .NET SDK unavailable. Build Gateway and Zone, run isolated shutdown scenarios with normal drain, database outage, pending recovery and hook timeout; assert nonzero exit on failure and supervisor preserves Zone/Account. A zero exit is not proof of durable ownership release, journal consistency or external fencing. Exceptions during cleanup can still interrupt later cleanup; timeout can leave a hook running until process exit. Direct Stop callers must handle exceptions. Do not deploy before runtime tests.

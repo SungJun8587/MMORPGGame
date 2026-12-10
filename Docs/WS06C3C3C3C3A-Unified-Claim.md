@@ -1,0 +1,3 @@
+# Unified claim preparation
+
+Adds strict owned packet claim and read-only observation methods, plus a one-shot attempt object. The caller must register one attempt per reservation on the Zone control queue before invoking it, verify durable ownership, and retain cancellation state. A negative observation after an attempt is uncertain; never retry the mutation or activate a cancelled entry. Positive observation is not proof of ownership or removal. No live handler is wired; existing startup guards remain. No DB provider or activation integration in this patch. Build and integration tests required. Test concurrent ClaimOnce calls, lost response, delayed claim, cancellation, wrong generation, and mismatched identity.

@@ -1,0 +1,3 @@
+# WS06C-3C-3C-3C-3W
+
+Separate 77-byte durable removal ACK from 76-byte local proof, using existing packet type and strict length/marker. Gateway regular cancellation waits for exact durable proof before retirement. Zone caches proof in reservation tombstone and replays both ACKs without touching a newer entry. Both claimed and unclaimed paths require exact Released readback and successful Redis release. Early recovery path unchanged. Partial Gateway retirement, disconnected/restarted peers, uncertain claim and activation attempts remain fenced. No production flags enabled. Build and integration tests not run.

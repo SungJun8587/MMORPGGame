@@ -1,0 +1,173 @@
+{
+  "Version": 1,
+  "Layers": [
+    {
+      "Folder": "RemasterWorld",
+      "Kind": "Ground"
+    },
+    {
+      "Folder": "StartingVillageForestUnderlay",
+      "Kind": "Ground"
+    },
+    {
+      "Folder": "SpringVillagePlaza",
+      "Kind": "Ground"
+    },
+    {
+      "Folder": "H13Habitat_17",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "H13Habitat_16",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "H13Habitat_15",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "H13Habitat_14",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "H13Habitat_13",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "H13Habitat_12",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "H13Habitat_11",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "H13Habitat_10",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "H13Habitat_09",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "H13Habitat_08",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "H13Habitat_07",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "H13Habitat_06",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "H13Habitat_05",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "H13Habitat_04",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "H13Habitat_03",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "H13Habitat_02",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "H13Habitat_01",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "BambooTrail",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "FirstHuntTrail",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "HuntEntrance",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "HuntCherryPetals",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "FirstHuntMeadow",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "VillageBambooRoute",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "BambooHuntRoute",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "EastVillageEntrance",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "BambooTrailLeaves",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "VillageNaturalStoneTransition",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "VillageSouthStoneV4",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "NorthwestSpringVillage",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "EastBossGround",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "NWConnectedRoads",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "StartingVillageConcept",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "LakeWestMeadow",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "LakeEastMeadow",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "NorthMeadowWest",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "NorthMeadowEast",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "WaterfallSourceLake",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "WaterfallUpperValley",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "SouthwestBambooVillage",
+      "Kind": "Decoration"
+    }
+  ]
+}

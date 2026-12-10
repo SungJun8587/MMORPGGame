@@ -1,0 +1,7 @@
+# WS06B — Redis Zone admission primitive
+
+Standalone Core.Redis component; no runtime wiring or configuration changes. Single authoritative Redis primary, no eviction. Keys share a cluster hash tag; the existing client must still support the deployment topology. Initialize only an empty, externally fenced Zone. No generation replacement or recovery API yet. Do not initialize after Redis loss while any Zone may still be active.
+
+Reserve uses Redis TIME and a sorted-set deadline; expired reservations are pruned lazily. Commit must succeed before Zone activation. Cancel only before activation; release only after authoritative removal. UUIDs must be unique per attempt and never reused. A successful reserve retry does not extend its deadline; only commit grants an active slot. Unavailable or cancellation means uncertain outcome; never activate on it. Reconcile before releasing uncertain commits. Active slots never expire. Seen UUID tombstones persist and grow; safe generation retirement and bounded cleanup are WS06C work. No automatic reset or failover safety. Redis scripts serialize operations but do not roll back runtime errors; use dedicated keys, noeviction and fail closed on errors. Production guard stays enabled.
+
+Integration test requires CORE_TEST_REDIS_HOST and optional CORE_TEST_REDIS_PORT, isolated test Redis. Test covers concurrent capacity, commit, stale generation, cancel rejection and release. Build and integration test not run in authoring environment.

@@ -1,0 +1,2 @@
+# WS06C3C3D18
+Account release FIFO rotation: up to 128 dequeues per maintenance tick, four concurrent workers. Failed work is requeued after publishing backoff. Unified admission soft high-water 4096 before exposure; not a hard concurrent limit. No eviction. Unified cancellation scans unchanged. Test: backlog >128, delayed head, duplicate owner, DB outage/recovery, shutdown, concurrent admissions. Runtime tests not executed.
