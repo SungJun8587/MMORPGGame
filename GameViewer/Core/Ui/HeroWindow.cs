@@ -38,6 +38,7 @@ namespace GameViewer.Core.Ui
         public int Attack, Defense, HpRegen, MpRegen;
         public uint AttackIntervalMs;
         public float AttackRange, Speed;
+        public GameViewer.Core.Protocol.ExtendedHeroStats ExtendedStats;
         public bool StatsFromServer;                // false 면 서버가 능력치를 알려 주기 전이라 데이터 표의 기본값을 보이고 있다
         public readonly List<UiHeroSkill> Skills = new List<UiHeroSkill>();
         public long Kills, Deaths, DamageDealt, DamageTaken;
@@ -63,12 +64,12 @@ namespace GameViewer.Core.Ui
     public sealed class HeroWindow : UiWindow
     {
         public const string WindowId = "hero";
-        public const int TabGeneral = 0, TabEquip = 1, TabPower = 2;
-        private static readonly string[] TabNames = { "일반", "장비", "전투력" };
+        public const int TabGeneral = 0, TabEquip = 1, TabPower = 2, TabExtended = 3;
+        private static readonly string[] TabNames = { "일반", "장비", "전투력", "상세 능력치" };
         private const float SlotW = 76, SlotH = 80, SlotGapX = 16, SlotPitchY = 92;
         private readonly IUiEquipSource _equip;
         private readonly UiTabBar _tabs;
-        private readonly UiWidget _general, _power;
+        private readonly UiWidget _general, _power, _extended;
         private readonly HeroEquipView _equipView;
         private readonly UiEquipSlot[] _slots = new UiEquipSlot[EquipNames.Slots + 1];       // 5 부위 + 장신구
         private int _selSlot;
@@ -81,6 +82,7 @@ namespace GameViewer.Core.Ui
             _tabs = Add(new UiTabBar(TabNames, new UiRect(UiWindowSize.Pad, UiWindowSize.Top, w, 28), delegate (int i) { ShowTab(i); }));
             UiRect body = new UiRect(UiWindowSize.Pad, y, w, h);
             _general = Add(new HeroInfoView(source, body));
+            _extended = Add(new HeroExtendedStatsView(source, body));
             _power = Add(new PowerView(power ?? new FixedPowerSource(new UiPowerInfo()), body));
             _equipView = Add(new HeroEquipView(_equip, body, delegate { return _selSlot; }));
             for (int i = 0; i < _slots.Length; ++i)
@@ -121,6 +123,7 @@ namespace GameViewer.Core.Ui
             _equipView.Visible = i == TabEquip;
             for (int k = 0; k < _slots.Length; ++k) _slots[k].Visible = i == TabEquip;
             _power.Visible = i == TabPower;
+            _extended.Visible = i == TabExtended;
         }
 
         /// <summary>장비 탭에서 능력치를 보여 줄 부위를 고른다(슬롯을 누르면 호출).</summary>
@@ -328,6 +331,60 @@ namespace GameViewer.Core.Ui
                 ry += 22;
             }
             if (d[2].Length > 0) c.Text(d[2], new UiRect(card.X + 14, card.Bottom - 22, card.W - 28, 18), new UiTextStyle(11, UiTheme.TextDim));
+        }
+    }
+
+
+    /// <summary>서버가 전송한 확장 전투 능력치. 미수신과 실제 0을 구분한다.</summary>
+    public sealed class HeroExtendedStatsView : UiWidget
+    {
+        private readonly IUiHeroSource _source;
+        private static readonly string[] Labels = {
+            "명중률 보너스", "회피율", "치명타 확률", "치명타 저항",
+            "치명타 추가 피해", "방어력 관통", "피해 감소율", "레벨 차이당 피해 감소"
+        };
+        private static readonly UiTextStyle LabelStyle = new UiTextStyle(13, UiTheme.Text);
+        private static readonly UiTextStyle ValueStyle = new UiTextStyle(14, UiTheme.Gold, UiAlign.Right, true);
+        private static readonly UiTextStyle NoteStyle = new UiTextStyle(11, UiTheme.TextDim);
+        public HeroExtendedStatsView(IUiHeroSource source, UiRect bounds) { _source = source; Bounds = bounds; }
+        public override bool HitSelf { get { return true; } }
+        public override bool OnPointerDown(float ax, float ay, int button) { return true; }
+        public static string Percent(int value) { return (value / 10.0).ToString("0.#", CultureInfo.InvariantCulture) + "%"; }
+        private static int Value(GameViewer.Core.Protocol.ExtendedHeroStats s, int i)
+        {
+            switch (i)
+            {
+                case 0: return s.AccuracyBonus;
+                case 1: return s.Evasion;
+                case 2: return s.CriticalChance;
+                case 3: return s.CriticalResistance;
+                case 4: return s.CriticalBonus == 0 ? 500 : s.CriticalBonus;
+                case 5: return s.ArmorPenetration;
+                case 6: return s.DamageReduction;
+                default: return s.LevelPenaltyPerLevel;
+            }
+        }
+        protected override void DrawSelf(IUiCanvas c, UiContext ctx)
+        {
+            UiRect r = AbsBounds;
+            var s = _source.Get().ExtendedStats;
+            c.Gradient(r, unchecked((int)0xE526303D), unchecked((int)0xE5101923), 6);
+            c.Stroke(r, unchecked((int)0x70BDA16E), 1, 6);
+            c.Text("확장 전투 능력치", new UiRect(r.X + 12, r.Y + 10, r.W - 24, 26),
+                new UiTextStyle(16, UiTheme.TextTitle, UiAlign.Left, true));
+            c.Text(s == null ? "서버 능력치 수신 대기 중" : "서버에서 받은 능력치", new UiRect(r.X + 12, r.Y + 38, r.W - 24, 20), NoteStyle);
+            float pitch = Math.Min(43f, Math.Max(20f, (r.H - 132f) / 8f));
+            for (int i = 0; i < Labels.Length; ++i)
+            {
+                float y = r.Y + 64 + i * pitch;
+                UiRect row = new UiRect(r.X + 10, y, r.W - 20, pitch - 3);
+                c.Fill(row, unchecked((int)0x302E4050), 4);
+                c.Text(Labels[i], new UiRect(row.X + 8, row.Y, row.W - 16, row.H), LabelStyle);
+                c.Text(s == null ? "-" : Percent(Value(s, i)), new UiRect(row.X + 8, row.Y, row.W - 16, row.H), ValueStyle);
+            }
+            float note = r.Y + 68 + 8 * pitch;
+            c.Text("치명타 추가 피해: 기본값 +50%", new UiRect(r.X + 12, note, r.W - 24, 18), NoteStyle);
+            c.Text("실제 확률은 상대 능력치에 따라 달라집니다.", new UiRect(r.X + 12, note + 20, r.W - 24, 18), NoteStyle);
         }
     }
 

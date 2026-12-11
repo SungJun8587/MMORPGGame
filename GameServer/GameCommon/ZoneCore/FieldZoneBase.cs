@@ -721,8 +721,28 @@ public abstract partial class FieldZoneBase : Zone
     /// 기본 공격의 피해량 공식. 공격력에 방어를 퍼센트로 적용한다(SkillRules.Mitigate: 공격 × K / (K + 방어), 최소 MinDamage).
     /// 재정의하여 관통/치명타/속성 보정 등을 추가한다.
     /// </summary>
-    protected virtual int CalcDamage(ZoneEntity attacker, ZoneEntity victim)
-        => SkillRules.Mitigate(attacker.Attack, victim.Defense, _fieldConfig.MinDamage);
+    private readonly Random _combatRandom = new Random();
+
+    protected virtual CombatOutcome CalcDamage(ZoneEntity attacker, ZoneEntity victim)
+        => ResolveDirectDamage(attacker, victim, attacker.Attack);
+
+    protected bool CurrentDamageCritical { get; private set; }
+    protected int CurrentDamageAbsorbed { get; private set; }
+    protected int CurrentDamageHpLoss { get; private set; }
+    protected virtual void OnCriticalShieldAbsorbed(ZoneEntity? source, ZoneEntity victim, int absorbed) { }
+
+    private void NotifyDirectOutcome(ZoneEntity attacker, ZoneEntity victim, CombatOutcome outcome)
+    {
+        if (outcome.Miss && !IsInvulnerable(victim))
+            OnDirectCombatOutcome(attacker, victim, outcome);
+    }
+
+    protected virtual void OnDirectCombatOutcome(ZoneEntity attacker, ZoneEntity victim, CombatOutcome outcome) { }
+
+    private CombatOutcome ResolveDirectDamage(ZoneEntity attacker, ZoneEntity victim, long raw)
+        => CombatResolution.Resolve(raw, victim.Defense, attacker.CombatStats,
+            victim.CombatStats, attacker.CombatLevel, victim.CombatLevel,
+            _fieldConfig.MinDamage, _combatRandom);
 
     /// <summary>부활 위치를 정하는 기본 정책. SetSpawnPos()로 정한 위치를 그대로 쓴다. 영역 밖 좌표를 돌려주면 제자리에서 부활한다.</summary>
     protected virtual Vec2 GetRespawnPos(ZoneEntity entity) => entity._spawnPos;
@@ -846,7 +866,10 @@ public abstract partial class FieldZoneBase : Zone
         attacker._nextAttackMs = (attacker._nextAttackMs > nowMs ? attacker._nextAttackMs : nowMs) + attacker._stats.AttackIntervalMs;
         attacker._invulnerableUntilMs = 0;
 
-        DealDamage(target, attacker, CalcDamage(attacker, target));
+        CombatOutcome outcome = CalcDamage(attacker, target);
+        NotifyDirectOutcome(attacker, target, outcome);
+        if (outcome.Damage > 0) DealDamage(target, attacker, outcome.Damage, outcome.Critical);
+        else { MarkCombat(attacker); MarkCombat(target); }
         return AttackResult.Ok;
     }
 
@@ -859,6 +882,9 @@ public abstract partial class FieldZoneBase : Zone
     /// <param name="source">피해를 준 엔티티. 공격자가 없거나 이미 퇴장했으면 null (DoT는 틱마다 FindEntity로 다시 조회해 넘긴다)</param>
     /// <returns>피해를 적용했으면 true</returns>
     public bool DealDamage(ZoneEntity victim, ZoneEntity? source, int amount)
+        => DealDamage(victim, source, amount, false);
+
+    private bool DealDamage(ZoneEntity victim, ZoneEntity? source, int amount, bool critical)
     {
         Debug.Assert(CanTouchZoneState());
         Debug.Assert(victim._inZone);
@@ -872,13 +898,29 @@ public abstract partial class FieldZoneBase : Zone
             MarkCombat(source);
 
         // 보호막이 먼저 피해를 받는다. 전부 흡수하면 체력은 그대로이고 피해 훅도 없다(보호막 해제 훅만 나간다).
+        int original = amount;
         amount = AbsorbByShields(victim, amount);
+        int absorbed = original - Math.Max(0, amount);
         if (amount <= 0)
+        {
+            if (critical) OnCriticalShieldAbsorbed(source, victim, absorbed);
             return true;
+        }
 
-        victim._hp = amount >= victim._hp ? 0 : victim._hp - amount;
-
-        HandleDamaged(source, victim, amount);
+        int hpLoss = Math.Min(victim._hp, amount);
+        victim._hp -= hpLoss;
+        bool previousCritical = CurrentDamageCritical;
+        int previousAbsorbed = CurrentDamageAbsorbed, previousLoss = CurrentDamageHpLoss;
+        CurrentDamageCritical = critical;
+        CurrentDamageAbsorbed = absorbed;
+        CurrentDamageHpLoss = hpLoss;
+        try { HandleDamaged(source, victim, amount); }
+        finally
+        {
+            CurrentDamageCritical = previousCritical;
+            CurrentDamageAbsorbed = previousAbsorbed;
+            CurrentDamageHpLoss = previousLoss;
+        }
 
         if (victim._hp == 0)
             Kill(victim, source);

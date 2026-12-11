@@ -18,6 +18,14 @@ namespace GameViewer.Core.World
     public sealed class Entity
     {
         public ulong Id;
+        public byte MonsterLevel, MonsterGrade;
+        public bool MonsterProfileKnown;
+        public string MonsterGradeName => MonsterGrade switch
+        {
+            1 => "강화", 2 => "정예", 3 => "희귀", 4 => "미니 보스", 5 => "보스", _ => "일반"
+        };
+        public string ProfileName(string name) => IsMonster && MonsterProfileKnown
+            ? "Lv." + MonsterLevel + " " + (MonsterGrade == 0 ? "" : "[" + MonsterGradeName + "] ") + name : name;
         public byte Type;               // EntityType
         public uint TemplateId;         // 몬스터 종류 / 영웅 ID
         public int Hp, MaxHp;
@@ -28,6 +36,24 @@ namespace GameViewer.Core.World
         public float X, Y, DestX, DestY, Speed;
         public bool Moving;
         public long MoveStartMs;
+
+        // Public movement fields are also assigned directly by packet handlers.
+        // Validate the cached endpoints on every use, not just on Move notifications.
+        private float _distanceX, _distanceY, _distanceDestX, _distanceDestY, _distance;
+        private bool _distanceValid;
+        private float MovementDistance()
+        {
+            if (!_distanceValid || X != _distanceX || Y != _distanceY ||
+                DestX != _distanceDestX || DestY != _distanceDestY)
+            {
+                _distanceX = X; _distanceY = Y;
+                _distanceDestX = DestX; _distanceDestY = DestY;
+                float dx = DestX - X, dy = DestY - Y;
+                _distance = (float)Math.Sqrt(dx * dx + dy * dy);
+                _distanceValid = true;
+            }
+            return _distance;
+        }
 
         public float FaceX = 1, FaceY = 0;      // 바라보는 방향(단위벡터 아님, 길이 0이면 무시)
         public long HitFlashMs = -100000;       // 마지막 피격 시각
@@ -64,7 +90,7 @@ namespace GameViewer.Core.World
         {
             if (!Moving || Speed <= 0f) { x = X; y = Y; return; }
             float dx = DestX - X, dy = DestY - Y;
-            float total = (float)Math.Sqrt(dx * dx + dy * dy);
+            float total = MovementDistance();
             float walked = Speed * (now - MoveStartMs) / 1000f;
             if (walked <= 0f || total <= 0.0001f) { x = X; y = Y; return; }
             if (walked >= total) { x = DestX; y = DestY; return; }
@@ -77,8 +103,7 @@ namespace GameViewer.Core.World
         {
             walkedUnits = 0f;
             if (!Moving || Speed <= 0f) return false;
-            float dx = DestX - X, dy = DestY - Y;
-            float total = (float)Math.Sqrt(dx * dx + dy * dy);
+            float total = MovementDistance();
             walkedUnits = Speed * (now - MoveStartMs) / 1000f;
             return walkedUnits > 0f && walkedUnits < total;
         }

@@ -4,7 +4,7 @@ out=K:\GitHub\MMORPGGame\GameData
 cs=K:\GitHub\MMORPGGame\GameServer\GameCommon\Generated
 ns=Game.Generated
 --
-src=Attendance.xlsx=639324857098977683/8261;Definitions.xlsx=639324857099689656/10504;Equip.xlsx=639324857099929386/8240;Hero.xlsx=639324857100096329/23601;Monster.xlsx=639324857100421569/18532;Package.xlsx=639324857100788427/7041;Packet.xlsx=639324857100939637/22483;Pet.xlsx=639324857101042864/8841;Quest.xlsx=639324857101449230/19532;World.xlsx=639324857102176009/44718;
+src=Attendance.xlsx=639324857098977683/8261;Definitions.xlsx=639324857099689656/10504;Equip.xlsx=639325706722762607/8844;Hero.xlsx=639325706722345712/25542;Monster.xlsx=639325706720023090/367477;Package.xlsx=639324857100788427/7041;Packet.xlsx=639324857100939637/22483;Pet.xlsx=639324857101042864/8841;Quest.xlsx=639324857101449230/19532;World.xlsx=639325706724210754/45414;
 K:\GitHub\MMORPGGame\GameData\Attendance.json
 K:\GitHub\MMORPGGame\GameData\AttendanceReward.json
 K:\GitHub\MMORPGGame\GameData\Equip.json
@@ -26,6 +26,8 @@ K:\GitHub\MMORPGGame\GameData\BossAction.json
 K:\GitHub\MMORPGGame\GameData\DropGroup.json
 K:\GitHub\MMORPGGame\GameData\MonsterExp.json
 K:\GitHub\MMORPGGame\GameData\MonsterCurrency.json
+K:\GitHub\MMORPGGame\GameData\MonsterStat.json
+K:\GitHub\MMORPGGame\GameData\MonsterGrade.json
 K:\GitHub\MMORPGGame\GameData\Package.json
 K:\GitHub\MMORPGGame\GameData\PackageReward.json
 K:\GitHub\MMORPGGame\GameData\PetTier.json
@@ -61,6 +63,8 @@ K:\GitHub\MMORPGGame\GameServer\GameCommon\Generated\BossAction.gen.cs
 K:\GitHub\MMORPGGame\GameServer\GameCommon\Generated\DropGroup.gen.cs
 K:\GitHub\MMORPGGame\GameServer\GameCommon\Generated\MonsterExp.gen.cs
 K:\GitHub\MMORPGGame\GameServer\GameCommon\Generated\MonsterCurrency.gen.cs
+K:\GitHub\MMORPGGame\GameServer\GameCommon\Generated\MonsterStat.gen.cs
+K:\GitHub\MMORPGGame\GameServer\GameCommon\Generated\MonsterGrade.gen.cs
 K:\GitHub\MMORPGGame\GameServer\GameCommon\Generated\Package.gen.cs
 K:\GitHub\MMORPGGame\GameServer\GameCommon\Generated\PackageReward.gen.cs
 K:\GitHub\MMORPGGame\GameServer\GameCommon\Generated\PetTier.gen.cs

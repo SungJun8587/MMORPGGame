@@ -78,12 +78,18 @@ public sealed partial class BattleZone
         if (!Accessories.Enabled || player.IsLeaving)
             return;
         IReadOnlyList<AccessoryDropRow>? rows = AccessoryDrops.Find(slain.Template.Id);
-        if (rows == null)
-            return;
-
         Span<byte> gainKind = stackalloc byte[AccessoryDropRow.MaxPerKill];
         Span<byte> gainTier = stackalloc byte[AccessoryDropRow.MaxPerKill];
-        int gained = TierDrops.Roll(rows, _accessoryDropRng, new AccessoryDropRules(Accessories, player), gainKind, gainTier);
+        var rules = new AccessoryDropRules(Accessories, player);
+        uint chance = MonsterRewardPolicy.ScaleChance(
+            BossRewardPolicy.Chance(slain.Grade, true),
+            BossRewardPolicy.LevelRate(player.Level, slain.Level));
+        int gained = TierDrops.RollBossBonus(_accessoryDropRng, rules, gainKind, gainTier,
+            BossRewardPolicy.Tier(slain.Grade), chance);
+        if (rows != null)
+            gained += TierDrops.Roll(rows, _accessoryDropRng, rules, gainKind.Slice(gained),
+                gainTier.Slice(gained), slain.Level,
+                MonsterRewardPolicy.DropPermille(player.Level, slain.Level, slain.Grade));
         if (gained == 0)
             return;
 

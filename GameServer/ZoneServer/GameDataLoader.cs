@@ -95,6 +95,7 @@ public static class GameDataLoader
             h.Stats.MaxMp = r.MaxMp;
             h.Stats.HpRegen = r.HpRegen;
             h.Stats.MpRegen = r.MpRegen;
+            new ExtendedCombatStats(r.AccuracyBonus, r.Evasion, r.CriticalChance, r.CriticalResistance, r.CriticalBonus, r.ArmorPenetration, r.DamageReduction, r.LevelPenaltyPerLevel).AddTo(ref h.Stats);
             if (!Registered(data.AddHero(h), "hero", r.Id))
                 return null;
         }
@@ -199,11 +200,17 @@ public static class GameDataLoader
             return null;
 
         MonsterData data = new MonsterData();
+        if (!ReadTable(dir, MonsterGradeRow.FileName, out MonsterGradeTable? grades, (t, e) => t.Validate(e))
+            || !ReadTable(dir, BossRow.FileName, out BossTable? nativeBosses, (t, e) => t.Validate(e))) return null;
+        foreach (var r in grades!.MonsterGrade)
+            if (!Registered(data.AddGrade(new MonsterGradeStat(r.Grade, r.HpPermille, r.AttackPermille, r.DefensePermille, r.ExpPermille, r.GoldPermille, r.RangePermille, r.AttackSpeedPermille, r.MoveSpeedPermille, new ExtendedCombatStats(r.AccuracyBonusScalePermille, r.EvasionScalePermille, r.CriticalChanceScalePermille, r.CriticalResistanceScalePermille, r.CriticalBonusScalePermille, r.ArmorPenetrationScalePermille, r.DamageReductionScalePermille, r.LevelPenaltyPerLevelScalePermille))), "monster grade", r.Grade)) return null;
+        foreach (var r in nativeBosses!.Boss) data.AddNativeBoss(r.MonsterId);
         foreach (MonsterRow r in monsters!.Monster)
         {
             MonsterTemplate t = new MonsterTemplate
             {
                 Id = r.Id,
+                Level = r.Level,
                 Name = r.Name,
                 Speed = (float)r.Speed,
                 AggroRange = (float)r.AggroRange,
@@ -221,12 +228,23 @@ public static class GameDataLoader
                 return null;
         }
 
+        if (!ReadTable(dir, MonsterStatRow.FileName, out MonsterStatTable? stats, (t, e) => t.Validate(e)))
+            return null;
+        foreach (var r in stats!.MonsterStat)
+            if (!Registered(data.AddStat(r.MonsterId, new MonsterLevelStat(r.Level, r.MaxHp, r.Attack, r.Defense, r.Exp, r.GoldPermille, (float)r.AttackRange, r.AttackIntervalMs, (float)r.Speed, new ExtendedCombatStats(r.AccuracyBonus, r.Evasion, r.CriticalChance, r.CriticalResistance, r.CriticalBonus, r.ArmorPenetration, r.DamageReduction, r.LevelPenaltyPerLevel))), "monster stat", r.MonsterId))
+                return null;
+
         foreach (SpawnRow r in spawns!.Spawn)
         {
             data.AddSpawn(new SpawnEntry
             {
                 ZoneId = r.ZoneId,
                 MonsterId = r.MonsterId,
+                RespawnMs = r.RespawnMs,
+                Grade = r.Grade,
+                GradeChancePermille = r.GradeChancePermille,
+                MinLevel = r.MinLevel,
+                MaxLevel = r.MaxLevel,
                 Count = r.Count,
                 X = (float)r.X,
                 Y = (float)r.Y,
@@ -261,7 +279,7 @@ public static class GameDataLoader
         foreach (KeyValuePair<uint, List<DropGroupRow>> m in groups.ByMonster())
             foreach (DropGroupRow r in m.Value)
             {
-                DropEntry entry = new DropEntry { ItemId = r.RefId, ChancePermille = r.ChancePermille, MinCount = r.MinCount, MaxCount = r.MaxCount, Rolls = r.Rolls };
+                DropEntry entry = new DropEntry { ItemId = r.RefId, ChancePermille = r.ChancePermille, MinCount = r.MinCount, MaxCount = r.MaxCount, Rolls = r.Rolls, MinLevel = r.MinLevel, MaxLevel = r.MaxLevel };
                 if (r.Kind == DropGroupKind.ItemPick)
                     data.AddPick(m.Key, entry);
                 else if (r.Kind == DropGroupKind.ItemEach)
@@ -301,11 +319,11 @@ public static class GameDataLoader
     public static LevelData? LoadLevels(string dir, MonsterData monsters)
     {
         LevelData data = new LevelData();
-        if (!LoadOptional(dir, LevelRow.FileName, (t, e) => { }, (LevelTable levels) =>
+        if (!LoadOptional(dir, Game.Generated.LevelRow.FileName, (t, e) => t.Validate(e), (Game.Generated.LevelTable levels) =>
             {
-                foreach (LevelRow r in levels!.Level)
+                foreach (Game.Generated.LevelRow r in levels!.Level)
                 {
-                    if (!data.AddLevel(new LevelData.Row { Level = r.Level, ExpToNext = r.ExpToNext, StatPercent = r.StatPercent }))
+                    if (!data.AddLevel(new LevelData.Row { Level = r.Level, ExpToNext = r.ExpToNext, StatPercent = r.StatPercent, Extended = new ExtendedCombatStats(r.AccuracyBonus, r.Evasion, r.CriticalChance, r.CriticalResistance, r.CriticalBonus, r.ArmorPenetration, r.DamageReduction, r.LevelPenaltyPerLevel) }))
                     {
                         LogManager.Error("[GameData] level rows must be consecutive from 1. level={0}", r.Level);
                         return false;
@@ -555,7 +573,7 @@ public static class GameDataLoader
 
     /// <summary>DropGroup.json 의 장비 행(Kind 3)을 몬스터별 장비 드롭으로 만든다. 그룹이 없으면 빈 데이터(아무것도 떨어뜨리지 않음). 몬스터 ID가 Monster 표에 없거나 장비 칸이 Equip 표에 없으면 null.</summary>
     public static EquipDropData? LoadEquipDrops(string dir, MonsterData monsters, EquipData equips)
-        => LoadTierDrops(dir, DropGroupKind.Equip, new EquipDropData(), (m, r) => new EquipDropRow { MonsterId = m, Slot = r.RefId, Tier = r.Tier, ChancePermille = r.ChancePermille },
+        => LoadTierDrops(dir, DropGroupKind.Equip, new EquipDropData(), (m, r) => new EquipDropRow { MonsterId = m, Slot = r.RefId, Tier = r.Tier, ChancePermille = r.ChancePermille, MinLevel = r.MinLevel, MaxLevel = r.MaxLevel },
             "equip drop: slot 0..4 or 255, tier 1..6, chancePermille 1..1000", d => (d.Validate(monsters, equips, out string error), error), "equip", "equipDrops");
 
     /// <summary>Accessory.json(장신구표)을 읽는다. 선택이며 없거나 행이 없으면 장신구 기능이 꺼진다. 형식이 틀리거나 검증에 실패하면 null.</summary>
@@ -586,7 +604,7 @@ public static class GameDataLoader
 
     /// <summary>DropGroup.json 의 장신구 행(Kind 4)을 몬스터별 장신구 드롭으로 만든다. 그룹이 없으면 빈 데이터. 몬스터 ID가 Monster 표에 없거나 장신구 칸이 Accessory 표에 없으면 null.</summary>
     public static AccessoryDropData? LoadAccessoryDrops(string dir, MonsterData monsters, AccessoryData accessories)
-        => LoadTierDrops(dir, DropGroupKind.Accessory, new AccessoryDropData(), (m, r) => new AccessoryDropRow { MonsterId = m, Kind = r.RefId, Tier = r.Tier, ChancePermille = r.ChancePermille },
+        => LoadTierDrops(dir, DropGroupKind.Accessory, new AccessoryDropData(), (m, r) => new AccessoryDropRow { MonsterId = m, Kind = r.RefId, Tier = r.Tier, ChancePermille = r.ChancePermille, MinLevel = r.MinLevel, MaxLevel = r.MaxLevel },
             "accessory drop: kind 0..5 or 255, tier 1..6, chancePermille 1..1000", d => (d.Validate(monsters, accessories, out string error), error), "accessory", "accessoryDrops");
 
     /// <summary>

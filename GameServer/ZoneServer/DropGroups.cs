@@ -62,14 +62,17 @@ public sealed class DropGroupSet
             }
             foreach (KeyValuePair<uint, List<DropGroupRow>> g in set._rows)
             {
+                for (uint level = 1; level <= 100; ++level)
+                {
                 uint sum = 0;
                 foreach (DropGroupRow r in g.Value)
-                    if (r.Kind == DropGroupKind.ItemPick)
+                    if (r.Kind == DropGroupKind.ItemPick && level >= r.MinLevel && level <= r.MaxLevel)
                         sum += r.ChancePermille;
                 if (sum > 1000)
                 {
                     error = $"DropGroup {g.Key}: pick chances add up to {sum} (must be <= 1000)";
                     return null;
+                }
                 }
             }
         }
@@ -97,6 +100,7 @@ public sealed class DropGroupSet
 
     private static string RowRule(DropGroupRow r)
     {
+        if (r.MinLevel < 1 || r.MaxLevel > 100 || r.MinLevel > r.MaxLevel) return "invalid level range";
         switch (r.Kind)
         {
             case DropGroupKind.ItemPick:

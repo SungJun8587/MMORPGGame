@@ -1143,10 +1143,30 @@ namespace GameViewer.App.Render
         {
             WorldModel w = s.World;
             _plates.Clear();
+            bool heroPositionReady = false;
+            float heroX = 0f, heroY = 0f;
             foreach (KeyValuePair<ulong, Entity> kv in w.Entities)
             {
                 Entity e = kv.Value;
+                bool self0 = e.Id == w.SelfId, selected0 = e.Id == v.SelectedId;
+                if (e.Dead && (e.IsMonster ? now - e.DeadAtMs > AttackPose.DeathGoneMs(e) : now - e.DeadAtMs > 2500) && !selected0) continue;
+                bool ordinaryMonster = e.IsMonster && !e.IsBoss && !selected0 && v.HoverId != e.Id && !e.Dead;
+                if (ordinaryMonster && now - e.AppearMs < 120) continue;
+                if (e.IsItem && !selected0 && v.HoverId != e.Id && !DropNameAlways(e)) continue;
+
                 float x, y; w.VisualPosAt(e, now, out x, out y);
+                if (!float.IsFinite(x) || !float.IsFinite(y)) continue;
+                // Existing distant-nameplate rule, evaluated before local projection.
+                if (ordinaryMonster && v.Scale < 9.0 && w.Self != null)
+                {
+                    if (!heroPositionReady)
+                    {
+                        w.Self.PosAt(now, out heroX, out heroY);
+                        heroPositionReady = true;
+                    }
+                    float dx = x - heroX, dy = y - heroY;
+                    if (dx * dx + dy * dy > 45f * 45f) continue;
+                }
                 Look look = CreatureRenderer.LookOf(e);
                 bool loc = v.BeginLocal(x, y);
                 float sx, sy;
@@ -1156,26 +1176,13 @@ namespace GameViewer.App.Render
                     sy = v.ToScreenY(y) - v.Px(look.H + (e.IsPlayer && ZoneTheme.CurrentZoneId == 1 ? 0.85f : 0.35f) + GroundLift(x, y));
                 }
                 finally { if (loc) v.EndLocal(); }
-                if (sx < -100 || sy < -60 || sx > v.Width + 100 || sy > v.Height + 200) continue;
-                bool self0 = e.Id == w.SelfId, selected0 = e.Id == v.SelectedId;
-                if (e.Dead && (e.IsMonster ? now - e.DeadAtMs > AttackPose.DeathGoneMs(e) : now - e.DeadAtMs > 2500) && !selected0) continue;
-                // NW14-A: keep distant bodies visible, suppress only tiny unselected nameplates.
-                if (e.IsMonster && !e.IsBoss && !selected0 && v.HoverId != e.Id && !e.Dead)
-                {
-                    if (now - e.AppearMs < 120) continue;
-                    if (v.Scale < 9.0 && w.Self != null)
-                    {
-                        w.Self.PosAt(now, out float heroX, out float heroY);
-                        float dx = x - heroX, dy = y - heroY;
-                        if (dx * dx + dy * dy > 45f * 45f) continue;
-                    }
-                }
-                if (e.IsItem && !selected0 && v.HoverId != e.Id && !DropNameAlways(e)) continue;        // 드랍 이름: 고급 이상은 늘, 일반은 마우스를 올리거나 선택했을 때만
+                if (!float.IsFinite(sx) || !float.IsFinite(sy) ||
+                    sx < -100 || sy < -60 || sx > v.Width + 100 || sy > v.Height + 200) continue;
 
                 float bw = e.IsBoss ? Math.Max(80f, v.Px(5f)) : Math.Max(34f, v.Px(2.6f));
                 Plate pt = new Plate();
                 pt.Ent = e; pt.Sx = pt.AnchorX = sx; pt.Sy = pt.AnchorY = sy;
-                string plateName = self0 && !string.IsNullOrEmpty(w.MyNickname) ? w.MyNickname : w.NameOf(e);
+                string plateName = self0 && !string.IsNullOrEmpty(w.MyNickname) ? w.MyNickname : e.ProfileName(w.NameOf(e));
                 float nameWidth = g.MeasureString(plateName, self0 || e.IsBoss ? _res.Bold : _res.Small).Width;
                 pt.HalfW = Math.Max(Math.Max(bw, self0 ? 120f : 56f), nameWidth + (e.IsPlayer ? 70f : 24f)) * 0.5f;
                 pt.H = self0 ? 44f : (selected0 ? 36f : 26f);
@@ -1195,10 +1202,12 @@ namespace GameViewer.App.Render
 
                 bool self = e.Id == w.SelfId;
                 bool selected = e.Id == v.SelectedId;
-                string name = w.NameOf(e);
+                string name = e.ProfileName(w.NameOf(e));
                 Color nameColor = e.IsItem ? ItemNameColor(e) : self ? Color.FromArgb(255, 235, 120) : (e.IsMonster ? Color.FromArgb(255, 200, 200) : Color.FromArgb(190, 225, 255));
                 if (e.IsBoss) { nameColor = Color.FromArgb(255, 214, 90); name = "★ " + name; }
                 if (e.IsMonster && !e.IsBoss) nameColor = StrengthColors.Of(s.Data.MonsterTier(e.TemplateId, w.MyCombatPower), nameColor);      // 내 전투력 대비 강함 단계 색
+                if (e.IsMonster && e.MonsterProfileKnown && !e.IsBoss)
+                    nameColor = e.MonsterGrade switch { 1 => Color.LightGreen, 2 => Color.DeepSkyBlue, 3 => Color.Plum, 4 => Color.Orange, 5 => Color.OrangeRed, _ => nameColor };
                 if (selected) nameColor = Color.White;
                 if (e.Dead) nameColor = Color.FromArgb(160, 170, 170, 170);
 

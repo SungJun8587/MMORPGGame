@@ -8,7 +8,9 @@
       "ChancePermille": 240,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 1,
@@ -18,7 +20,9 @@
       "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 1,
@@ -28,7 +32,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 1,
@@ -38,7 +44,9 @@
       "ChancePermille": 300,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 2
+      "Rolls": 2,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 1,
@@ -48,7 +56,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 1,
@@ -58,7 +68,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 1,
@@ -68,7 +80,9 @@
       "ChancePermille": 12,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 2,
@@ -78,7 +92,9 @@
       "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 2,
@@ -88,7 +104,9 @@
       "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 2,
@@ -98,7 +116,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 2,
@@ -108,7 +128,9 @@
       "ChancePermille": 300,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 2
+      "Rolls": 2,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 2,
@@ -118,7 +140,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 2,
@@ -128,7 +152,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 2,
@@ -138,7 +164,9 @@
       "ChancePermille": 12,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 3,
@@ -148,7 +176,9 @@
       "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 3,
@@ -158,7 +188,9 @@
       "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 3,
@@ -168,7 +200,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 3,
@@ -178,7 +212,9 @@
       "ChancePermille": 250,
       "MinCount": 1,
       "MaxCount": 2,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 3,
@@ -188,7 +224,9 @@
       "ChancePermille": 300,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 2
+      "Rolls": 2,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 3,
@@ -198,7 +236,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 3,
@@ -208,7 +248,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 3,
@@ -218,7 +260,9 @@
       "ChancePermille": 12,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 4,
@@ -228,7 +272,9 @@
       "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 4,
@@ -238,7 +284,9 @@
       "ChancePermille": 160,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 4,
@@ -248,7 +296,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 4,
@@ -258,7 +308,9 @@
       "ChancePermille": 300,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 2
+      "Rolls": 2,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 4,
@@ -268,7 +320,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 4,
@@ -278,7 +332,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 4,
@@ -288,7 +344,9 @@
       "ChancePermille": 12,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 5,
@@ -298,7 +356,9 @@
       "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 5,
@@ -308,7 +368,9 @@
       "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 5,
@@ -318,7 +380,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 5,
@@ -328,7 +392,9 @@
       "ChancePermille": 300,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 2
+      "Rolls": 2,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 5,
@@ -338,7 +404,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 5,
@@ -348,7 +416,9 @@
       "ChancePermille": 48,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 5,
@@ -358,7 +428,9 @@
       "ChancePermille": 18,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 5,
@@ -368,7 +440,9 @@
       "ChancePermille": 18,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 5,
@@ -378,7 +452,9 @@
       "ChancePermille": 6,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 6,
@@ -388,7 +464,9 @@
       "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 6,
@@ -398,7 +476,9 @@
       "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 6,
@@ -408,7 +488,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 6,
@@ -418,7 +500,9 @@
       "ChancePermille": 300,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 2
+      "Rolls": 2,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 6,
@@ -428,7 +512,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 6,
@@ -438,7 +524,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 6,
@@ -448,7 +536,9 @@
       "ChancePermille": 9,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 6,
@@ -458,7 +548,9 @@
       "ChancePermille": 12,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 6,
@@ -468,7 +560,9 @@
       "ChancePermille": 4,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 7,
@@ -478,7 +572,9 @@
       "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 7,
@@ -488,7 +584,9 @@
       "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 7,
@@ -498,7 +596,9 @@
       "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 7,
@@ -508,7 +608,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 7,
@@ -518,7 +620,9 @@
       "ChancePermille": 300,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 2
+      "Rolls": 2,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 7,
@@ -528,7 +632,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 7,
@@ -538,7 +644,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 7,
@@ -548,7 +656,9 @@
       "ChancePermille": 12,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 8,
@@ -558,7 +668,9 @@
       "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 8,
@@ -568,7 +680,9 @@
       "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 8,
@@ -578,7 +692,9 @@
       "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 8,
@@ -588,7 +704,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 8,
@@ -598,7 +716,9 @@
       "ChancePermille": 300,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 2
+      "Rolls": 2,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 8,
@@ -608,7 +728,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 8,
@@ -618,7 +740,9 @@
       "ChancePermille": 48,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 8,
@@ -628,7 +752,9 @@
       "ChancePermille": 18,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 8,
@@ -638,7 +764,9 @@
       "ChancePermille": 18,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 8,
@@ -648,7 +776,9 @@
       "ChancePermille": 6,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 9,
@@ -658,7 +788,9 @@
       "ChancePermille": 300,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 9,
@@ -668,7 +800,9 @@
       "ChancePermille": 1000,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 9,
@@ -678,7 +812,9 @@
       "ChancePermille": 1000,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 5
+      "Rolls": 5,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 9,
@@ -688,7 +824,9 @@
       "ChancePermille": 500,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 2
+      "Rolls": 2,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 9,
@@ -698,7 +836,9 @@
       "ChancePermille": 180,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 9,
@@ -708,7 +848,9 @@
       "ChancePermille": 48,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 9,
@@ -718,7 +860,9 @@
       "ChancePermille": 90,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 9,
@@ -728,7 +872,9 @@
       "ChancePermille": 24,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 10,
@@ -738,7 +884,9 @@
       "ChancePermille": 300,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 10,
@@ -748,7 +896,9 @@
       "ChancePermille": 1000,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 5
+      "Rolls": 5,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 10,
@@ -758,7 +908,9 @@
       "ChancePermille": 500,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 2
+      "Rolls": 2,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 10,
@@ -768,7 +920,9 @@
       "ChancePermille": 210,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 10,
@@ -778,7 +932,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 10,
@@ -788,7 +944,9 @@
       "ChancePermille": 90,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 10,
@@ -798,7 +956,9 @@
       "ChancePermille": 24,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 11,
@@ -808,7 +968,9 @@
       "ChancePermille": 300,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 11,
@@ -818,7 +980,9 @@
       "ChancePermille": 1000,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 5
+      "Rolls": 5,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 11,
@@ -828,7 +992,9 @@
       "ChancePermille": 500,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 2
+      "Rolls": 2,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 11,
@@ -838,7 +1004,9 @@
       "ChancePermille": 300,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 11,
@@ -848,7 +1016,9 @@
       "ChancePermille": 72,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 11,
@@ -858,7 +1028,9 @@
       "ChancePermille": 120,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 11,
@@ -868,7 +1040,9 @@
       "ChancePermille": 30,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 12,
@@ -878,7 +1052,9 @@
       "ChancePermille": 300,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 12,
@@ -888,7 +1064,9 @@
       "ChancePermille": 1000,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 5
+      "Rolls": 5,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 12,
@@ -898,7 +1076,9 @@
       "ChancePermille": 500,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 2
+      "Rolls": 2,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 12,
@@ -908,7 +1088,9 @@
       "ChancePermille": 240,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 12,
@@ -918,7 +1100,9 @@
       "ChancePermille": 36,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 12,
@@ -928,7 +1112,9 @@
       "ChancePermille": 120,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     },
     {
       "GroupId": 12,
@@ -938,7 +1124,9 @@
       "ChancePermille": 24,
       "MinCount": 1,
       "MaxCount": 1,
-      "Rolls": 1
+      "Rolls": 1,
+      "MinLevel": 1,
+      "MaxLevel": 100
     }
   ]
 }

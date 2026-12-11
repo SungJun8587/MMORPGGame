@@ -22,6 +22,8 @@ namespace Game.Generated
 		public uint MinCount { get; set; }
 		public uint MaxCount { get; set; }
 		public uint Rolls { get; set; }
+		public uint MinLevel { get; set; }
+		public uint MaxLevel { get; set; }
 
 		/// <summary>헤더의 [min..max]를 벗어난 값을 errors에 덧붙인다.</summary>
 		public void Validate(string where, List<string> errors)
@@ -33,6 +35,8 @@ namespace Game.Generated
 			if( this.MinCount < 1u ) errors.Add(where + ".MinCount=" + this.MinCount + " (허용 범위 1..)");
 			if( this.MaxCount < 1u ) errors.Add(where + ".MaxCount=" + this.MaxCount + " (허용 범위 1..)");
 			if( this.Rolls < 1u ) errors.Add(where + ".Rolls=" + this.Rolls + " (허용 범위 1..)");
+			if( this.MinLevel < 1u || this.MinLevel > 100u ) errors.Add(where + ".MinLevel=" + this.MinLevel + " (허용 범위 1..100)");
+			if( this.MaxLevel < 1u || this.MaxLevel > 100u ) errors.Add(where + ".MaxLevel=" + this.MaxLevel + " (허용 범위 1..100)");
 		}
 	}
 

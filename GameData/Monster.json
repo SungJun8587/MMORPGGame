@@ -14,7 +14,8 @@
       "RespawnMs": 10000,
       "AssistRange": 6.0,
       "SkillId": 0,
-      "DropGroupId": 1
+      "DropGroupId": 1,
+      "Level": 1
     },
     {
       "Id": 2,
@@ -30,7 +31,8 @@
       "RespawnMs": 10000,
       "AssistRange": 6.0,
       "SkillId": 46,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 3
     },
     {
       "Id": 3,
@@ -46,7 +48,8 @@
       "RespawnMs": 12000,
       "AssistRange": 10.0,
       "SkillId": 32,
-      "DropGroupId": 3
+      "DropGroupId": 3,
+      "Level": 5
     },
     {
       "Id": 4,
@@ -62,7 +65,8 @@
       "RespawnMs": 12000,
       "AssistRange": 6.0,
       "SkillId": 0,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 7
     },
     {
       "Id": 5,
@@ -78,7 +82,8 @@
       "RespawnMs": 12000,
       "AssistRange": 6.0,
       "SkillId": 36,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 9
     },
     {
       "Id": 6,
@@ -94,7 +99,8 @@
       "RespawnMs": 14000,
       "AssistRange": 6.0,
       "SkillId": 0,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 11
     },
     {
       "Id": 7,
@@ -110,7 +116,8 @@
       "RespawnMs": 15000,
       "AssistRange": 10.0,
       "SkillId": 30,
-      "DropGroupId": 4
+      "DropGroupId": 4,
+      "Level": 13
     },
     {
       "Id": 8,
@@ -126,7 +133,8 @@
       "RespawnMs": 18000,
       "AssistRange": 8.0,
       "SkillId": 34,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 15
     },
     {
       "Id": 9,
@@ -142,7 +150,8 @@
       "RespawnMs": 16000,
       "AssistRange": 8.0,
       "SkillId": 44,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 17
     },
     {
       "Id": 10,
@@ -158,7 +167,8 @@
       "RespawnMs": 17000,
       "AssistRange": 8.0,
       "SkillId": 31,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 19
     },
     {
       "Id": 11,
@@ -174,7 +184,8 @@
       "RespawnMs": 18000,
       "AssistRange": 8.0,
       "SkillId": 45,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 21
     },
     {
       "Id": 12,
@@ -190,7 +201,8 @@
       "RespawnMs": 18000,
       "AssistRange": 8.0,
       "SkillId": 38,
-      "DropGroupId": 5
+      "DropGroupId": 5,
+      "Level": 23
     },
     {
       "Id": 13,
@@ -206,7 +218,8 @@
       "RespawnMs": 20000,
       "AssistRange": 8.0,
       "SkillId": 33,
-      "DropGroupId": 5
+      "DropGroupId": 5,
+      "Level": 25
     },
     {
       "Id": 14,
@@ -222,7 +235,8 @@
       "RespawnMs": 20000,
       "AssistRange": 6.0,
       "SkillId": 39,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 12
     },
     {
       "Id": 15,
@@ -238,7 +252,8 @@
       "RespawnMs": 20000,
       "AssistRange": 10.0,
       "SkillId": 40,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 25
     },
     {
       "Id": 16,
@@ -254,7 +269,8 @@
       "RespawnMs": 20000,
       "AssistRange": 8.0,
       "SkillId": 48,
-      "DropGroupId": 5
+      "DropGroupId": 5,
+      "Level": 31
     },
     {
       "Id": 17,
@@ -270,7 +286,8 @@
       "RespawnMs": 25000,
       "AssistRange": 12.0,
       "SkillId": 41,
-      "DropGroupId": 5
+      "DropGroupId": 5,
+      "Level": 33
     },
     {
       "Id": 18,
@@ -286,7 +303,8 @@
       "RespawnMs": 30000,
       "AssistRange": 12.0,
       "SkillId": 35,
-      "DropGroupId": 6
+      "DropGroupId": 6,
+      "Level": 35
     },
     {
       "Id": 19,
@@ -302,7 +320,8 @@
       "RespawnMs": 25000,
       "AssistRange": 12.0,
       "SkillId": 37,
-      "DropGroupId": 5
+      "DropGroupId": 5,
+      "Level": 37
     },
     {
       "Id": 20,
@@ -318,7 +337,8 @@
       "RespawnMs": 28000,
       "AssistRange": 10.0,
       "SkillId": 42,
-      "DropGroupId": 6
+      "DropGroupId": 6,
+      "Level": 39
     },
     {
       "Id": 21,
@@ -334,7 +354,8 @@
       "RespawnMs": 35000,
       "AssistRange": 12.0,
       "SkillId": 43,
-      "DropGroupId": 6
+      "DropGroupId": 6,
+      "Level": 41
     },
     {
       "Id": 22,
@@ -350,7 +371,8 @@
       "RespawnMs": 40000,
       "AssistRange": 6.0,
       "SkillId": 49,
-      "DropGroupId": 6
+      "DropGroupId": 6,
+      "Level": 43
     },
     {
       "Id": 23,
@@ -366,7 +388,8 @@
       "RespawnMs": 35000,
       "AssistRange": 10.0,
       "SkillId": 50,
-      "DropGroupId": 6
+      "DropGroupId": 6,
+      "Level": 45
     },
     {
       "Id": 24,
@@ -382,7 +405,8 @@
       "RespawnMs": 30000,
       "AssistRange": 10.0,
       "SkillId": 51,
-      "DropGroupId": 6
+      "DropGroupId": 6,
+      "Level": 40
     },
     {
       "Id": 25,
@@ -397,7 +421,8 @@
       "LeashRange": 34.0,
       "RespawnMs": 11000,
       "AssistRange": 7.0,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 2
     },
     {
       "Id": 26,
@@ -413,7 +438,8 @@
       "RespawnMs": 12000,
       "AssistRange": 7.0,
       "SkillId": 31,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 4
     },
     {
       "Id": 27,
@@ -428,7 +454,8 @@
       "LeashRange": 35.0,
       "RespawnMs": 12000,
       "AssistRange": 7.0,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 6
     },
     {
       "Id": 28,
@@ -443,7 +470,8 @@
       "LeashRange": 35.0,
       "RespawnMs": 12000,
       "AssistRange": 8.0,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 8
     },
     {
       "Id": 29,
@@ -459,7 +487,8 @@
       "RespawnMs": 13000,
       "AssistRange": 8.0,
       "SkillId": 46,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 10
     },
     {
       "Id": 30,
@@ -475,7 +504,8 @@
       "RespawnMs": 14000,
       "AssistRange": 8.0,
       "SkillId": 48,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 12
     },
     {
       "Id": 31,
@@ -491,7 +521,8 @@
       "RespawnMs": 14000,
       "AssistRange": 8.0,
       "SkillId": 45,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 14
     },
     {
       "Id": 32,
@@ -507,7 +538,8 @@
       "RespawnMs": 15000,
       "AssistRange": 8.0,
       "SkillId": 37,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 16
     },
     {
       "Id": 33,
@@ -523,7 +555,8 @@
       "RespawnMs": 15000,
       "AssistRange": 8.0,
       "SkillId": 42,
-      "DropGroupId": 7
+      "DropGroupId": 7,
+      "Level": 18
     },
     {
       "Id": 34,
@@ -539,7 +572,8 @@
       "RespawnMs": 16000,
       "AssistRange": 8.0,
       "SkillId": 48,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 20
     },
     {
       "Id": 35,
@@ -555,7 +589,8 @@
       "RespawnMs": 16000,
       "AssistRange": 8.0,
       "SkillId": 31,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 22
     },
     {
       "Id": 36,
@@ -571,7 +606,8 @@
       "RespawnMs": 17000,
       "AssistRange": 8.0,
       "SkillId": 48,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 24
     },
     {
       "Id": 37,
@@ -587,7 +623,8 @@
       "RespawnMs": 19000,
       "AssistRange": 8.0,
       "SkillId": 42,
-      "DropGroupId": 2
+      "DropGroupId": 2,
+      "Level": 26
     },
     {
       "Id": 38,
@@ -603,7 +640,8 @@
       "RespawnMs": 20000,
       "AssistRange": 8.0,
       "SkillId": 44,
-      "DropGroupId": 5
+      "DropGroupId": 5,
+      "Level": 28
     },
     {
       "Id": 39,
@@ -619,7 +657,8 @@
       "RespawnMs": 21000,
       "AssistRange": 9.0,
       "SkillId": 37,
-      "DropGroupId": 5
+      "DropGroupId": 5,
+      "Level": 30
     },
     {
       "Id": 40,
@@ -635,7 +674,8 @@
       "RespawnMs": 22000,
       "AssistRange": 9.0,
       "SkillId": 33,
-      "DropGroupId": 5
+      "DropGroupId": 5,
+      "Level": 32
     },
     {
       "Id": 41,
@@ -651,7 +691,8 @@
       "RespawnMs": 23000,
       "AssistRange": 9.0,
       "SkillId": 43,
-      "DropGroupId": 5
+      "DropGroupId": 5,
+      "Level": 34
     },
     {
       "Id": 42,
@@ -667,7 +708,8 @@
       "RespawnMs": 24000,
       "AssistRange": 9.0,
       "SkillId": 36,
-      "DropGroupId": 5
+      "DropGroupId": 5,
+      "Level": 36
     },
     {
       "Id": 43,
@@ -683,7 +725,8 @@
       "RespawnMs": 26000,
       "AssistRange": 9.0,
       "SkillId": 40,
-      "DropGroupId": 8
+      "DropGroupId": 8,
+      "Level": 38
     },
     {
       "Id": 44,
@@ -699,7 +742,8 @@
       "RespawnMs": 28000,
       "AssistRange": 10.0,
       "SkillId": 41,
-      "DropGroupId": 5
+      "DropGroupId": 5,
+      "Level": 40
     },
     {
       "Id": 45,
@@ -715,7 +759,8 @@
       "RespawnMs": 30000,
       "AssistRange": 10.0,
       "SkillId": 32,
-      "DropGroupId": 6
+      "DropGroupId": 6,
+      "Level": 42
     },
     {
       "Id": 46,
@@ -731,7 +776,8 @@
       "RespawnMs": 32000,
       "AssistRange": 10.0,
       "SkillId": 48,
-      "DropGroupId": 6
+      "DropGroupId": 6,
+      "Level": 44
     },
     {
       "Id": 47,
@@ -747,7 +793,8 @@
       "RespawnMs": 35000,
       "AssistRange": 10.0,
       "SkillId": 48,
-      "DropGroupId": 6
+      "DropGroupId": 6,
+      "Level": 46
     },
     {
       "Id": 48,
@@ -763,7 +810,8 @@
       "RespawnMs": 39000,
       "AssistRange": 11.0,
       "SkillId": 49,
-      "DropGroupId": 6
+      "DropGroupId": 6,
+      "Level": 48
     },
     {
       "Id": 49,
@@ -779,7 +827,8 @@
       "RespawnMs": 45000,
       "AssistRange": 12.0,
       "SkillId": 51,
-      "DropGroupId": 6
+      "DropGroupId": 6,
+      "Level": 50
     },
     {
       "Id": 101,
@@ -793,7 +842,8 @@
       "AggroRange": 10.0,
       "LeashRange": 35.0,
       "RespawnMs": 120000,
-      "DropGroupId": 9
+      "DropGroupId": 9,
+      "Level": 10
     },
     {
       "Id": 108,
@@ -807,7 +857,8 @@
       "AggroRange": 20.5,
       "LeashRange": 55.0,
       "RespawnMs": 90000,
-      "DropGroupId": 10
+      "DropGroupId": 10,
+      "Level": 20
     },
     {
       "Id": 121,
@@ -821,7 +872,8 @@
       "AggroRange": 20.5,
       "LeashRange": 55.0,
       "RespawnMs": 120000,
-      "DropGroupId": 11
+      "DropGroupId": 11,
+      "Level": 45
     },
     {
       "Id": 122,
@@ -835,7 +887,8 @@
       "AggroRange": 25.5,
       "LeashRange": 70.0,
       "RespawnMs": 180000,
-      "DropGroupId": 12
+      "DropGroupId": 12,
+      "Level": 50
     },
     {
       "Id": 123,
@@ -849,7 +902,8 @@
       "AggroRange": 10.0,
       "LeashRange": 35.0,
       "RespawnMs": 120000,
-      "DropGroupId": 9
+      "DropGroupId": 9,
+      "Level": 30
     }
   ]
 }

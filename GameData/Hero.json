@@ -11,7 +11,15 @@
       "Speed": 6.0,
       "MaxMp": 300,
       "HpRegen": 50,
-      "MpRegen": 24
+      "MpRegen": 24,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Id": 2,
@@ -24,7 +32,15 @@
       "Speed": 6.5,
       "MaxMp": 240,
       "HpRegen": 30,
-      "MpRegen": 30
+      "MpRegen": 30,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Id": 3,
@@ -37,7 +53,15 @@
       "Speed": 5.5,
       "MaxMp": 450,
       "HpRegen": 20,
-      "MpRegen": 36
+      "MpRegen": 36,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Id": 4,
@@ -50,7 +74,15 @@
       "Speed": 6.5,
       "MaxMp": 270,
       "HpRegen": 40,
-      "MpRegen": 24
+      "MpRegen": 24,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     }
   ]
 }

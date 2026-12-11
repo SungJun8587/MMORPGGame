@@ -61,6 +61,7 @@ namespace GameViewer.Core.Model3D
         private float _time, _prevTime;
         private long _changedMs = -100000;
         private bool _started;
+        private bool _previousPoseSampled;
 
         public MonsterAnimState(GltfModel m)
         {
@@ -112,6 +113,7 @@ namespace GameViewer.Core.Model3D
             {
                 // 이전 동작은 마지막으로 본 시각에서 멈춘 채 섞여 나간다. 공격/피격으로 들어갈 때는 더 빠르게.
                 _prevRole = _role; _prevTime = _time; _role = role; _changedMs = s.NowMs;
+                _previousPoseSampled = false;
             }
             _time = t;
             Skeleton.Sample(_m, _clips[(int)role], t, _a);
@@ -119,7 +121,12 @@ namespace GameViewer.Core.Model3D
             long since = s.NowMs - _changedMs;
             if (since >= 0 && since < blend && _prevRole != role)
             {
-                Skeleton.Sample(_m, _clips[(int)_prevRole], _prevTime, _b);
+                // The outgoing clip and time are frozen until the next transition.
+                if (!_previousPoseSampled)
+                {
+                    Skeleton.Sample(_m, _clips[(int)_prevRole], _prevTime, _b);
+                    _previousPoseSampled = true;
+                }
                 float u = since / (float)blend;
                 Skeleton.Blend(_b, _a, u * u * (3f - 2f * u), _a);
             }

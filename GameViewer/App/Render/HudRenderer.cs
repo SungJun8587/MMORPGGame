@@ -356,9 +356,13 @@ namespace GameViewer.App.Render
         public static float InfoEditTravelY { get; private set; }
         public static RectangleF InfoCloseRect { get; private set; }
 
+        private readonly List<string> _infoLines = new List<string>(16);
+        private static readonly string[] PingQualityNames = { "좋음", "보통", "나쁨" };
+
         private void DrawInfoPanel(IGfx g, ViewerSession s, AutoPilot pilot, ViewState v, long now)
         {
             LeftStackBottom = TopFrameOn(s) ? HudTopFrame.Bottom(v) : PetBarY + ExpBarH; InfoCloseRect = RectangleF.Empty; InfoEditBounds = RectangleF.Empty;
+            _infoLines.Clear();
             if (!v.ShowInfo) return;
             WorldModel w = s.World;
             int players = 0, monsters = 0, dead = 0;
@@ -368,7 +372,7 @@ namespace GameViewer.App.Render
                 if (kv.Value.Dead) ++dead;
             }
             float x = 10, y = TopFrameOn(s) ? HudTopFrame.Bottom(v) + 8f : PetBarY + ExpBarH + 12f;          // 판다 경험치 막대(틀) 아래(원판 그림자까지 비운다)
-            List<string> lines = new List<string>();
+            List<string> lines = _infoLines;
             lines.Add(s.StatusText);
             if (w.Self != null)
             {
@@ -389,9 +393,8 @@ namespace GameViewer.App.Render
                 if (v.PerfReadback != null) lines.Add(v.PerfReadback);
                 if (v.PerfScene != null) lines.Add(v.PerfScene);
                 PingMeter pm = w.Ping;
-                string[] qn = { "좋음", "보통", "나쁨" };
                 lines.Add(pm.HasSample
-                    ? "핑 " + pm.LastMs + "ms  (평균 " + pm.AvgMs + " / 최대 " + pm.MaxMs + ")  " + qn[pm.Quality] + (pm.Lost > 0 ? "  손실 " + pm.Lost : "")
+                    ? "핑 " + pm.LastMs + "ms  (평균 " + pm.AvgMs + " / 최대 " + pm.MaxMs + ")  " + PingQualityNames[pm.Quality] + (pm.Lost > 0 ? "  손실 " + pm.Lost : "")
                     : "핑 측정 중..." + (pm.Lost > 0 ? "  손실 " + pm.Lost : ""));
             }
 
@@ -1118,12 +1121,19 @@ namespace GameViewer.App.Render
                 _res.OutlinedText(g, txt, f, WalletColor(id), area.Right, area.Y + area.Height / 2f, _rightMid);
         }
 
+        private static readonly uint[] PrimaryWalletIds = { ZcCurrencyNotify.Gold, ZcCurrencyNotify.RedDiamond, ZcCurrencyNotify.BlueDiamond };
+        private readonly List<uint> _walletIds = new List<uint>(8);
+        private readonly List<uint> _otherWalletIds = new List<uint>(8);
+
         private void DrawWallet(IGfx g, ViewerSession s, ViewState v, long now)
         {
             _walletIcon.Clear(); // 현재 프레임에서 실제 표시되는 재화만 도착점으로 사용
             if (TopFrameOn(s)) { DrawWalletFrame(g, s, v, now); return; }
-            List<uint> ids = new List<uint> { ZcCurrencyNotify.Gold, ZcCurrencyNotify.RedDiamond, ZcCurrencyNotify.BlueDiamond };       // 골드, 레드, 블루 순. 골드와 두 다이아는 0이어도 항상 표시
-            List<uint> others = new List<uint>();
+            List<uint> ids = _walletIds;
+            ids.Clear();
+            ids.AddRange(PrimaryWalletIds);       // 골드, 레드, 블루 순. 골드와 두 다이아는 0이어도 항상 표시
+            List<uint> others = _otherWalletIds;
+            others.Clear();
             foreach (uint id in s.World.Wallet.Keys) if (!ids.Contains(id)) others.Add(id);
             others.Sort();
             ids.AddRange(others);
@@ -1191,7 +1201,7 @@ namespace GameViewer.App.Render
         /// 다른 재화는 보이지 않고, 그 코인은 연출 없이 바로 합쳐진다.</summary>
         private void DrawWalletFrame(IGfx g, ViewerSession s, ViewState v, long now)
         {
-            uint[] ids = { ZcCurrencyNotify.Gold, ZcCurrencyNotify.RedDiamond, ZcCurrencyNotify.BlueDiamond };
+            uint[] ids = PrimaryWalletIds;
             for (int i = 0; i < ids.Length; ++i)
             {
                 uint id = ids[i], amt; s.World.Wallet.TryGetValue(id, out amt);

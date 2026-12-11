@@ -78,6 +78,16 @@ namespace GameViewer.Core.Net
             }
         }
 
+        public bool ReceiveDrained
+        {
+            get { lock (_sync) return _closed || _link == null || _link.ReceiveDrained; }
+        }
+
+        public (int Frames, int Bytes) QueueDepth
+        {
+            get { lock (_sync) return !_closed && _link != null ? _link.QueueDepth : (0, 0); }
+        }
+
         public bool TryDequeue(out Frame frame)
         {
             lock (_sync)
@@ -140,6 +150,15 @@ namespace GameViewer.Core.Net
             private readonly System.Collections.Generic.Queue<Frame> _queue = new System.Collections.Generic.Queue<Frame>();
             private int _queuedBytes;
             private bool _queueStopped;
+            public bool ReceiveDrained
+            {
+                get { lock (_queueSync) return _queueStopped && _queue.Count == 0; }
+            }
+
+            public (int Frames, int Bytes) QueueDepth
+            {
+                get { lock (_queueSync) return (_queue.Count, _queuedBytes); }
+            }
 
             public bool TryDequeue(out Frame frame)
             {
@@ -188,7 +207,7 @@ namespace GameViewer.Core.Net
 
             protected override void OnDisconnected(CloseReason reason)
             {
-                if (_reason != null) return;
+                if (_reason == null)
                 switch (reason)
                 {
                     case CloseReason.Local: break;
@@ -196,6 +215,7 @@ namespace GameViewer.Core.Net
                     case CloseReason.ProtocolError: _reason = "protocol error: invalid packet"; break;
                     default: _reason = reason.ToString(); break;
                 }
+                lock (_queueSync) _queueStopped = true;
             }
         }
     }

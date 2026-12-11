@@ -28,6 +28,7 @@ namespace Game.Generated
 		public double AssistRange { get; set; }
 		public uint SkillId { get; set; }
 		public uint DropGroupId { get; set; }
+		public uint Level { get; set; }
 
 		/// <summary>헤더의 [min..max]를 벗어난 값을 errors에 덧붙인다.</summary>
 		public void Validate(string where, List<string> errors)
@@ -37,6 +38,7 @@ namespace Game.Generated
 			if( this.Attack < 0 ) errors.Add(where + ".Attack=" + this.Attack + " (허용 범위 0..)");
 			if( this.Defense < 0 ) errors.Add(where + ".Defense=" + this.Defense + " (허용 범위 0..)");
 			if( this.AttackIntervalMs < 1u ) errors.Add(where + ".AttackIntervalMs=" + this.AttackIntervalMs + " (허용 범위 1..)");
+			if( this.Level < 1u || this.Level > 100u ) errors.Add(where + ".Level=" + this.Level + " (허용 범위 1..100)");
 		}
 	}
 

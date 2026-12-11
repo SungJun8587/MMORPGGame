@@ -19,6 +19,14 @@ public enum EntityType : byte
 /// </summary>
 public struct CombatStats
 {
+    public int AccuracyBonus; // permille
+    public int Evasion; // permille
+    public int CriticalChance; // permille
+    public int CriticalResistance; // permille
+    public int CriticalBonus; // permille
+    public int ArmorPenetration; // permille
+    public int DamageReduction; // permille
+    public int LevelPenaltyPerLevel; // permille
     public int MaxHp;                   // 최대 체력 (1 이상)
     public int Attack;                  // 공격력 (0 이상)
     public int Defense;                 // 방어력 (0 이상)
@@ -223,6 +231,7 @@ public class ZoneEntity
     public bool IsMoving => _moving;
 
     /// <summary>전투 능력치.</summary>
+    public virtual uint CombatLevel => 1;
     public CombatStats CombatStats => _stats;
 
     /// <summary>현재 체력. 사망 상태면 0이다.</summary>
@@ -280,6 +289,15 @@ public class ZoneEntity
     private static CombatStats Sanitize(CombatStats stats)
     {
         CombatStats s = stats;
+        s.AccuracyBonus = Math.Clamp(s.AccuracyBonus, 0, 1000);
+        s.Evasion = Math.Clamp(s.Evasion, 0, 1000);
+        s.CriticalChance = Math.Clamp(s.CriticalChance, 0, 1000);
+        s.CriticalResistance = Math.Clamp(s.CriticalResistance, 0, 1000);
+        s.CriticalBonus = Math.Clamp(s.CriticalBonus, 0, 3000);
+        s.ArmorPenetration = Math.Clamp(s.ArmorPenetration, 0, 1000);
+        s.DamageReduction = Math.Clamp(s.DamageReduction, 0, 1000);
+        s.LevelPenaltyPerLevel = Math.Clamp(s.LevelPenaltyPerLevel, 0, 1000);
+
         if (s.MaxHp < 1)
             s.MaxHp = 1;
         if (s.Attack < 0)

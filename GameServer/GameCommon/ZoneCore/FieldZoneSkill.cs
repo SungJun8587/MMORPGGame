@@ -396,11 +396,20 @@ public abstract partial class FieldZoneBase
 
             if (damaging)
             {
+                CombatOutcome outcome = ResolveDirectDamage(caster, victim,
+                    (long)attack * skill.DamagePercent / 100 + skill.FlatDamage);
+                NotifyDirectOutcome(caster, victim, outcome);
+                if (outcome.Miss)
+                {
+                    MarkCombat(caster);
+                    MarkCombat(victim);
+                    continue; // 회피 시 적중 상태 효과와 밀치기도 적용하지 않는다.
+                }
                 // 피해 훅(HandleDamaged)이 이 값으로 위협을 보정한다. 훅이 예외를 던져도 다음 피해에 남지 않게 복원한다.
                 _hitThreatPercent = Math.Max(0, 100 + skill.ThreatBonusPercent);
                 try
                 {
-                    DealDamage(victim, caster, SkillRules.CalcSkillDamage(skill, attack, victim.Defense, _fieldConfig.MinDamage));
+                    DealDamage(victim, caster, outcome.Damage, outcome.Critical);
                 }
                 finally
                 {

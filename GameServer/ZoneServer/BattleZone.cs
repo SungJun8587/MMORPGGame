@@ -619,6 +619,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         SendEnhanceState(player);
         SendMailBox(player);
         QuestOnEnter(player);
+        SendBossSnapshot(player);
         SendDuel(player, DuelState.ZoneRules, 0, 0, RuleFlags);     // 이 존의 PvP/결투 규칙을 알린다(화면 표시용)
     }
 
@@ -670,6 +671,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         SendEnhanceState(player);
         SendMailBox(player);
         SendQuestNotify(player);
+        SendBossSnapshot(player);
         SendDuel(player, DuelState.ZoneRules, 0, 0, RuleFlags);     // 이 존의 PvP/결투 규칙을 알린다(화면 표시용)
     }
 
@@ -1419,6 +1421,17 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             AttackRange = s.AttackRange,
             Speed = hero != null ? HeroSpeedOf(player, hero) : 0.0f,
         });
+        SendPacket(player, new ZcExtendedHeroStatsNotify
+        {
+            AccuracyBonus = s.AccuracyBonus,
+            Evasion = s.Evasion,
+            CriticalChance = s.CriticalChance,
+            CriticalResistance = s.CriticalResistance,
+            CriticalBonus = s.CriticalBonus,
+            ArmorPenetration = s.ArmorPenetration,
+            DamageReduction = s.DamageReduction,
+            LevelPenaltyPerLevel = s.LevelPenaltyPerLevel,
+        });
     }
 
     /// <summary>
@@ -1443,14 +1456,21 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     }
 
     /// <summary>몬스터 처치 보상 재화를 준다. 줄마다 확률을 굴리고 수량은 범위에서 고른다. 보유 상한을 넘는 만큼은 버린다. 존 스레드에서만 부른다.</summary>
-    private void GrantCurrency(ZonePlayer player, uint monsterId)
+    private void GrantCurrency(ZonePlayer player, Monster monster)
     {
-        foreach (CurrencyData.Reward r in _currencies.RewardsOf(monsterId))
+        foreach (CurrencyData.Reward r in _currencies.RewardsOf(monster.Template.Id))
         {
             if (r.ChancePermille < 1000 && _rewardRng.Next(1000) >= (int)r.ChancePermille)
                 continue;
 
-            uint gained = AddCurrency(player, r.CurrencyId, (uint)_rewardRng.NextInt64(r.MinAmount, (long)r.MaxAmount + 1));
+            uint amount = (uint)_rewardRng.NextInt64(r.MinAmount, (long)r.MaxAmount + 1);
+            if (r.CurrencyId == 1)
+            {
+                ulong scaled = (ulong)amount * (monster.LevelStat?.GoldPermille ?? 1000u) / 1000u;
+                scaled = scaled * MonsterRewardPolicy.GoldPermille(player.Level, monster.Level) / 1000u;
+                amount = (uint)Math.Min((ulong)_currencies.MaxOf(r.CurrencyId), scaled);
+            }
+            uint gained = AddCurrency(player, r.CurrencyId, amount);
             if (gained != 0)
                 SendCurrency(player, r.CurrencyId, gained);
         }
@@ -1592,6 +1612,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             n.TemplateId = about is Monster m && _monsters.IsAiMonster(about) ? m.Template.Id : 0;
 
         SendPacket(to, n);
+        if (about is Monster monster && _monsters.IsAiMonster(about))
+            SendPacket(to, MonsterProfile(monster));
         if (about is ZonePlayer named && named.Name.Length != 0)
             SendPacket(to, new ZcPlayerNameNotify { EntityId = named.Id, Name = named.Name, Rank = ShownRank(named) });       // 스폰 바로 뒤에 이름
     }
@@ -1606,6 +1628,20 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     // ------------------------------------------------------------------------------------------------
     // FieldZone 통지 -> 패킷
     // ------------------------------------------------------------------------------------------------
+
+    private static ZcMonsterProfileNotify MonsterProfile(Monster monster) => new ZcMonsterProfileNotify
+    {
+        EntityId = monster.Id, Level = (byte)monster.Level, Grade = (byte)monster.Grade,
+    };
+
+    protected override void OnDirectCombatOutcome(ZoneEntity attacker, ZoneEntity victim, CombatOutcome outcome)
+    {
+        BroadcastCombatPacket(victim, attacker, new ZcCombatOutcomeNotify
+        {
+            AttackerId = attacker.Id, VictimId = victim.Id,
+            Flags = (byte)(outcome.Miss ? 1 : 2),
+        });
+    }
 
     protected override void OnEntityRemoved(ZoneEntity entity)
     {
@@ -1661,6 +1697,19 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         SendPacketToEntity(entity, n);
     }
 
+    private void SendCriticalDamage(ZoneEntity? attacker, ZoneEntity victim, int hpLoss, int absorbed)
+    {
+        BroadcastCombatPacket(victim, attacker, new ZcCriticalDamageNotify
+        {
+            AttackerId = attacker?.Id ?? 0, TargetId = victim.Id,
+            Damage = hpLoss, Hp = victim.Hp, MaxHp = victim.CombatStats.MaxHp,
+            Absorbed = absorbed,
+        });
+    }
+
+    protected override void OnCriticalShieldAbsorbed(ZoneEntity? source, ZoneEntity victim, int absorbed)
+        => SendCriticalDamage(source, victim, 0, absorbed);
+
     protected override void OnEntityDamaged(ZoneEntity? attacker, ZoneEntity victim, int damage)
     {
         ZcDamageNotify n = new ZcDamageNotify
@@ -1671,7 +1720,10 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             Hp = victim.Hp,
             MaxHp = victim.CombatStats.MaxHp,
         };
-        BroadcastCombatPacket(victim, attacker, n);
+        if (CurrentDamageCritical)
+            SendCriticalDamage(attacker, victim, CurrentDamageHpLoss, CurrentDamageAbsorbed);
+        else
+            BroadcastCombatPacket(victim, attacker, n);
         if (attacker is ZonePlayer fighter)
             fighter.CombatUntilMs = NowMs + AccessoryData.CombatLockMs;       // 장신구 교체 제한(전투 중 금지): 때리거나 맞은 때부터 한동안
         if (victim is ZonePlayer struck)
@@ -1682,16 +1734,18 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
 
     protected override void OnEntityDied(ZoneEntity victim, ZoneEntity? killer)
     {
+        bool rewardAllowed = _monsters.PersistBossDeath(victim);
         ZcDeathNotify n = new ZcDeathNotify { EntityId = victim.Id, KillerId = killer?.Id ?? 0 };
         BroadcastCombatPacket(victim, killer, n);
         DuelOnDied(victim);
-        if (victim is Monster dead && _monsters.IsAiMonster(victim))
-            _drops.OnMonsterDied(dead, killer);
-        if (victim is Monster slain && !slain.IsSummoned && killer is ZonePlayer killerPlayer)
+        if (rewardAllowed && victim is Monster dead && _monsters.IsAiMonster(victim))
+            _drops.OnMonsterDied(dead, killer, killer is ZonePlayer owner ? MonsterRewardPolicy.DropPermille(owner.Level, dead.Level, dead.Grade) : 1000u);
+        if (rewardAllowed && victim is Monster slain && !slain.IsSummoned && killer is ZonePlayer killerPlayer)
         {
-            uint monsterExp = _levels.ExpOf(slain.Template.Id);
-            GrantExp(killerPlayer, AccessoryData.Boost(monsterExp, Accessories.ExpPermille(killerPlayer.AccKind, killerPlayer.AccTier), ref killerPlayer.ExpBonusCarry));       // 부적 등 낀 장신구의 경험치 보너스(공적치는 원래 경험치로 계산한다)
-            GrantCurrency(killerPlayer, slain.Template.Id);
+            uint monsterExp = slain.LevelStat?.Exp ?? _levels.ExpOf(slain.Template.Id);
+            uint adjustedExp = MonsterExperiencePolicy.Apply(monsterExp, killerPlayer.Level, slain.Level);
+            GrantExp(killerPlayer, AccessoryData.Boost(adjustedExp, Accessories.ExpPermille(killerPlayer.AccKind, killerPlayer.AccTier), ref killerPlayer.ExpBonusCarry));       // 부적 등 낀 장신구의 경험치 보너스(공적치는 원래 경험치로 계산한다)
+            GrantCurrency(killerPlayer, slain);
             GrantMerit(killerPlayer, slain, monsterExp);
             GrantEquipDrops(killerPlayer, slain);
             GrantAccessoryDrops(killerPlayer, slain);
@@ -1714,6 +1768,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         };
         BroadcastPacket(entity, n);
         _monsters.OnRespawned(entity);
+        if (entity is Monster monster && _monsters.IsAiMonster(entity))
+            BroadcastPacket(entity, MonsterProfile(monster));
     }
 
     protected override void OnEntityHealed(ZoneEntity entity, int amount)
@@ -1849,6 +1905,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         catch (Exception e) { LogUpdateFailure("field", e); }
         try { _monsters.Update(); }
         catch (Exception e) { LogUpdateFailure("monsters", e); }
+        try { UpdateBossSnapshots(); }
+        catch (Exception e) { LogUpdateFailure("boss-status", e); }
         try { DuelUpdate(); }
         catch (Exception e) { LogUpdateFailure("duel", e); }
         try { PetUpdate(); }

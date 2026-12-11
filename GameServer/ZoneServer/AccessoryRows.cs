@@ -140,6 +140,9 @@ public sealed class AccessoryDropRow : ITierDropRow
     public uint Tier { get; set; }                  // 단계(1~6)
     public uint ChancePermille { get; set; }        // 1..1000
 
+    public uint MinLevel { get; set; } = 1;
+    public uint MaxLevel { get; set; } = 100;
+
     uint ITierDropRow.Group => Kind;
 }
 

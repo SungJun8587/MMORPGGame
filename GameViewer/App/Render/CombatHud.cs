@@ -51,11 +51,38 @@ namespace GameViewer.App.Render
             if (s.State != SessionState.InZone) { TargetBottom = PartyBottom = 0f; TargetCloseRect = RectangleF.Empty; return; }
             Entity boss = ActiveBoss(s, v, now);
             if (boss != null) DrawBossBar(g, s, boss, v, now);
+            DrawCombatLabels(g, s, v, now);
             DrawTargetFrame(g, s, v, now);
             DrawPartyFrames(g, s, v, now);
             DrawOffscreenBoss(g, s, v, now);
             DrawDanger(g, s, v, now, boss != null ? 124 + HudRenderer.BossDrop : Math.Max(20f, HudTopFrame.Inset - 4f));
             DrawBanners(g, s, v, now);
+        }
+
+        public static Color LevelRiskColor(int delta)
+        {
+            return delta >= 6 ? Color.OrangeRed : delta >= 3 ? Color.Orange :
+                delta <= -6 ? Color.Gray : delta <= -3 ? Color.LightGreen : Color.White;
+        }
+
+        private void DrawCombatLabels(IGfx g, ViewerSession s, ViewState v, long now)
+        {
+            var labels = s.World.CombatLabels;
+            for (int i = 0; i < labels.Count; ++i)
+            {
+                var label = labels[i];
+                long age = now - label.Start;
+                if (age < 0 || age >= 1000) continue;
+                Entity e = s.World.Find(label.Victim);
+                if (e == null) continue;
+                e.PosAt(now, out float x, out float y);
+                v.ToScreen(x, y, out float sx, out float sy);
+                if (sx < 0 || sx > v.Width || sy < 0 || sy > v.Height) continue;
+                int alpha = (int)Math.Min(255L, (1000 - age) * 255 / 300);
+                Color c = Color.FromArgb(alpha, label.Flags == 2 ? Color.Gold : Color.LightGray);
+                _res.OutlinedText(g, label.Flags == 2 ? "CRITICAL" : "MISS", _res.Bold, c,
+                    sx, sy - 65f - age * 0.035f, _center2);
+            }
         }
 
         // ------------------------------------------------------------------ 보스 체력바
@@ -180,7 +207,7 @@ namespace GameViewer.App.Render
             Entity t = s.World.Find(v.SelectedId);
             TargetBottom = 0f; TargetCloseRect = RectangleF.Empty; TargetEditBounds = RectangleF.Empty;
             if (t == null) return;
-            float x = 10, y = HudRenderer.LeftStackBottom + 8f, w = 250, h = 62;          // 왼쪽 위 막대와 정보 카드 아래
+            float x = 10, y = HudRenderer.LeftStackBottom + 8f, w = 250, h = t.IsMonster && t.MonsterProfileKnown ? 82 : 62;          // 왼쪽 위 막대와 정보 카드 아래
             var layout = GameViewer.Core.Config.EngineConfig.Pending.HudLayout;
             float scale = Math.Max(0.01f, Math.Min(Math.Clamp(layout?.TargetScale ?? 100,60,140)/100f, Math.Min((v.Width-20f)/w,(v.Height-20f)/h)));
             bool manual = layout?.TargetManual == true;
@@ -197,14 +224,14 @@ namespace GameViewer.App.Render
             try {
             g.TranslateTransform(x,y); g.ScaleTransform(scale,scale); x=0; y=0;
             Ui.Frame(g, _res, x, y, w, h, 10, t.IsBoss ? Color.FromArgb(222, 188, 112) : (t.IsMonster ? Color.FromArgb(214, 110, 96) : Color.FromArgb(120, 170, 230)));
-            string name = s.World.NameOf(t);
+            string name = t.ProfileName(s.World.NameOf(t));
             Color nc = t.IsBoss ? Color.FromArgb(255, 214, 90) : (t.IsMonster ? Color.FromArgb(255, 200, 200) : Color.FromArgb(190, 225, 255));
             StrengthTier tier = StrengthTier.Unknown;
-            if (t.IsMonster && !t.IsBoss && !t.Dead) tier = s.Data.MonsterTier(t.TemplateId, s.World.MyCombatPower);
+            if (t.IsMonster && !t.IsBoss && !t.Dead && !t.MonsterProfileKnown) tier = s.Data.MonsterTier(t.TemplateId, s.World.MyCombatPower);
             float nameX = x + 12;
             if (tier != StrengthTier.Unknown) { StrengthColors.DrawMark(g, _res, tier, nameX + 6f, y + 14f, 11f); nameX += 18f; }       // 이름 앞 강함 마크
             _res.OutlinedText(g, (t.IsBoss ? "★ " : "") + name + (t.Dead ? " (사망)" : ""), _res.Bold, nc, nameX, y + 5, _left);
-            if (t.IsMonster && !t.Dead)
+            if (t.IsMonster && !t.Dead && !t.MonsterProfileKnown)
             {
                 uint mp = s.Data.MonsterPower(t.TemplateId);
                 StrengthTier textTier = s.Data.MonsterTier(t.TemplateId, s.World.MyCombatPower);
@@ -225,38 +252,60 @@ namespace GameViewer.App.Render
                 g.DrawString("거리 " + d.ToString("0.0"), _res.Small, _res.Brush(Color.FromArgb(190, 210, 190)), x + 12, y + 43);
             }
             _live.DrawStatusRow(g, s.Data, t, x + 84, y + 41, 18f, 7, now, false);
+            if (t.IsMonster && t.MonsterProfileKnown)
+            {
+                int delta = (int)t.MonsterLevel - (int)s.World.MyLevel;
+                string risk = delta >= 6 ? "매우 높음" : delta >= 3 ? "높음" :
+                    delta <= -6 ? "매우 낮음" : delta <= -3 ? "낮음" : "적정";
+                _res.OutlinedText(g, "레벨 위험도: " + risk + " (" + delta.ToString("+0;-0;0") + ")",
+                    _res.Small, LevelRiskColor(delta), x + 12, y + 62, _left);
+            }
             Ui.CloseButton(g, _res, new RectangleF(w-23f,5f,17f,17f), v.HasMouse && TargetCloseRect.Contains(v.MouseX, v.MouseY), t.IsBoss ? Color.FromArgb(222, 188, 112) : (t.IsMonster ? Color.FromArgb(214, 110, 96) : Color.FromArgb(120, 170, 230)));
             } finally { g.Restore(state); }
         }
+
+        private readonly List<Entity> _partyScratch = new List<Entity>(5);
 
         private void DrawPartyFrames(IGfx g, ViewerSession s, ViewState v, long now)
         {
             WorldModel w = s.World;
             PartyBottom = 0f;
-            List<Entity> list = new List<Entity>();
-            foreach (KeyValuePair<ulong, Entity> kv in w.Entities)
-                if (kv.Value.IsPlayer && kv.Key != w.SelfId) list.Add(kv.Value);
-            if (list.Count == 0) return;
-            list.Sort(delegate (Entity a, Entity b) { return a.Id.CompareTo(b.Id); });
-            float x = 10, y = Math.Max(HudRenderer.LeftStackBottom, TargetBottom) + 8f;
-            int n = Math.Min(5, list.Count);
-            PartyBottom = y + 10 + n * 24;
-            Ui.Frame(g, _res, x, y, 250, 10 + n * 24, 10, Color.FromArgb(120, 170, 230));
-            for (int i = 0; i < n; ++i)
+            List<Entity> list = _partyScratch;
+            list.Clear();
+            try
             {
-                Entity e = list[i];
-                float yy = y + 5 + i * 24;
-                float ratio = e.MaxHp > 0 ? Math.Max(0f, Math.Min(1f, e.Hp / (float)e.MaxHp)) : 0f;
-                float ghost = e.MaxHp > 0 ? Math.Max(ratio, Math.Min(1f, e.GhostHp / (float)e.MaxHp)) : ratio;
-                Color nc = e.Dead ? Color.FromArgb(140, 140, 140) : Color.FromArgb(190, 225, 255);
-                int rk = w.RankIconOf(e, s.Data.Ranks.Count > 0);
-                if (rk >= 0) RankIcon.Draw(g, _res, rk, x + 15, yy + 9, 20f);
-                _res.OutlinedText(g, w.NameOf(e), _res.Small, nc, x + (rk >= 0 ? 28 : 12), yy + 2, _left);
-                Color pt, pb;
-                if (e.Dead) { pt = Color.FromArgb(120, 120, 124); pb = Color.FromArgb(50, 50, 56); } else Ui.HpColors(ratio, out pt, out pb);
-                Ui.HpBar(g, _res, x + 108, yy + 3, 132, 11, ratio, ghost, pt, pb, true);
-                if (e.Casting) Ui.HpBar(g, _res, x + 108, yy + 15, 132, 4, Math.Max(0f, Math.Min(1f, (now - e.CastStartMs) / (float)Math.Max(1u, e.CastTimeMs))), 0f, Color.FromArgb(214, 170, 255), Color.FromArgb(112, 60, 190), false);
+                foreach (KeyValuePair<ulong, Entity> kv in w.Entities)
+                    if (kv.Value.IsPlayer && kv.Key != w.SelfId)
+                    {
+                        // Keep only the five lowest IDs, matching the previous sorted display.
+                        int index = list.Count;
+                        while (index > 0 && list[index - 1].Id > kv.Value.Id) --index;
+                        if (index >= 5) continue;
+                        if (list.Count == 5) list.RemoveAt(4);
+                        list.Insert(index, kv.Value);
+                    }
+                if (list.Count == 0) return;
+                float x = 10, y = Math.Max(HudRenderer.LeftStackBottom, TargetBottom) + 8f;
+                int n = Math.Min(5, list.Count);
+                PartyBottom = y + 10 + n * 24;
+                Ui.Frame(g, _res, x, y, 250, 10 + n * 24, 10, Color.FromArgb(120, 170, 230));
+                for (int i = 0; i < n; ++i)
+                {
+                    Entity e = list[i];
+                    float yy = y + 5 + i * 24;
+                    float ratio = e.MaxHp > 0 ? Math.Max(0f, Math.Min(1f, e.Hp / (float)e.MaxHp)) : 0f;
+                    float ghost = e.MaxHp > 0 ? Math.Max(ratio, Math.Min(1f, e.GhostHp / (float)e.MaxHp)) : ratio;
+                    Color nc = e.Dead ? Color.FromArgb(140, 140, 140) : Color.FromArgb(190, 225, 255);
+                    int rk = w.RankIconOf(e, s.Data.Ranks.Count > 0);
+                    if (rk >= 0) RankIcon.Draw(g, _res, rk, x + 15, yy + 9, 20f);
+                    _res.OutlinedText(g, w.NameOf(e), _res.Small, nc, x + (rk >= 0 ? 28 : 12), yy + 2, _left);
+                    Color pt, pb;
+                    if (e.Dead) { pt = Color.FromArgb(120, 120, 124); pb = Color.FromArgb(50, 50, 56); } else Ui.HpColors(ratio, out pt, out pb);
+                    Ui.HpBar(g, _res, x + 108, yy + 3, 132, 11, ratio, ghost, pt, pb, true);
+                    if (e.Casting) Ui.HpBar(g, _res, x + 108, yy + 15, 132, 4, Math.Max(0f, Math.Min(1f, (now - e.CastStartMs) / (float)Math.Max(1u, e.CastTimeMs))), 0f, Color.FromArgb(214, 170, 255), Color.FromArgb(112, 60, 190), false);
+                }
             }
+            finally { list.Clear(); }
         }
 
         // ------------------------------------------------------------------ 화면 밖 보스 / 위험 지역 / 배너

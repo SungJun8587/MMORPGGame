@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Diagnostics;
 using System.Text;
 using Core.Util;
 using Game.Generated;
@@ -54,7 +55,7 @@ public sealed class MonsterSystem
     private const float ArriveDistanceSq = 0.25f;       // 복귀 도착으로 보는 거리(0.5 units)의 제곱
     /// <summary>기본 공격 예비 동작용 가상 스킬 ID 대역(데이터 표에는 없다). 클라이언트는 이 대역이면 "몬스터가 공격을 준비한다"로 그린다.</summary>
     public const uint BasicAttackSkillIdBase = 90000;
-    private readonly Dictionary<uint, SkillTemplate> _basicSkills = new Dictionary<uint, SkillTemplate>();
+    private readonly Dictionary<(uint, bool, float, uint), SkillTemplate> _basicSkills = new();
 
     private const float ChaseStandRatio = 0.8f;         // 추적 목적지를 대상 앞 사거리의 이 비율 지점으로 잡는다
 
@@ -63,6 +64,48 @@ public sealed class MonsterSystem
     private readonly MonsterSystemConfig _config;       // AI 튜닝값
     private readonly Random _rng;                       // 스폰/부활 위치용 난수 (존 ID로 시드해 재현 가능)
     private ulong _serial;                              // 몬스터 ID 발급 번호
+    private readonly BossStatusRegistry _bossStatus = new();
+    private readonly Dictionary<ulong, string> _persistentBossKeys = new();
+    private readonly HashSet<ulong> _processedBossDeaths = new();
+    private readonly List<(Monster Monster, ulong Due)> _restoredBosses = new();
+    private bool _spawnAllCalled;
+
+    public bool PersistBossDeath(ZoneEntity entity)
+    {
+        if (_persistentBossKeys.TryGetValue(entity.Id, out string? key))
+        {
+            if (!_processedBossDeaths.Add(entity.Id)) return false;
+            uint delay = GetRespawnDelayMs(entity);
+            if (delay != FieldZoneBase.NoRespawn)
+            {
+                try { BossRespawnStore.Save(key, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + delay); }
+                catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException)
+                {
+                    LogManager.Error("[MonsterSystem] boss deadline save failed. zoneId={0}, entityId={1}, error={2}", _zone.ZoneId, entity.Id, ex.Message);
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private void UpdateRestoredBosses()
+    {
+        for (int i = _restoredBosses.Count - 1; i >= 0; --i)
+        {
+            var pending = _restoredBosses[i];
+            if (_zone.NowMs < pending.Due) continue;
+            if (_zone.AddEntityBase(pending.Monster) == null)
+            {
+                _restoredBosses[i] = (pending.Monster, _zone.NowMs + 1000);
+                continue;
+            }
+            _restoredBosses.RemoveAt(i);
+            ++_monsterCount;
+            _bossStatus.Respawned(pending.Monster.Id);
+            _boss?.OnSpawned(pending.Monster);
+        }
+    }
     private int _monsterCount;                          // 존에 있는 AI 몬스터 수
     private readonly List<Monster> _active = new List<Monster>(256);    // AI 활성 몬스터 목록
     private uint _pathBudget;                           // 이번 틱에 남은 경로탐색 횟수
@@ -76,12 +119,273 @@ public sealed class MonsterSystem
     private ulong _healTargetId;
     private long _healThreat;
     private readonly Action<ZoneEntity> _healFn;
+    private readonly Action<ZoneEntity> _clearanceFn;
+    private Vec2 _clearancePoint;
+    private ulong _clearanceIgnore;
+    private float _clearanceBest;
+    // ML11H: synchronous zone-thread visitor; no per-query delegate allocation.
+    private readonly Action<ZoneEntity> _segmentNeighborFn;
+    private Vec2 _segmentStart, _segmentEnd;
+    private ulong _segmentIgnore;
+    private bool _segmentCrowded;
+    private const float DistributedMoveClearance = 1.25f;
+    // ML11I: zone-thread-only reservations for accepted movement commands.
+    private readonly Dictionary<ulong, (Monster Owner, Vec2 Goal)> _moveReservations = new();
+    private readonly List<ulong> _expiredReservations = new();
+    // Rebuilt from live positions each tick; accepted commands update the index immediately.
+    private const float ReservationCellSize = 8f;
+    private readonly Dictionary<(int X, int Y), HashSet<ulong>> _reservationCells = new();
+    private readonly Dictionary<ulong, (int X0, int Y0, int X1, int Y1)> _reservationBounds = new();
+    private readonly HashSet<ulong> _wideReservations = new();
+    private readonly Stack<HashSet<ulong>> _reservationBucketPool = new();
+    private readonly HashSet<ulong> _reservationCandidates = new();
+    public ulong AiReservationCandidates { get; private set; }
+    public int AiReservationCount => _moveReservations.Count;
+    public int AiReservationCellCount => _reservationCells.Count;
+    public ulong AiPeakThinkPerUpdate { get; private set; }
+    public double AiMeanUpdateMicroseconds => AiUpdateCount == 0 ? 0d :
+        AiUpdateTimestampTicks * (1000000d / Stopwatch.Frequency) / AiUpdateCount;
+
+    private static (int X0, int Y0, int X1, int Y1) ReservationBounds(Vec2 a, Vec2 b)
+    {
+        float pad = DistributedMoveClearance;
+        return ((int)MathF.Floor((MathF.Min(a.X, b.X) - pad) / ReservationCellSize),
+                (int)MathF.Floor((MathF.Min(a.Y, b.Y) - pad) / ReservationCellSize),
+                (int)MathF.Floor((MathF.Max(a.X, b.X) + pad) / ReservationCellSize),
+                (int)MathF.Floor((MathF.Max(a.Y, b.Y) + pad) / ReservationCellSize));
+    }
+
+    private static bool WideReservation((int X0, int Y0, int X1, int Y1) b) =>
+        ((long)b.X1 - b.X0 + 1) * ((long)b.Y1 - b.Y0 + 1) > 256;
+
+    private void UnindexReservation(ulong id)
+    {
+        _wideReservations.Remove(id);
+        if (!_reservationBounds.Remove(id, out var b)) return;
+        for (int x = b.X0; x <= b.X1; ++x)
+            for (int y = b.Y0; y <= b.Y1; ++y)
+            {
+                var key = (x, y);
+                if (!_reservationCells.TryGetValue(key, out var bucket)) continue;
+                bucket.Remove(id);
+                if (bucket.Count == 0)
+                {
+                    _reservationCells.Remove(key);
+                    _reservationBucketPool.Push(bucket);
+                }
+            }
+    }
+
+    private void IndexReservation(ulong id, Vec2 start, Vec2 goal)
+    {
+        var b = ReservationBounds(start, goal);
+        if (WideReservation(b)) { _wideReservations.Add(id); return; }
+        _reservationBounds[id] = b;
+        for (int x = b.X0; x <= b.X1; ++x)
+            for (int y = b.Y0; y <= b.Y1; ++y)
+            {
+                var key = (x, y);
+                if (!_reservationCells.TryGetValue(key, out var bucket))
+                {
+                    bucket = _reservationBucketPool.Count == 0 ? new HashSet<ulong>() : _reservationBucketPool.Pop();
+                    _reservationCells.Add(key, bucket);
+                }
+                bucket.Add(id);
+            }
+    }
+
+    private void RemoveReservation(ulong id)
+    {
+        _moveReservations.Remove(id);
+        UnindexReservation(id);
+    }
+
+    public ulong AiReservationReindexes { get; private set; }
+
+    private void RefreshReservationIndex()
+    {
+        // Movement has already been updated on the zone thread.
+        foreach (var entry in _moveReservations)
+        {
+            ulong id = entry.Key;
+            var bounds = ReservationBounds(entry.Value.Owner.Pos, entry.Value.Goal);
+            bool wide = WideReservation(bounds);
+            if (wide ? _wideReservations.Contains(id) :
+                _reservationBounds.TryGetValue(id, out var previous) && previous == bounds)
+                continue;
+            UnindexReservation(id);
+            IndexReservation(id, entry.Value.Owner.Pos, entry.Value.Goal);
+            ++AiReservationReindexes;
+        }
+    }
+    private readonly Dictionary<ulong, ulong> _crowdRetry = new();
+    private readonly Dictionary<ulong, (float Side, ulong Until)> _avoidSide = new();
+    public ulong AiReservationConflicts { get; private set; }
+    public ulong AiCrowdWaits { get; private set; }
+
+    private void PruneMoveReservations()
+    {
+        _expiredReservations.Clear();
+        foreach (var entry in _moveReservations)
+            if (!entry.Value.Owner.IsAlive || !entry.Value.Owner.IsMoving)
+                _expiredReservations.Add(entry.Key);
+        foreach (ulong id in _expiredReservations) RemoveReservation(id);
+    }
+
+    private readonly Dictionary<ulong, (float Best, ulong Since)> _returnProgress = new();
+    public ulong AiReturnRecoveries { get; private set; }
+
+    private void ReleaseMoveReservation(ulong id)
+    {
+        RemoveReservation(id);
+        _crowdRetry.Remove(id);
+        _avoidSide.Remove(id);
+        _returnProgress.Remove(id);
+    }
+
+    // ML11J: optional live comparison against the original full scan.
+    public bool AiDiagnosticsEnabled { get; set; } = false;
+    public ulong AiReservationAuditMismatches { get; private set; }
+    public ulong AiReservationInvariantFailures { get; private set; }
+    private ulong _nextAiDiagnosticMs;
+
+    private bool ReservationCrowded(Monster monster, Vec2 goal)
+    {
+        bool indexed = ReservationCrowdedIndexed(monster, goal);
+        if (!AiDiagnosticsEnabled) return indexed;
+        bool full = false;
+        foreach (var entry in _moveReservations)
+        {
+            if (entry.Key == monster.Id || !entry.Value.Owner.IsAlive || !entry.Value.Owner.IsMoving) continue;
+            if (ReservationConflict(monster.Pos, goal, entry.Value.Owner.Pos, entry.Value.Goal))
+            { full = true; break; }
+        }
+        if (indexed != full) ++AiReservationAuditMismatches;
+        return indexed || full; // conservative fallback in diagnostic mode
+    }
+
+    private static bool ReservationConflict(Vec2 start, Vec2 goal, Vec2 otherStart, Vec2 otherGoal)
+    {
+        float limit = DistributedMoveClearance * DistributedMoveClearance;
+        return Vec2.DistanceSq(goal, otherGoal) < limit
+            || PointSegmentDistanceSq(otherGoal, start, goal) < limit
+            || PointSegmentDistanceSq(goal, otherStart, otherGoal) < limit
+            || SegmentsCross(start, goal, otherStart, otherGoal);
+    }
+
+    private bool ReservationCrowdedIndexed(Monster monster, Vec2 goal)
+    {
+        var bounds = ReservationBounds(monster.Pos, goal);
+        _reservationCandidates.Clear();
+        if (WideReservation(bounds))
+            _reservationCandidates.UnionWith(_moveReservations.Keys);
+        else
+        {
+            _reservationCandidates.UnionWith(_wideReservations);
+            for (int x = bounds.X0; x <= bounds.X1; ++x)
+                for (int y = bounds.Y0; y <= bounds.Y1; ++y)
+                    if (_reservationCells.TryGetValue((x, y), out var bucket))
+                        _reservationCandidates.UnionWith(bucket);
+        }
+        foreach (ulong id in _reservationCandidates)
+        {
+            if (id == monster.Id || !_moveReservations.TryGetValue(id, out var other)
+                || !other.Owner.IsAlive || !other.Owner.IsMoving) continue;
+            ++AiReservationCandidates;
+            if (ReservationConflict(monster.Pos, goal, other.Owner.Pos, other.Goal))
+            {
+                ++AiReservationConflicts;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void AuditReservationIndex(ulong nowMs)
+    {
+        if (!AiDiagnosticsEnabled || nowMs < _nextAiDiagnosticMs) return;
+        _nextAiDiagnosticMs = nowMs + 10000UL;
+        ulong failures = 0;
+        foreach (var entry in _moveReservations)
+        {
+            ulong id = entry.Key;
+            var b = ReservationBounds(entry.Value.Owner.Pos, entry.Value.Goal);
+            if (!entry.Value.Owner.IsAlive || !entry.Value.Owner.IsMoving) ++failures;
+            if (WideReservation(b))
+            {
+                if (!_wideReservations.Contains(id) || _reservationBounds.ContainsKey(id)) ++failures;
+                continue;
+            }
+            if (_wideReservations.Contains(id) || !_reservationBounds.TryGetValue(id, out var stored) || stored != b)
+                ++failures;
+            for (int x = b.X0; x <= b.X1; ++x)
+                for (int y = b.Y0; y <= b.Y1; ++y)
+                    if (!_reservationCells.TryGetValue((x, y), out var bucket) || !bucket.Contains(id)) ++failures;
+        }
+        foreach (var cell in _reservationCells)
+            foreach (ulong id in cell.Value)
+                if (!_moveReservations.ContainsKey(id) || !_reservationBounds.TryGetValue(id, out var b)
+                    || cell.Key.X < b.X0 || cell.Key.X > b.X1 || cell.Key.Y < b.Y0 || cell.Key.Y > b.Y1) ++failures;
+        foreach (ulong id in _wideReservations)
+            if (!_moveReservations.ContainsKey(id)) ++failures;
+        foreach (ulong id in _reservationBounds.Keys)
+            if (!_moveReservations.ContainsKey(id)) ++failures;
+        AiReservationInvariantFailures += failures;
+        Console.WriteLine(FormattableString.Invariant($"[MonsterAI] zone={_zone.ZoneId} active={_active.Count} reservations={AiReservationCount} cells={AiReservationCellCount} reindexes={AiReservationReindexes} meanUs={AiMeanUpdateMicroseconds:F2} peakThink={AiPeakThinkPerUpdate} candidates={AiReservationCandidates} conflicts={AiReservationConflicts} waits={AiCrowdWaits} auditMismatch={AiReservationAuditMismatches} invariantFailures={AiReservationInvariantFailures}"));
+    }
+
+    // Proper interior crossing; endpoint clearance is handled separately.
+    private static bool SegmentsCross(Vec2 a, Vec2 b, Vec2 c, Vec2 d)
+    {
+        float abx = b.X - a.X, aby = b.Y - a.Y;
+        float cdx = d.X - c.X, cdy = d.Y - c.Y;
+        float acx = c.X - a.X, acy = c.Y - a.Y;
+        float denominator = abx * cdy - aby * cdx;
+        if (MathF.Abs(denominator) < 1e-6f) return false;
+        float t = (acx * cdy - acy * cdx) / denominator;
+        float u = (acx * aby - acy * abx) / denominator;
+        return t > 0f && t < 1f && u > 0f && u < 1f;
+    }
+
+    private static float PointSegmentDistanceSq(Vec2 p, Vec2 a, Vec2 b)
+    {
+        float dx = b.X - a.X, dy = b.Y - a.Y;
+        float lengthSq = dx * dx + dy * dy;
+        if (lengthSq < 1e-6f) return Vec2.DistanceSq(p, a);
+        float t = Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / lengthSq, 0f, 1f);
+        float x = p.X - a.X - t * dx, y = p.Y - a.Y - t * dy;
+        return x * x + y * y;
+    }
+
+    private bool CommitDistributedMove(Monster monster, Vec2 goal)
+    {
+        // ML11K5: retain an already active, equivalent movement command.
+        if (monster.IsMoving && _moveReservations.TryGetValue(monster.Id, out var active)
+            && Vec2.DistanceSq(active.Goal, goal) <= .0625f)
+            return true;
+        if (!_zone.MoveEntity(monster, goal)) return false;
+        UnindexReservation(monster.Id);
+        _moveReservations[monster.Id] = (monster, goal);
+        IndexReservation(monster.Id, monster.Pos, goal);
+        _crowdRetry.Remove(monster.Id);
+        return true;
+    }
+
+    // Zone-thread counters; read on the owning zone thread.
+    public ulong AiUpdateCount { get; private set; }
+    public ulong AiThinkCount { get; private set; }
+    public ulong AiClearanceQueries { get; private set; }
+    public ulong AiPathSearchCount { get; private set; }
+    public long AiUpdateTimestampTicks { get; private set; }
+
     private readonly List<Vec2> _pathScratch = new List<Vec2>();        // 경로탐색 결과 작업 공간
 
     /// <param name="zone">몬스터를 배치하고 구동할 존 (이 객체보다 오래 살아야 함)</param>
     /// <param name="data">몬스터 데이터 (null이면 몬스터 없이 동작)</param>
     public MonsterSystem(FieldZoneBase zone, MonsterData? data, MonsterSystemConfig config)
     {
+        _clearanceFn = ClearanceVisit;
+        _segmentNeighborFn = SegmentNeighborVisit;
         _alertFn = AlertVisit;
         _healFn = HealVisit;
         _zone = zone;
@@ -105,6 +409,10 @@ public sealed class MonsterSystem
 
     /// <summary>AI 활성 몬스터 수.</summary>
     public int ActiveCount => _active.Count;
+
+    // Zone-thread only. Includes encounters outside player AOI.
+    public ulong BossStatusRevision => _bossStatus.Revision;
+    public BossStatus[] GetBossStatuses() => _bossStatus.Snapshot(_zone.NowMs);
 
     private static string F1(float v) => v.ToString("F1", CultureInfo.InvariantCulture);
 
@@ -176,13 +484,14 @@ public sealed class MonsterSystem
         int before = errors.Count;
         float viewRange = _zone.GetGuaranteedViewRange();
         float buffMul = MaxSpeedBuffMultiplier();
-        float reachSpeed = Math.Max(tmpl.Speed * buffMul, opponentMaxSpeed);
+        float reachSpeed = Math.Max((_data?.MaxMoveSpeed(tmpl) ?? tmpl.Speed) * buffMul, opponentMaxSpeed);
+        float maxRange = _data?.MaxAttackRange(tmpl) ?? tmpl.Stats.AttackRange;
 
         if (tmpl.AggroRange > viewRange)
             errors.Add($"monster {tmpl.Id}: aggroRange {F1(tmpl.AggroRange)} exceeds the guaranteed AOI view range {F1(viewRange)}");
 
-        if (!_zone.IsAttackRangeSupported(tmpl.Stats.AttackRange, reachSpeed))
-            errors.Add($"monster {tmpl.Id}: attack reach (range {F1(tmpl.Stats.AttackRange)}) exceeds the guaranteed AOI view range {F1(viewRange)}");
+        if (!_zone.IsAttackRangeSupported(maxRange, reachSpeed))
+            errors.Add($"monster {tmpl.Id}: attack reach (range {F1(maxRange)}) exceeds the guaranteed AOI view range {F1(viewRange)}");
 
         if (tmpl.AssistRange > viewRange)
             errors.Add($"monster {tmpl.Id}: assistRange {F1(tmpl.AssistRange)} exceeds the guaranteed AOI view range {F1(viewRange)}");
@@ -246,8 +555,8 @@ public sealed class MonsterSystem
                 continue;
 
             MonsterTemplate? tmpl = _data.FindMonster(spawns[i].MonsterId);
-            if (tmpl != null && tmpl.Speed * buffMul > maxSpeed)
-                maxSpeed = tmpl.Speed * buffMul;
+            if (tmpl != null)
+                maxSpeed = Math.Max(maxSpeed, _data.MaxMoveSpeed(tmpl) * buffMul);
         }
 
         return maxSpeed;
@@ -257,10 +566,13 @@ public sealed class MonsterSystem
     /// <returns>배치된 몬스터 수</returns>
     public uint SpawnAll()
     {
+        if (_spawnAllCalled) return (uint)(_monsterCount + _restoredBosses.Count);
+        _spawnAllCalled = true;
         if (_data == null)
             return 0;
 
         uint spawned = 0;
+        var slots = new Dictionary<string, uint>();
         ulong expected = 0;
         IReadOnlyList<SpawnEntry> spawns = _data.Spawns;
         for (int n = 0; n < spawns.Count; ++n)
@@ -280,22 +592,49 @@ public sealed class MonsterSystem
             for (uint i = 0; i < s.Count; ++i)
             {
                 Vec2 pos = _zone.ZoneId == 1 && s.MonsterId != 101
-                    ? PickSeparatedPoint(anchor, s.Radius, 0, anchor)
+                    ? (s.Count == 1 && s.Radius <= 2f && !Zone1Protected(anchor) && _zone.IsWalkable(anchor)
+                        ? anchor : PickSeparatedPoint(anchor, s.Radius, 0, anchor))
                     : PickFreePoint(anchor, s.Radius);
 
-                Monster monster = new Monster(MonsterIds.Base | ++_serial, tmpl, this, anchor, s.Radius);
+                uint level = (uint)_rng.Next((int)s.MinLevel, (int)s.MaxLevel + 1);
+                uint selected = s.GradeChancePermille > 0 && _rng.Next(1000) < s.GradeChancePermille ? s.Grade : 0u;
+                MonsterGrade grade = _data.ResolveGrade(tmpl.Id, selected);
+                Monster monster = new Monster(MonsterIds.Base | ++_serial, tmpl, this, anchor, s.Radius, _data.FindGradedStat(tmpl.Id, level, grade) ?? throw new InvalidOperationException("Missing graded spawn stats"), grade);
+                monster.SpawnRespawnMs = s.RespawnMs != 0 ? s.RespawnMs : FixedGradeRespawn(s, grade);
                 monster.SetSpawnPos(pos);
                 monster._home = pos;
+
+                if (s.GradeChancePermille == 1000 &&
+                    (grade == MonsterGrade.Rare || grade == MonsterGrade.MiniBoss || grade == MonsterGrade.Boss))
+                {
+                    string group = FormattableString.Invariant($"{s.ZoneId}:{s.MonsterId}:{s.X:R}:{s.Y:R}:{s.Radius:R}:{s.Grade}");
+                    slots.TryGetValue(group, out uint slot);
+                    slots[group] = slot + 1;
+                    string key = BossRespawnStore.Key(group, slot);
+                    _persistentBossKeys.Add(monster.Id, key);
+                    long remaining = BossRespawnStore.Remaining(key);
+                    if (remaining > 0)
+                    {
+                        uint delay = (uint)Math.Min(remaining, (long)uint.MaxValue - 1);
+                        _bossStatus.Register(monster);
+                        _bossStatus.Died(monster.Id, _zone.NowMs, delay);
+                        _restoredBosses.Add((monster, _zone.NowMs + delay));
+                        ++spawned;
+                        continue;
+                    }
+                }
 
                 if (_zone.AddEntityBase(monster) != null)
                 {
                     ++spawned;
                     ++_monsterCount;
 
+                    _bossStatus.Register(monster);
                     _boss?.OnSpawned(monster);
                 }
                 else
                 {
+                    _persistentBossKeys.Remove(monster.Id);
                     LogManager.Error("[MonsterSystem] spawn failed. zoneId={0}, monsterId={1}, pos=({2}, {3})", _zone.ZoneId, s.MonsterId, pos.X, pos.Y);
                 }
             }
@@ -321,7 +660,8 @@ public sealed class MonsterSystem
 
         Vec2 pos = PickFreePoint(center, spreadRadius);
 
-        Monster monster = new Monster(MonsterIds.Base | ++_serial, tmpl, this, pos, 0.0f);
+        MonsterGrade grade = _data!.ResolveGrade(tmpl.Id, 0);
+        Monster monster = new Monster(MonsterIds.Base | ++_serial, tmpl, this, pos, 0.0f, _data.FindGradedStat(tmpl.Id, tmpl.Level, grade) ?? throw new InvalidOperationException("Missing graded summon stats"), grade);
         monster.SetSpawnPos(pos);
         monster._home = pos;
         monster._summoned = true;
@@ -346,24 +686,51 @@ public sealed class MonsterSystem
     /// <summary>매 틱 호출한다. 활성 몬스터 중 사고 시각이 된 것만 사고한다. 이동 갱신이 끝난 뒤에 호출해야 한다.</summary>
     public void Update()
     {
-        ulong nowMs = _zone.NowMs;
-        _pathBudget = _config.PathSearchesPerTick;
-
-        for (int i = 0; i < _active.Count;)
+        long started = Stopwatch.GetTimestamp();
+        ++AiUpdateCount;
+        ulong thinkBefore = AiThinkCount;
+        try
         {
-            Monster monster = _active[i];
-            if (nowMs < monster._nextThinkMs)
+            UpdateRestoredBosses();
+            ulong nowMs = _zone.NowMs;
+            _pathBudget = _config.PathSearchesPerTick;
+            if (_moveReservations.Count != 0)
             {
-                ++i;
-                continue;
+                PruneMoveReservations();
+                RefreshReservationIndex();
             }
+            AuditReservationIndex(nowMs);
 
-            monster._nextThinkMs = nowMs + _config.ThinkIntervalMs;
-            Think(monster, nowMs);
+            for (int i = 0; i < _active.Count;)
+            {
+                Monster monster = _active[i];
+                if (nowMs < monster._nextThinkMs)
+                {
+                    ++i;
+                    continue;
+                }
 
-            // 사고 중 스스로 비활성화되면 swap-remove로 i번 자리에 다른 몬스터가 들어오므로 i를 올리지 않는다.
-            if (i < _active.Count && ReferenceEquals(_active[i], monster))
-                ++i;
+                // Keep a stable ID phase for idle distributed monsters, without catch-up loops.
+                ulong interval = _config.ThinkIntervalMs;
+                if (UsesDistributedHome(monster) && monster.State == MonsterState.Idle)
+                {
+                    ulong phase = monster.Id % interval;
+                    ulong delay = (phase + interval - nowMs % interval) % interval;
+                    monster._nextThinkMs = nowMs + (delay == 0 ? interval : delay);
+                }
+                else monster._nextThinkMs = nowMs + interval;
+                ++AiThinkCount;
+                Think(monster, nowMs);
+
+                // 사고 중 스스로 비활성화되면 swap-remove로 i번 자리에 다른 몬스터가 들어오므로 i를 올리지 않는다.
+                if (i < _active.Count && ReferenceEquals(_active[i], monster))
+                    ++i;
+            }
+        }
+        finally
+        {
+            AiUpdateTimestampTicks += Stopwatch.GetTimestamp() - started;
+            AiPeakThinkPerUpdate = Math.Max(AiPeakThinkPerUpdate, AiThinkCount - thinkBefore);
         }
     }
 
@@ -381,6 +748,7 @@ public sealed class MonsterSystem
 
     private void Deactivate(Monster monster)
     {
+        ReleaseMoveReservation(monster.Id);
         if (!monster._active)
             return;
 
@@ -415,6 +783,11 @@ public sealed class MonsterSystem
     }
 
     /// <summary>대기 상태 사고. 어그로 표에 대상이 있으면 추적을 시작하고, 없으면 선공 대상을 찾는다. 시야에 플레이어가 없으면 비활성화한다.</summary>
+    // ML11G: only individually assigned Zone1 field monsters use fixed homes.
+    private bool UsesDistributedHome(Monster monster) => _zone.ZoneId == 1
+        && !monster.IsSummoned && monster.Template.Id != 101 && monster._boss == null
+        && monster.SpawnRadius <= 2f;
+
     private void ThinkIdle(Monster monster, ulong nowMs)
     {
         ZoneEntity? target = PickTarget(monster);
@@ -445,9 +818,10 @@ public sealed class MonsterSystem
             && nowMs >= monster._noAggroUntilMs
             && (nowMs / 1000 + monster.Id % 7) % 7 == 0)
         {
-            Vec2 goal = RandomPointInDisc(monster._home, 3f);
+            bool distributed = UsesDistributedHome(monster);
+            Vec2 goal = RandomPointInDisc(distributed ? monster.Anchor : monster._home, distributed ? 1.5f : 3f);
             if (InEncounter(monster, goal) && _zone.IsWalkable(goal)
-                && NeighborClearance(goal, monster.Id) >= 9f)
+                && NeighborClearance(goal, monster.Id) >= (distributed ? 36f : 9f))
                 StepToward(monster, goal);
         }
     }
@@ -582,12 +956,19 @@ public sealed class MonsterSystem
 
     private float NeighborClearance(Vec2 p, ulong ignore)
     {
-        float best = 100f;
-        _zone.ForEachInRadius(p, 10f, e => {
-            if (e.Id != ignore && e.IsAlive && IsAiMonster(e))
-                best = MathF.Min(best, Vec2.DistanceSq(p, e.Pos));
-        });
-        return best;
+        ++AiClearanceQueries;
+        // The visitor is synchronous and does not invoke another clearance query.
+        _clearancePoint = p;
+        _clearanceIgnore = ignore;
+        _clearanceBest = 100f;
+        _zone.ForEachInRadius(p, 10f, _clearanceFn);
+        return _clearanceBest;
+    }
+
+    private void ClearanceVisit(ZoneEntity e)
+    {
+        if (e.Id != _clearanceIgnore && e.IsAlive && IsAiMonster(e))
+            _clearanceBest = MathF.Min(_clearanceBest, Vec2.DistanceSq(_clearancePoint, e.Pos));
     }
 
     private Vec2 PickSeparatedPoint(Vec2 center, float radius, ulong ignore, Vec2 fallback)
@@ -626,6 +1007,34 @@ public sealed class MonsterSystem
             if (d > score) { best = p; score = d; }
         }
         return best;
+    }
+
+    // ML11K: choose an attack-ring position, not a point on the target itself.
+    // Existing movement reservations protect the selected destination until arrival.
+    private bool TryCombatPosition(Monster monster, Vec2 target, float engage, bool retreat, out Vec2 best)
+    {
+        best = monster.Pos;
+        if (!(engage > .05f)) return false;
+        float radius = engage * (monster.CombatStats.AttackRange >= 4f ? .85f : .92f);
+        float angle = MathF.Atan2(monster.Pos.Y - target.Y, monster.Pos.X - target.X);
+        float score = float.NegativeInfinity;
+        BlockMap? map = _zone.BlockMap;
+        for (int i = 0; i < 12; ++i)
+        {
+            int offset = (i + 1) / 2 * (i % 2 == 0 ? -1 : 1);
+            float a = angle + offset * MathF.PI / 6f;
+            Vec2 p = new Vec2 { X = target.X + MathF.Cos(a) * radius, Y = target.Y + MathF.Sin(a) * radius };
+            if (!InEncounter(monster, p) || !_zone.IsWalkable(p) || !ChaseSegmentAllowed(monster, p)) continue;
+            if (map != null && !map.IsSegmentClear(p, target)) continue;
+            if (retreat && map != null && !map.IsSegmentClear(monster.Pos, p)) continue;
+            if (Vec2.DistanceSq(p, monster._home) > monster.Template.LeashRange * monster.Template.LeashRange) continue;
+            if (ReservationCrowded(monster, p)) continue;
+            float clearance = NeighborClearance(p, monster.Id);
+            if (clearance < DistributedMoveClearance * DistributedMoveClearance) continue;
+            float value = MathF.Min(clearance, 16f) - Vec2.DistanceSq(monster.Pos, p) * .08f;
+            if (value > score) { score = value; best = p; }
+        }
+        return !float.IsNegativeInfinity(score);
     }
 
     private void ThinkChase(Monster monster, ulong nowMs)
@@ -669,12 +1078,26 @@ public sealed class MonsterSystem
             return;
 
         float distSq = Vec2.DistanceSq(monster.Pos, target.Pos);
-        float engage = tmpl.Stats.AttackRange * _config.EngageRatio;
+        float engage = monster.CombatStats.AttackRange * _config.EngageRatio;
+
+        // Ranged field monsters retreat only when too close, not on every small target movement.
+        // Preserve ready attacks, rooted behavior, and existing skill priority.
+        if (UsesDistributedHome(monster) && !rooted && !monster.IsMoving
+            && monster.CombatStats.AttackRange >= 4f && nowMs < monster.NextAttackMs
+            && distSq < engage * engage * .25f
+            && (!_crowdRetry.TryGetValue(monster.Id, out ulong retreatRetry) || nowMs >= retreatRetry)
+            && TryCombatPosition(monster, target.Pos, engage, true, out Vec2 retreatGoal)
+            && StepToward(monster, retreatGoal))
+        {
+            monster._lastTargetPos = target.Pos;
+            return;
+        }
 
         if (distSq <= engage * engage)
         {
             if (monster.IsMoving)
                 _zone.StopMove(monster.Id);
+            ReleaseMoveReservation(monster.Id);
 
             // 쿨다운 중에는 요청 자체를 건너뛴다.
             if (nowMs >= monster.NextAttackMs)
@@ -715,13 +1138,21 @@ public sealed class MonsterSystem
         float dist = MathF.Sqrt(distSq);
         if (dist > 1e-3f)
         {
-            float stand = tmpl.Stats.AttackRange * ChaseStandRatio;
+            float stand = monster.CombatStats.AttackRange * ChaseStandRatio;
             dest.X += (monster.Pos.X - dest.X) / dist * stand;
             dest.Y += (monster.Pos.Y - dest.Y) / dist * stand;
         }
 
-        if (_zone.ZoneId == 1 && !monster.IsSummoned && monster.Template.Id != 101)
-            dest = SeparateChaseGoal(monster, dest, target.Pos, tmpl.Stats.AttackRange);
+        if (UsesDistributedHome(monster))
+        {
+            if (_crowdRetry.TryGetValue(monster.Id, out ulong combatRetry) && nowMs < combatRetry) return;
+            if (TryCombatPosition(monster, target.Pos, engage, false, out Vec2 combatGoal))
+                dest = combatGoal;
+            else
+                dest = SeparateChaseGoal(monster, dest, target.Pos, engage);
+        }
+        else if (_zone.ZoneId == 1 && !monster.IsSummoned && monster.Template.Id != 101)
+            dest = SeparateChaseGoal(monster, dest, target.Pos, monster.CombatStats.AttackRange);
 
         dest = _zone.ClampToBounds(dest);
         if (_zone.IsBlocked(dest))
@@ -736,6 +1167,33 @@ public sealed class MonsterSystem
     /// <summary>복귀 상태 사고. 스폰 지점에 도착하면 체력을 가득 채우고 대기 상태로 돌아간다.</summary>
     private void ThinkReturn(Monster monster)
     {
+        if (UsesDistributedHome(monster))
+        {
+            ulong now = _zone.NowMs;
+            float distance = MathF.Sqrt(Vec2.DistanceSq(monster.Pos, monster._home));
+            if (_zone.IsRooted(monster)) _returnProgress.Remove(monster.Id);
+            else if (!_returnProgress.TryGetValue(monster.Id, out var progress) || distance + .25f < progress.Best)
+                _returnProgress[monster.Id] = (distance, now);
+            else if (now - progress.Since >= 15000UL)
+            {
+                _returnProgress[monster.Id] = (distance, now);
+                if (monster._nearPlayers == 0 && InEncounter(monster, monster._home)
+                    && _zone.IsWalkable(monster._home)
+                    && NeighborClearance(monster._home, monster.Id) >= DistributedMoveClearance * DistributedMoveClearance
+                    && !ReservationCrowded(monster, monster._home))
+                {
+                    if (monster.IsMoving) _zone.StopMove(monster.Id);
+                    ReleaseMoveReservation(monster.Id);
+                    _zone.Teleport(monster.Id, monster._home);
+                    ++AiReturnRecoveries;
+                    return;
+                }
+                if (monster.IsMoving) _zone.StopMove(monster.Id);
+                RemoveReservation(monster.Id);
+                _crowdRetry.Remove(monster.Id);
+                monster._noPathUntilMs = 0;
+            }
+        }
         if (monster.IsMoving)
             return;
 
@@ -745,6 +1203,7 @@ public sealed class MonsterSystem
 
         if (Vec2.DistanceSq(monster.Pos, monster._home) < ArriveDistanceSq)
         {
+            _returnProgress.Remove(monster.Id);
             _zone.Heal(monster, monster.CombatStats.MaxHp);
             monster._state = MonsterState.Idle;
 
@@ -755,7 +1214,11 @@ public sealed class MonsterSystem
 
         // 한 걸음(경유점)씩 복귀한다. 이동 명령이 거부되면(영역 밖 설정 오류, 길이 막힘) 순간이동으로 복귀를 마무리한다.
         if (!StepToward(monster, monster._home))
+        {
+            // Distributed field monsters retry a blocked route instead of visibly teleporting.
+            if (UsesDistributedHome(monster)) return;
             _zone.Teleport(monster.Id, monster._home);
+        }
     }
 
     /// <summary>복귀 상태로 전환한다. 어그로를 비우고 스폰 지점으로 이동을 시작한다.</summary>
@@ -766,6 +1229,14 @@ public sealed class MonsterSystem
 
         _boss?.OnReset(monster);
 
+        if (UsesDistributedHome(monster))
+        {
+            if (monster.IsMoving) _zone.StopMove(monster.Id);
+            ReleaseMoveReservation(monster.Id);
+            monster._noPathUntilMs = 0;
+            if (!_zone.IsRooted(monster)) StepToward(monster, monster._home);
+            return;
+        }
         if (!StepToward(monster, monster._home) && !_zone.IsRooted(monster))
             _zone.Teleport(monster.Id, monster._home);
     }
@@ -783,21 +1254,92 @@ public sealed class MonsterSystem
     /// 경로가 없으면 PathRetryMs 동안은 탐색하지 않고 실패를 돌려준다.
     /// </summary>
     /// <returns>이동 명령을 냈으면 true</returns>
+    // Check the proposed segment against current living monster positions.
+    private bool SegmentCrowded(Monster monster, Vec2 goal)
+    {
+        _segmentStart = monster.Pos;
+        _segmentEnd = goal;
+        _segmentIgnore = monster.Id;
+        _segmentCrowded = false;
+        Vec2 mid = new Vec2 { X = (monster.Pos.X + goal.X) * .5f, Y = (monster.Pos.Y + goal.Y) * .5f };
+        float radius = MathF.Sqrt(Vec2.DistanceSq(monster.Pos, goal)) * .5f + DistributedMoveClearance;
+        _zone.ForEachInRadius(mid, radius, _segmentNeighborFn);
+        return _segmentCrowded;
+    }
+
+    private void SegmentNeighborVisit(ZoneEntity e)
+    {
+        if (_segmentCrowded || e.Id == _segmentIgnore || !e.IsAlive || !IsAiMonster(e)) return;
+        float dx = _segmentEnd.X - _segmentStart.X, dy = _segmentEnd.Y - _segmentStart.Y;
+        float lenSq = dx * dx + dy * dy;
+        if (lenSq < 1e-6f) return;
+        float ox = e.Pos.X - _segmentStart.X, oy = e.Pos.Y - _segmentStart.Y;
+        float dot = ox * dx + oy * dy;
+        float limit = DistributedMoveClearance * DistributedMoveClearance;
+        // An already overlapping monster may move away, but not deeper into its neighbor.
+        if (ox * ox + oy * oy < limit && dot <= 0f) return;
+        float t = Math.Clamp(dot / lenSq, 0f, 1f);
+        float x = ox - dx * t, y = oy - dy * t;
+        if (x * x + y * y < limit) _segmentCrowded = true;
+    }
+
+    private bool MoveWithSeparation(Monster monster, Vec2 goal)
+    {
+        if (!UsesDistributedHome(monster)) return _zone.MoveEntity(monster, goal);
+        ulong now = _zone.NowMs;
+        if (_crowdRetry.TryGetValue(monster.Id, out ulong retry) && now < retry) return true;
+        if (!SegmentCrowded(monster, goal) && !ReservationCrowded(monster, goal))
+            return CommitDistributedMove(monster, goal);
+
+        float dx = goal.X - monster.Pos.X, dy = goal.Y - monster.Pos.Y;
+        float length = MathF.Sqrt(dx * dx + dy * dy);
+        if (length < .05f) return true;
+        float step = MathF.Min(2f, length);
+        float angle = MathF.Atan2(dy, dx);
+        BlockMap? map = _zone.BlockMap;
+        float preferred = monster.Id % 2 == 0 ? 1f : -1f;
+        if (_avoidSide.TryGetValue(monster.Id, out var remembered) && now < remembered.Until)
+            preferred = remembered.Side;
+        for (int i = 0; i < 4; ++i)
+        {
+            float side = i % 2 == 0 ? preferred : -preferred;
+            float a = angle + side * (i < 2 ? MathF.PI / 4f : MathF.PI / 2f);
+            Vec2 p = new Vec2 { X = monster.Pos.X + MathF.Cos(a) * step, Y = monster.Pos.Y + MathF.Sin(a) * step };
+            if (!_zone.IsWalkable(p) || (map != null && !map.IsSegmentClear(monster.Pos, p))
+                || !_zone.IsHeightSegmentAllowed(monster.Pos, p)
+                || !ChaseSegmentAllowed(monster, p) || SegmentCrowded(monster, p)
+                || ReservationCrowded(monster, p)) continue;
+            if (CommitDistributedMove(monster, p))
+            {
+                _avoidSide[monster.Id] = (side, now + 1200UL);
+                return true;
+            }
+        }
+        // Crowding is temporary, not a terrain/path failure. Retry on the next AI think.
+        // Stop stale movement so a rejected path does not keep crossing the neighbor.
+        if (monster.IsMoving) _zone.StopMove(monster.Id);
+        RemoveReservation(monster.Id);
+        _crowdRetry[monster.Id] = now + 150UL + (monster.Id % 151UL + now / 150UL % 151UL) % 151UL;
+        ++AiCrowdWaits;
+        return true;
+    }
+
     private bool StepToward(Monster monster, Vec2 goal)
     {
         if (monster.State != MonsterState.Return && !InEncounter(monster, goal))
             return false;
         BlockMap? blockMap = _zone.BlockMap;
         if (blockMap == null || (blockMap.IsSegmentClear(monster.Pos, goal) && _zone.IsHeightSegmentAllowed(monster.Pos, goal)))
-            return ChaseSegmentAllowed(monster, goal) && _zone.MoveEntity(monster, goal);
+            return ChaseSegmentAllowed(monster, goal) && MoveWithSeparation(monster, goal);
 
         ulong nowMs = _zone.NowMs;
         if (nowMs < monster._noPathUntilMs)
-            return false;
+            return UsesDistributedHome(monster); // pending retry is not a new path failure
 
         if (_pathBudget == 0)
             return true;        // 이번 틱 탐색 예산을 다 썼다. 제자리에서 다음 사고(주기 뒤)에 다시 시도한다
         --_pathBudget;
+        ++AiPathSearchCount;
 
         if (!blockMap.FindPath(monster.Pos, goal, _pathScratch, _config.PathMaxNodes, _zone.WalkHeight) || _pathScratch.Count == 0)
         {
@@ -807,7 +1349,7 @@ public sealed class MonsterSystem
 
         if (monster.State != MonsterState.Return && !InEncounter(monster, _pathScratch[0]))
             return false;
-        return ChaseSegmentAllowed(monster, _pathScratch[0]) && _zone.MoveEntity(monster, _pathScratch[0]);
+        return ChaseSegmentAllowed(monster, _pathScratch[0]) && MoveWithSeparation(monster, _pathScratch[0]);
     }
 
     /// <summary>
@@ -885,7 +1427,7 @@ public sealed class MonsterSystem
     private void AlertAllies(Monster source, ulong targetId)
     {
         float range = source.Template.AssistRange;
-        if (!(range > 0.0f) || source._boss != null)
+        if (!(range > 0.0f) || source._boss != null || UsesDistributedHome(source))
             return;
 
         // 방문 상태를 필드로 넘겨 호출마다 클로저를 만들지 않는다. 콜백 안에서 다시 AlertAllies가 불리지 않으므로 필드로 충분하다.
@@ -911,7 +1453,7 @@ public sealed class MonsterSystem
             return;
 
         Monster ally = (Monster)e;
-        if (ally._boss != null || ally._state != MonsterState.Idle || ally.AggroCount != 0 || _alertNowMs < ally._noAggroUntilMs)
+        if (UsesDistributedHome(ally) || ally._boss != null || ally._state != MonsterState.Idle || ally.AggroCount != 0 || _alertNowMs < ally._noAggroUntilMs)
             return;
 
         if (_zone.ZoneId == 1 && !ally.IsSummoned &&
@@ -936,7 +1478,7 @@ public sealed class MonsterSystem
         if (_zone.CastSkill(monster, skill, cone ? 0UL : target.Id, target.Pos, ref monster._basicReadyAtMs) != SkillResult.Ok)
             return false;
 
-        monster._nextAttackMs = (monster._nextAttackMs > nowMs ? monster._nextAttackMs : nowMs) + monster.Template.Stats.AttackIntervalMs;
+        monster._nextAttackMs = (monster._nextAttackMs > nowMs ? monster._nextAttackMs : nowMs) + monster.CombatStats.AttackIntervalMs;
         return true;
     }
 
@@ -944,19 +1486,19 @@ public sealed class MonsterSystem
     {
         MonsterTemplate tmpl = monster.Template;
         bool boss = monster._boss != null;
-        uint key = tmpl.Id * 2u + (boss ? 1u : 0u);
+        var key = (tmpl.Id, boss, monster.CombatStats.AttackRange, monster.CombatStats.AttackIntervalMs);
         SkillTemplate? s;
         if (_basicSkills.TryGetValue(key, out s))
             return s;
 
-        uint interval = tmpl.Stats.AttackIntervalMs;
+        uint interval = monster.CombatStats.AttackIntervalMs;
         s = new SkillTemplate
         {
             Id = BasicAttackSkillIdBase + tmpl.Id,
             Name = "기본 공격",
             Shape = boss ? ESkillShape.Cone : ESkillShape.Single,
             DamagePercent = 100,
-            Range = tmpl.Stats.AttackRange + (boss ? 1.0f : 0.0f),
+            Range = monster.CombatStats.AttackRange + (boss ? 1.0f : 0.0f),
             MaxTargets = boss ? 6u : 1u,
             CooldownMs = 1,
             CastTimeMs = boss ? 700u : Math.Clamp(interval * 3u / 10u, 250u, 450u),
@@ -1103,6 +1645,7 @@ public sealed class MonsterSystem
         monster._state = MonsterState.Idle;
         Deactivate(monster);
 
+        _bossStatus.Died(monster.Id, _zone.NowMs, GetRespawnDelayMs(monster));
         _boss?.OnDied(monster);
 
         // 소환수는 부활하지 않으므로 시체를 잠시 두었다 치운다.
@@ -1120,10 +1663,13 @@ public sealed class MonsterSystem
             return;
 
         Monster monster = (Monster)entity;
+        ReleaseMoveReservation(monster.Id);
         monster._home = monster.Pos;
         monster._state = MonsterState.Idle;
         monster.ClearAggro();
 
+        _processedBossDeaths.Remove(monster.Id);
+        _bossStatus.Respawned(monster.Id);
         _boss?.OnReset(monster);
 
         if (monster._nearPlayers > 0)
@@ -1139,6 +1685,9 @@ public sealed class MonsterSystem
         Monster removed = (Monster)entity;
         Deactivate(removed);
 
+        _persistentBossKeys.Remove(removed.Id);
+        _processedBossDeaths.Remove(removed.Id);
+        _bossStatus.Remove(removed.Id);
         _boss?.OnRemoved(removed);
 
         if (_monsterCount > 0)
@@ -1150,6 +1699,21 @@ public sealed class MonsterSystem
     /// <summary>이 시스템이 발급한 AI 몬스터인지 확인한다. (엔티티 종류가 Monster이고 ID가 몬스터 대역)</summary>
     public bool IsAiMonster(ZoneEntity entity) => entity.Type == EntityType.Monster && (entity.Id & MonsterIds.Base) != 0;
 
+    // Fixed-grade encounters only; random elite rolls retain template timing.
+    private static uint FixedGradeRespawn(SpawnEntry spawn, MonsterGrade grade)
+    {
+        if (spawn.ZoneId != 1 || spawn.GradeChancePermille != 1000 || spawn.Grade != (uint)grade)
+            return 0;
+        return grade switch
+        {
+            MonsterGrade.Elite => 30000u,
+            MonsterGrade.Rare => 300000u,
+            MonsterGrade.MiniBoss => 600000u,
+            MonsterGrade.Boss => 1800000u,
+            _ => 0u
+        };
+    }
+
     /// <summary>AI 몬스터의 부활 지연(템플릿의 RespawnMs). AI 몬스터가 아니거나 소환수면 FieldZoneBase.NoRespawn.</summary>
     public uint GetRespawnDelayMs(ZoneEntity entity)
     {
@@ -1157,7 +1721,8 @@ public sealed class MonsterSystem
             return FieldZoneBase.NoRespawn;
 
         Monster monster = (Monster)entity;
-        return monster._summoned ? FieldZoneBase.NoRespawn : monster.Template.RespawnMs;
+        return monster._summoned ? FieldZoneBase.NoRespawn
+            : monster.SpawnRespawnMs != 0 ? monster.SpawnRespawnMs : monster.Template.RespawnMs;
     }
 
     /// <summary>AI 몬스터의 부활 위치를 정한다. 스폰 중심 반경 안의 무작위 지점이며 존 영역으로 보정한다.</summary>
@@ -1168,6 +1733,11 @@ public sealed class MonsterSystem
             return false;
 
         Monster monster = (Monster)entity;
+        if (UsesDistributedHome(monster) && !Zone1Protected(monster.Anchor) && _zone.IsWalkable(monster.Anchor))
+        {
+            pos = monster.Anchor;
+            return true;
+        }
         pos = _zone.ZoneId == 1 && monster.Template.Id != 101 && !monster.IsSummoned
             ? PickSeparatedPoint(monster.Anchor, monster.SpawnRadius, monster.Id, monster._home)
             : PickFreePoint(monster.Anchor, monster.SpawnRadius);

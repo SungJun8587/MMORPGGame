@@ -21,6 +21,8 @@ namespace GameViewer.App.Render
         private readonly StringFormat _right = new StringFormat { Alignment = StringAlignment.Far };
         private readonly StringFormat _center = new StringFormat { Alignment = StringAlignment.Center };
         private readonly StringFormat _clip = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
+        private readonly List<BossMark> _bossMarks = new List<BossMark>();
+        private readonly List<BossMark> _bossMarkPool = new List<BossMark>();
         private readonly List<LogLine> _tmp = new List<LogLine>(32);
         public WindowsHud(Resources res) { _res = res; }
 
@@ -177,6 +179,11 @@ namespace GameViewer.App.Render
                 float cx = m.ToScreenX(sp.X), cy = m.ToScreenY(sp.Y), r = Math.Max(5f, sp.Radius * m.Scale);
                 if (cx + r < area.X || cx - r > area.Right || cy + r < area.Y || cy - r > area.Bottom) continue;
                 bool boss = d.Bosses.ContainsKey(sp.MonsterId);
+                if (s.World.BossMapKnown)
+                    foreach (var status in s.World.BossMap.Values)
+                        if (status.MonsterId == sp.MonsterId &&
+                            Math.Abs(status.X - sp.X) < 0.01f && Math.Abs(status.Y - sp.Y) < 0.01f)
+                        { boss = true; break; }
                 if (boss ? !v.MapShowBosses : !v.MapShowMonsters) continue;
                 StrengthTier tier = d.MonsterTier(sp.MonsterId, s.World.MyCombatPower);
                 Color hc = boss ? Color.FromArgb(255, 196, 64) : StrengthColors.Of(tier, Color.FromArgb(236, 92, 80));      // 서식지 색 = 내 전투력 대비 강함 단계
@@ -265,7 +272,7 @@ namespace GameViewer.App.Render
                 foreach (KeyValuePair<ulong, Entity> kv in s.World.Entities)
                 {
                     Entity e = kv.Value;
-                    if (e.Id == s.World.SelfId || (e.IsBoss && !e.Dead)) continue;
+                    if (e.Id == s.World.SelfId || (e.IsBoss && !e.Dead) || (s.World.BossMapKnown && s.World.BossMap.ContainsKey(e.Id))) continue;
                     int layer = e.IsItem ? 0 : (e.IsMonster ? (e.Dead ? 1 : 2) : 3);
                     if (layer != pass || (e.IsMonster && !v.MapShowMonsters)) continue;
                     float ex, ey; e.PosAt(now, out ex, out ey);
@@ -278,8 +285,11 @@ namespace GameViewer.App.Render
             // 보스: 출현 위치(시야 밖이어도)와 살아 있는 보스의 현재 위치. 마우스를 올리면 고리가 켜진다(누르면 그 위치로 간다)
             float heroMx = 0f, heroMy = 0f;
             if (s.World.Self != null) s.World.Self.PosAt(now, out heroMx, out heroMy);
-            List<BossMark> bossMarks = BossMapLogic.Build(d, s.World, now, heroMx, heroMy);
-            if (!v.MapShowBosses) bossMarks.Clear();
+            List<BossMark> bossMarks = _bossMarks;
+            if (v.MapShowBosses)
+                BossMapLogic.BuildInto(d, s.World, now, heroMx, heroMy, bossMarks, _bossMarkPool);
+            else
+                bossMarks.Clear();
             BossMark hoverBoss = v.HasMouse ? BossMapLogic.AtMapPoint(bossMarks, m, v.MouseX, v.MouseY) : null;
             int hoverRow = v.HasMouse ? BossListRowAt(area, bossMarks.Count, v.MouseX, v.MouseY) : -1;
             for (int i = 0; i < bossMarks.Count; ++i)
@@ -294,7 +304,10 @@ namespace GameViewer.App.Render
                 MapMarks.Boss(g, _res, sx, sy, hot ? 11f : 9f, bm.Live);
                 if (hot) g.DrawEllipse(_res.Pen(235, 255, 255, 255, 1.6f), sx - 15f, sy - 15f, 30f, 30f);
                 _labels.Reserve(new RectangleF(sx - 13f, sy - 13f, 26f, 26f));
-                _labels.Add(bm.Name + (hot ? "  - 클릭: 이동" : ""), _res.Small, hot ? Color.FromArgb(255, 255, 245, 200) : Color.FromArgb(255, 226, 140), sx, sy, hot ? 5 : 4);
+                Color bc = BossGradeColor(bm);
+                g.DrawEllipse(_res.Pen(bc, 1.6f), sx - 12f, sy - 12f, 24f, 24f);
+                _labels.Add(hot ? bm.HoverText : bm.TitleText, _res.Small,
+                    hot ? Color.FromArgb(255, 255, 245, 200) : bc, sx, sy, hot ? 5 : 4);
             }
             for (int bi = 0; bi < Math.Min(bossMarks.Count, BossListMax); ++bi) _labels.Reserve(BossListRow(area, bi));
             if (bossMarks.Count > 0) { RectangleF br = BossListRow(area, 0); _labels.Reserve(new RectangleF(br.X, br.Y - 20f, br.Width, 20f)); }
@@ -526,6 +539,17 @@ namespace GameViewer.App.Render
             return -1;
         }
 
+        private static Color BossGradeColor(BossMark bm)
+        {
+            switch (bm.Grade)
+            {
+                case 3: return Color.FromArgb(210, 157, 255);
+                case 4: return Color.FromArgb(255, 192, 100);
+                case 5: return Color.FromArgb(255, 125, 125);
+                default: return Color.FromArgb(255, 226, 140);
+            }
+        }
+
         private void DrawBossList(IGfx g, List<BossMark> marks, RectangleF area, int hoverRow, Color accent)
         {
             int n = Math.Min(marks.Count, BossListMax);
@@ -541,8 +565,8 @@ namespace GameViewer.App.Render
                     g.DrawPath(_res.Pen(Color.FromArgb(hot ? 230 : 120, accent), 1f), p);
                 }
                 MapMarks.Boss(g, _res, r.X + 11f, r.Y + 10f, 7f, bm.Live);
-                g.DrawString(bm.Name, _res.Small, _res.Brush(Color.FromArgb(255, 236, 224, 190)), new RectangleF(r.X + 22f, r.Y + 1f, 112f, r.Height), _left);
-                g.DrawString(bm.StatusText, _res.Small, _res.Brush(Color.FromArgb(255, 190, 204, 190)), new RectangleF(r.X + 112f, r.Y + 1f, 80f, r.Height), _right);
+                g.DrawString(bm.TitleText, _res.Small, _res.Brush(BossGradeColor(bm)), new RectangleF(r.X + 22f, r.Y + 1f, 88f, r.Height), _clip);
+                g.DrawString(bm.StatusText, _res.Small, _res.Brush(bm.Live ? Color.FromArgb(255, 120, 220, 150) : Color.FromArgb(255, 230, 194, 135)), new RectangleF(r.X + 112f, r.Y + 1f, 80f, r.Height), _right);
             }
         }
 

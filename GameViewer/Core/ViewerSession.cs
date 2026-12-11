@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 using GameViewer.Core.Data;
 using GameViewer.Core.Logic;
 using GameViewer.Core.Net;
@@ -265,6 +266,15 @@ namespace GameViewer.Core
         }
 
         /// <summary>매 프레임 호출: 수신 패킷 처리 + 월드 정리.</summary>
+        public int LastReceiveCount { get; private set; }
+        public double LastReceiveMs { get; private set; }
+        public bool LastReceiveBudgetHit { get; private set; }
+        public int LastReceiveQueuedFrames { get; private set; }
+        public int LastReceiveQueuedBytes { get; private set; }
+        public int PeakObservedReceiveFrames { get; private set; }
+        public int PeakObservedReceiveBytes { get; private set; }
+        private GatewayClient _receiveMetricsNet;
+
         public void Update(long now)
         {
             if (State == SessionState.Connecting)
@@ -289,22 +299,50 @@ namespace GameViewer.Core
             }
 
             // 끊김 여부는 큐를 비우기 전에 읽는다: 비운 뒤에 읽으면 그 사이 도착한 마지막 패킷이 큐에 남은 채 끊김으로 처리돼 버려진다
-            bool alive = Net.Connected;
+            GatewayClient receiveNet = Net;
+            bool alive = receiveNet.Connected;
             Frame f;
             // Preserve FIFO and drain the final packets before disconnect handling.
             // During a live connection, yield to the UI after a bounded batch.
             int processed = 0;
             long receiveStart = System.Diagnostics.Stopwatch.GetTimestamp();
-            while (Net.TryDequeue(out f))
+            // Preserve the original admission budget; favor frame latency in the world,
+            // but allow backlog recovery without dropping or reordering packets.
+            var depth = receiveNet.QueueDepth;
+            int queued = depth.Frames;
+            if (_receiveMetricsNet != receiveNet)
+            {
+                _receiveMetricsNet = receiveNet;
+                PeakObservedReceiveFrames = 0;
+                PeakObservedReceiveBytes = 0;
+            }
+            PeakObservedReceiveFrames = Math.Max(PeakObservedReceiveFrames, depth.Frames);
+            PeakObservedReceiveBytes = Math.Max(PeakObservedReceiveBytes, depth.Bytes);
+            double budgetMs = State == SessionState.InZone && queued < 512 ? 4.0 : 8.0;
+            LastReceiveBudgetHit = false;
+            while (Net == receiveNet && receiveNet.TryDequeue(out f))
             {
                 Dispatch(f, now);
-                if (alive && (++processed >= 256 || System.Diagnostics.Stopwatch.GetElapsedTime(receiveStart).TotalMilliseconds >= 8)) break;
+                ++processed;
+                if (processed >= 256 || System.Diagnostics.Stopwatch.GetElapsedTime(receiveStart).TotalMilliseconds >= budgetMs)
+                {
+                    LastReceiveBudgetHit = receiveNet.QueueDepth.Frames > 0;
+                    break;
+                }
             }
+            var remaining = receiveNet.QueueDepth;
+            LastReceiveQueuedFrames = remaining.Frames;
+            LastReceiveQueuedBytes = remaining.Bytes;
+            PeakObservedReceiveFrames = Math.Max(PeakObservedReceiveFrames, remaining.Frames);
+            PeakObservedReceiveBytes = Math.Max(PeakObservedReceiveBytes, remaining.Bytes);
+            LastReceiveCount = processed;
+            LastReceiveMs = System.Diagnostics.Stopwatch.GetElapsedTime(receiveStart).TotalMilliseconds;
 
-            if (_waitingDataVersion && (!alive || now >= _dataVersionDeadline))
+            bool disconnectedAndDrained = Net == receiveNet && !alive && receiveNet.ReceiveDrained;
+            if (_waitingDataVersion && (disconnectedAndDrained || now >= _dataVersionDeadline))
                 RejectDataVersion(now, "데이터 버전 확인 실패: 서버 호환성 및 연결을 확인하세요.");
 
-            if (SendOverride == null && !alive && (State == SessionState.LoggingIn || State == SessionState.Entering || State == SessionState.InZone || State == SessionState.Authenticating || State == SessionState.CharSelect))
+            if (SendOverride == null && disconnectedAndDrained && (State == SessionState.LoggingIn || State == SessionState.Entering || State == SessionState.InZone || State == SessionState.Authenticating || State == SessionState.CharSelect))
             {
                 State = SessionState.Disconnected;
                 StatusText = "연결 끊김: " + (Net.DisconnectReason ?? "unknown");
@@ -315,11 +353,13 @@ namespace GameViewer.Core
             if (State == SessionState.InZone)
             {
                 World.Ping.Expire(now);
-                if (World.Ping.Due(now)) Send(Build.ZcPingReq(World.Ping.Begin(now), (ulong)now));
+                if (alive && Net == receiveNet && World.Ping.Due(now)) Send(Build.ZcPingReq(World.Ping.Begin(now), (ulong)now));
             }
 
             if (Reconnect.TryTake(now)) BeginReconnect(now);
             World.Update(now);
+            PrepareClickGrid(now);
+            UpdateClickNavigation(now);
         }
 
         // ------------------------------------------------------------------ 자동 재접속
@@ -481,6 +521,12 @@ namespace GameViewer.Core
         /// <summary>목적지로 이동 요청. 너무 잦은 호출은 무시(false).</summary>
         public bool MoveTo(float destX, float destY, long now, bool force)
         {
+            CancelClickNavigation();
+            return SendMoveSegment(destX, destY, now, force);
+        }
+
+        private bool SendMoveSegment(float destX, float destY, long now, bool force)
+        {
             if (!CanAct) return false;
             if (!force && now - _lastMoveSentMs < Config.MoveIntervalMs) return false;
             destX = Clamp(destX, Data.WorldMinX, Data.WorldMaxX);
@@ -494,9 +540,249 @@ namespace GameViewer.Core
         /// <summary>제자리에 멈춘다(목적지를 현재 위치로 요청).</summary>
         public bool StopMoving(long now)
         {
+            CancelClickNavigation();
             float px, py;
             if (!CanAct || !SelfPos(now, out px, out py)) return false;
             return MoveTo(px, py, now, true);
+        }
+
+        // Read-only diagnostics; called only on the client/UI thread.
+        public int DebugPathCount => Math.Max(0, _clickPath.Count - _clickIndex);
+        public NavigationPoint DebugPathPoint(int index) => _clickPath[_clickIndex + index];
+        public bool? DebugBlocked(float x, float y) => _clickGrid == null ? (bool?)null :
+            _clickGrid.IsBlocked(new NavigationPoint { X = x, Y = y });
+        private NavigationGrid _clickGrid;
+        private Task<NavigationGrid> _gridWork;
+        private long _gridEntry = long.MinValue;
+        private bool _gridFailed;
+
+        private void PrepareClickGrid(long now)
+        {
+            if (_disposed || SendOverride != null || State != SessionState.InZone) return;
+            if (_gridEntry != InZoneSinceMs)
+            {
+                CancelClickNavigation();
+                _gridEntry = InZoneSinceMs;
+                _clickGrid = null;
+                _gridFailed = false;
+                try { _gridWork = NavigationGridFactory.PrepareAsync(Data); }
+                catch (Exception) { _gridWork = null; _gridFailed = true; }
+            }
+            if (_gridWork == null || !_gridWork.IsCompleted) return;
+            try { _clickGrid = _gridWork.GetAwaiter().GetResult(); }
+            catch (Exception) { _clickGrid = null; }
+            _gridWork = null;
+            _gridFailed = _clickGrid == null;
+        }
+        private Task<List<NavigationPoint>> _clickWork;
+        private long _clickGeneration, _clickWorkGeneration, _clickRequestedAt;
+        private bool _clickPlanPending, _clickPlanForce;
+        private NavigationPoint _clickRequestedGoal;
+        private readonly List<NavigationPoint> _clickPath = new List<NavigationPoint>();
+        private int _clickIndex;
+        private long _clickSent, _clickCorrection, _clickEntry;
+        private Entity _clickSelf;
+        private NavigationPoint _clickGoal;
+        private int _clickRetries;
+        private bool _clickRetryPending;
+        private long _clickRetryAt;
+        private const int ClickMaxRetries = 2;
+        private const int ClickRetryDelayMs = 250;
+        private const float ClickArrival = 0.08f;
+        private const float ClickLookaheadSeconds = 0.12f;
+        private const float ClickMaxLookahead = 0.75f;
+
+        public void CancelClickNavigation()
+        {
+            _clickPath.Clear(); _clickIndex = 0; _clickSelf = null;
+            ++_clickGeneration; _clickPlanPending = false;
+            _clickRetries = 0; _clickRetryPending = false; _clickRetryAt = 0;
+        }
+
+        public bool NavigateClick(float x, float y, long now, bool force)
+        {
+            if (!CanAct || !float.IsFinite(x) || !float.IsFinite(y)) return false;
+            if (!force && now - Math.Max(_lastMoveSentMs, _clickRequestedAt) < Math.Max(150, Config.MoveIntervalMs)) return false;
+            CancelClickNavigation();
+            if (SendOverride != null) return SendMoveSegment(x, y, now, force);
+            PrepareClickGrid(now);
+            if (_gridFailed)
+            { StopMoving(now); World.AddLog(now, 1, "이동 경로 데이터를 준비할 수 없습니다"); return false; }
+            var to = new NavigationPoint { X = Clamp(x, Data.WorldMinX, Data.WorldMaxX), Y = Clamp(y, Data.WorldMinY, Data.WorldMaxY) };
+            _clickSelf = World.Self; _clickEntry = InZoneSinceMs; _clickCorrection = World.LastCorrectMs;
+            QueueClickPlan(to, now, force);
+            return true;
+        }
+
+        private void QueueClickPlan(NavigationPoint goal, long now, bool force)
+        {
+            ++_clickGeneration;
+            _clickRequestedGoal = goal; _clickRequestedAt = now;
+            _clickPlanForce = force; _clickPlanPending = true;
+            _clickPath.Clear(); _clickIndex = 0;
+        }
+
+        // At most one worker per session; newer requests replace the pending request.
+        private void PumpClickPlan(long now)
+        {
+            if (_clickWork != null && _clickWork.IsCompleted)
+            {
+                var work = _clickWork; _clickWork = null;
+                List<NavigationPoint> result = null;
+                try { result = work.GetAwaiter().GetResult(); }
+                catch (Exception) { /* failed search is handled on the session thread */ }
+                if (_clickWorkGeneration == _clickGeneration && _clickSelf != null)
+                {
+                    if (result == null || result.Count == 0)
+                    {
+                        bool report = _clickPlanForce;
+                        StopMoving(now);
+                        if (report) World.AddLog(now, 1, "이동 가능한 경로가 없습니다");
+                        return;
+                    }
+                    SelfPos(now, out float x, out float y);
+                    if (!_clickGrid.IsSegmentClear(new NavigationPoint { X = x, Y = y }, result[0]))
+                    {
+                        if (!ScheduleClickRetry(now)) return;
+                        _clickGoal = _clickRequestedGoal;
+                        return;
+                    }
+                    _clickPath.AddRange(result); _clickIndex = 0;
+                    _clickGoal = result[result.Count - 1];
+                    SendClickSegment(now);
+                }
+            }
+            if (_clickWork != null || !_clickPlanPending || _clickSelf == null) return;
+            if (_gridFailed)
+            { StopMoving(now); World.AddLog(now, 1, "이동 경로 데이터를 준비할 수 없습니다"); return; }
+            if (_clickGrid == null) return;
+            SelfPos(now, out float px, out float py);
+            var from = new NavigationPoint { X = px, Y = py };
+            var to = _clickRequestedGoal;
+            var grid = _clickGrid;
+            float minX = Data.WorldMinX, minY = Data.WorldMinY, maxX = Data.WorldMaxX, maxY = Data.WorldMaxY;
+            _clickPlanPending = false; _clickWorkGeneration = _clickGeneration;
+            _clickWork = Task.Run(() =>
+            {
+                var path = new List<NavigationPoint>();
+                try { return PlanClickPath(grid, from, to, path, minX, minY, maxX, maxY) ? path : null; }
+                catch (Exception) { return null; }
+            });
+        }
+
+        // Only snap clicks inside a blocked cell. Bound candidate count and search cost.
+        private static bool PlanClickPath(NavigationGrid grid, NavigationPoint from, NavigationPoint to, List<NavigationPoint> path, float minX, float minY, float maxX, float maxY)
+        {
+            path.Clear();
+            if (!grid.IsBlocked(to))
+                return grid.FindPath(from, to, path) && path.Count != 0;
+
+            const int maxAttempts = 8;
+            int attempts = 0;
+            for (int ring = 1; ring <= 6; ++ring)
+            {
+                float radius = ring * grid.CellSize;
+                for (int i = 0; i < 8; ++i)
+                {
+                    double angle = i * Math.PI / 4.0;
+                    var candidate = new NavigationPoint
+                    {
+                        X = to.X + radius * (float)Math.Cos(angle),
+                        Y = to.Y + radius * (float)Math.Sin(angle)
+                    };
+                    if (candidate.X < minX || candidate.X > maxX ||
+                        candidate.Y < minY || candidate.Y > maxY ||
+                        grid.IsBlocked(candidate)) continue;
+                    if (++attempts > maxAttempts) return false;
+                    if (grid.FindPath(from, candidate, path, 2048) && path.Count != 0)
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        private bool ScheduleClickRetry(long now)
+        {
+            if (_clickRetries >= ClickMaxRetries)
+            {
+                CancelClickNavigation();
+                World.AddLog(now, 1, "자동 이동 경로를 찾지 못했습니다");
+                return false;
+            }
+            ++_clickRetries;
+            _clickRetryPending = true;
+            _clickRetryAt = now + Math.Max(ClickRetryDelayMs, Config.MoveIntervalMs);
+            return true;
+        }
+
+        private bool SendClickSegment(long now)
+        {
+            var point = _clickPath[_clickIndex];
+            if (!SendMoveSegment(point.X, point.Y, now, true)) { CancelClickNavigation(); return false; }
+            _clickSent = now;
+            return true;
+        }
+
+        private void UpdateClickNavigation(long now)
+        {
+            if (_clickSelf == null) { PumpClickPlan(now); return; }
+            if (!CanAct || World.Self != _clickSelf || InZoneSinceMs != _clickEntry || World.Self.Casting)
+            { CancelClickNavigation(); return; }
+            if (World.LastCorrectMs != _clickCorrection)
+            {
+                _clickCorrection = World.LastCorrectMs;
+                if (World.LastCorrectReason != CorrectPosReason.Blocked)
+                { CancelClickNavigation(); return; }
+                if (_clickPath.Count == 0) _clickGoal = _clickRequestedGoal;
+                ++_clickGeneration; _clickPlanPending = false;
+                if (!ScheduleClickRetry(now)) return;
+            }
+            if (_clickRetryPending)
+            {
+                if (now < _clickRetryAt) return;
+                _clickRetryPending = false;
+                QueueClickPlan(_clickGoal, now, true);
+            }
+            PumpClickPlan(now);
+            if (_clickPath.Count == 0) return;
+            var point = _clickPath[_clickIndex];
+            SelfPos(now, out float x, out float y);
+            float dx = x - point.X, dy = y - point.Y;
+            float distanceSq = dx * dx + dy * dy;
+            // Require the current segment's server notification before early handoff.
+            float ex = World.Self.DestX - point.X, ey = World.Self.DestY - point.Y;
+            bool accepted = World.Self.Moving && World.Self.MoveStartMs >= _clickSent && ex * ex + ey * ey <= ClickArrival * ClickArrival;
+            bool arrived = distanceSq <= ClickArrival * ClickArrival;
+            bool hasNext = _clickIndex + 1 < _clickPath.Count;
+            if (now - _clickSent >= Math.Max(100, Config.MoveIntervalMs))
+            {
+                if (arrived && !hasNext) { CancelClickNavigation(); return; }
+                if (hasNext)
+                {
+                    float lead = Math.Clamp(World.Self.Speed * ClickLookaheadSeconds, ClickArrival, ClickMaxLookahead);
+                    if (arrived || (accepted && distanceSq <= lead * lead))
+                    {
+                        var current = new NavigationPoint { X = x, Y = y };
+                        var next = _clickPath[_clickIndex + 1];
+                        // Never cut a blocked corner, even within the arrival tolerance.
+                        if (_clickGrid.IsSegmentClear(current, next))
+                        {
+                            ++_clickIndex;
+                            SendClickSegment(now);
+                            return;
+                        }
+                        if (arrived && !World.Self.WalkingAt(now, out _))
+                        {
+                            CancelClickNavigation();
+                            World.AddLog(now, 1, "다음 이동 경로가 막혀 있습니다");
+                            return;
+                        }
+                    }
+                }
+            }
+            // Wait for the server's movement notification before early handoff.
+            if (!accepted && now - _clickSent > 2000)
+            { CancelClickNavigation(); World.AddLog(now, 1, "자동 이동이 중단되었습니다"); }
         }
 
         public bool Attack(ulong targetId, long now)
@@ -504,6 +790,7 @@ namespace GameViewer.Core
             if (!CanAct || targetId == 0) return false;
             if (now - _lastAttackSentMs < 100) return false;
             if (!Send(Build.ZcAttackReq(targetId))) return false;
+            CancelClickNavigation();
             _lastAttackSentMs = now;
             return true;
         }
@@ -517,6 +804,7 @@ namespace GameViewer.Core
             if (SkillPending(now)) return false;
             if (now - _lastSkillSentMs < 100) return false;
             if (!Send(Build.ZcSkillReq(skillId, targetId, x, y))) return false;
+            CancelClickNavigation();
             _lastSkillSentMs = now;
             _skillPendingUntil = now + SkillResponseWaitMs;
             return true;
@@ -584,7 +872,7 @@ namespace GameViewer.Core
         }
 
         private volatile bool _disposed;
-        public void Dispose() { _disposed = true; Reconnect.Reset(); Net.Close(); }
+        public void Dispose() { CancelClickNavigation(); _disposed = true; _gridWork = null; _clickGrid = null; Reconnect.Reset(); Net.Close(); }
 
         private static float Clamp(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
     }

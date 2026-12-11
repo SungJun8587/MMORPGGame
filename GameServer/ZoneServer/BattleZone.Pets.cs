@@ -91,7 +91,7 @@ public sealed partial class BattleZone
             return;
         bool speedChanged = ApplyHeroSpeed(player, hero);          // 발찌: 능력치(전투력)와 따로 이동 속도만 바뀐다
         CombatStats now = HeroStatsOf(player, hero), cur = player.CombatStats;
-        if (now.MaxHp == cur.MaxHp && now.MaxMp == cur.MaxMp && now.Defense == cur.Defense && now.Attack == cur.Attack)
+        if (now.MaxHp == cur.MaxHp && now.MaxMp == cur.MaxMp && now.Defense == cur.Defense && now.Attack == cur.Attack && now.AccuracyBonus == cur.AccuracyBonus && now.Evasion == cur.Evasion && now.CriticalChance == cur.CriticalChance && now.CriticalResistance == cur.CriticalResistance && now.CriticalBonus == cur.CriticalBonus && now.ArmorPenetration == cur.ArmorPenetration && now.DamageReduction == cur.DamageReduction && now.LevelPenaltyPerLevel == cur.LevelPenaltyPerLevel)
         {
             if (speedChanged)
                 SendHeroStats(player);

@@ -50,9 +50,73 @@ namespace GameViewer.App
         private int _fpsFrames; private long _fpsLast;
         private double _perfPaintSum, _perfPaintMax, _perfPresentSum;
         private long _perfAlloc, _perfReadCalls, _perfReadBytes;
-        private double _perfReadMs;
+        private double _perfReadMs, _perfCopyMs, _perfResolveMs;
         private int _perfGc0, _perfGc1, _perfGc2;
         private bool _perfStarted;
+        private readonly double[] _perfIntervals = new double[4096];
+        private int _perfIntervalCount, _perfIntervalOverflow, _perfOver33, _perfOver50;
+        private double _perfIntervalMax;
+        private long _perfPreviousPaintEnd;
+        private void ResetFrameIntervals()
+        {
+            _perfIntervalCount = _perfIntervalOverflow = _perfOver33 = _perfOver50 = 0;
+            _perfIntervalMax = 0;
+        }
+        private void RecordFrameInterval(long end)
+        {
+            if (_perfPreviousPaintEnd != 0)
+            {
+                double ms = (end - _perfPreviousPaintEnd) * 1000.0 / Stopwatch.Frequency;
+                if (ms > 0)
+                {
+                    if (_perfIntervalCount < _perfIntervals.Length)
+                        _perfIntervals[_perfIntervalCount++] = ms;
+                    else ++_perfIntervalOverflow;
+                    if (ms > 1000.0 / 30) ++_perfOver33;
+                    if (ms > 50) ++_perfOver50;
+                    _perfIntervalMax = Math.Max(_perfIntervalMax, ms);
+                }
+            }
+            _perfPreviousPaintEnd = end;
+        }
+        private string FrameIntervalSummary()
+        {
+            if (_perfIntervalCount == 0) return "FrameInterval n/a";
+            Array.Sort(_perfIntervals, 0, _perfIntervalCount);
+            int n = _perfIntervalCount;
+            double p95 = _perfIntervals[(int)Math.Ceiling(n * .95) - 1];
+            double p99 = _perfIntervals[(int)Math.Ceiling(n * .99) - 1];
+            int slowCount = Math.Max(1, (int)Math.Ceiling(n * .01));
+            double slowSum = 0;
+            for (int i = n - slowCount; i < n; ++i) slowSum += _perfIntervals[i];
+            return $"FrameInterval p95={p95:0.00} p99={p99:0.00} max={_perfIntervalMax:0.00} ms | 1%Low={1000.0 * slowCount / slowSum:0.0} FPS | >33.3ms={_perfOver33} >50ms={_perfOver50} samples={n} overflow={_perfIntervalOverflow}";
+        }
+        private bool _performanceHud;
+        private string[] _performanceHudLines = { "Collecting frame samples..." };
+        private void DrawPerformanceHud(IUiCanvas c)
+        {
+            if (!_performanceHud || !GameplayReady) return;
+            float w = Math.Min(680f, ClientSize.Width - 24f);
+            if (w < 100f || ClientSize.Height < 100) return;
+            float x = 12f, y = 90f;
+            int count = Math.Min(_performanceHudLines.Length, Math.Max(0, (ClientSize.Height - 120) / 20));
+            c.Fill(new UiRect(x, y, w, 30 + count * 20), unchecked((int)0xE0141C25));
+            c.Text("PERFORMANCE  |  Ctrl+F10", new UiRect(x+8,y+4,w-16,22), new UiTextStyle(14,unchecked((int)0xFF9ED5A8),UiAlign.Center,true));
+            for (int i = 0; i < count; i++)
+                c.Text(_performanceHudLines[i], new UiRect(x+8,y+28+i*20,w-16,20), new UiTextStyle(12,unchecked((int)0xFFE5EDF5),UiAlign.Center,false));
+        }
+        private long _perfModelEvictions;
+        private long _perfMonsterRefreshes, _perfMonsterIdleHits, _perfMonsterDeferrals, _perfMonsterReserve;
+        private double _perfMonsterRenderMs;
+        private void ResetMonsterPerfBaseline()
+        {
+            _perfMonsterRefreshes = Forest.MonsterGl.MonsterRefreshes;
+            _perfMonsterIdleHits = Forest.MonsterGl.IdleLodCacheHits;
+            _perfMonsterDeferrals = Forest.MonsterGl.BudgetDeferrals;
+            _perfMonsterReserve = Forest.MonsterGl.IdleReserveDeferrals;
+            _perfMonsterRenderMs = Forest.MonsterGl.MonsterRenderMilliseconds;
+        }
+        private double _perfModelTrimMs;
         private static readonly bool PerfLog = GameViewer.Core.Config.EngineConfig.Current.Diagnostics.EnablePerformanceLog;
         private static readonly string PerformanceLogName = "frame-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + "-" + Environment.ProcessId + ".log";
         private static bool _performanceLogWriteFailed;
@@ -72,18 +136,25 @@ namespace GameViewer.App
                 RenderDiagnostic("Performance log write failed", ex);
             }
         }
-        private void SamplePaint(double paint, double present, long allocated)
+        private void SamplePaint(double paint, double present, long allocated, long end)
         {
             long now = Now;
             if (!_perfStarted || now - _fpsLast > 5000)
             {
                 _perfStarted = true; _fpsLast = now; _fpsFrames = 0;
+                ResetFrameIntervals(); _perfPreviousPaintEnd = end;
                 _perfPaintSum = _perfPaintMax = _perfPresentSum = 0; _perfAlloc = 0;
-                _perfReadCalls = Forest.MonsterGl.ReadbackCalls; _perfReadBytes = Forest.MonsterGl.ReadbackBytes;
+                ResetMonsterPerfBaseline();
+            _perfReadCalls = Forest.MonsterGl.ReadbackCalls; _perfReadBytes = Forest.MonsterGl.ReadbackBytes;
                 _perfReadMs = Forest.MonsterGl.ReadbackMilliseconds;
+                _perfCopyMs = Forest.MonsterGl.ReadbackCopyMilliseconds;
+                _perfResolveMs = Forest.MonsterGl.ResolveMilliseconds;
+                _perfModelEvictions = Forest.MonsterGl.ModelCacheEvictions;
+                _perfModelTrimMs = Forest.MonsterGl.ModelTrimMilliseconds;
                 _perfGc0 = GC.CollectionCount(0); _perfGc1 = GC.CollectionCount(1); _perfGc2 = GC.CollectionCount(2);
                 _renderer.ResetPerf(); return;
             }
+            if (PerfLog || _performanceHud) RecordFrameInterval(end);
             ++_fpsFrames; _perfPaintSum += paint; _perfPaintMax = Math.Max(_perfPaintMax, paint);
             _perfPresentSum += present; _perfAlloc += Math.Max(0, allocated);
             if (now - _fpsLast < 1000) return;
@@ -93,11 +164,42 @@ namespace GameViewer.App
             _view.PerfMemory = $"Alloc {_perfAlloc/1024.0/n:0.0} KiB/frame · GC {GC.CollectionCount(0)-_perfGc0}/{GC.CollectionCount(1)-_perfGc1}/{GC.CollectionCount(2)-_perfGc2}";
             _view.PerfReadback = $"3D readback {(Forest.MonsterGl.ReadbackMilliseconds-_perfReadMs)/n:0.00} ms · {(Forest.MonsterGl.ReadbackBytes-_perfReadBytes)/1024.0/n:0.0} KiB/frame · {(Forest.MonsterGl.ReadbackCalls-_perfReadCalls)/(double)n:0.0} calls";
             _view.PerfScene = _renderer.PerfSummary(n);
-            if (PerfLog) WritePerformanceLog($"PERF {now} FPS {_view.Fps:0.0} | {_view.PerfTiming} | {_view.PerfMemory} | {_view.PerfReadback} | {_view.PerfScene}");
+            string intervalSummary = (PerfLog || _performanceHud) ? FrameIntervalSummary() : "";
+            string monsterSummary = $"Monster 3D {(Forest.MonsterGl.MonsterRenderMilliseconds-_perfMonsterRenderMs)/n:0.00} ms | refresh {(Forest.MonsterGl.MonsterRefreshes-_perfMonsterRefreshes)/(double)n:0.0}/frame | interval {Forest.MonsterGl.AdaptiveRefreshMilliseconds:0} ms";
+            string monsterCacheSummary = $"Monster LOD hits {Forest.MonsterGl.IdleLodCacheHits-_perfMonsterIdleHits} | deferred {Forest.MonsterGl.BudgetDeferrals-_perfMonsterDeferrals} | idle reserve {Forest.MonsterGl.IdleReserveDeferrals-_perfMonsterReserve}";
+            string bitmapPoolSummary = $"Bitmap pool {Forest.MonsterGl.BitmapPoolBytes/1048576.0:0.0} MiB | hits {Forest.MonsterGl.BitmapPoolHits} | misses {Forest.MonsterGl.BitmapPoolMisses} | drops {Forest.MonsterGl.BitmapPoolDrops}";
+            if (_performanceHud)
+            {
+                var chunks = _renderer.VisibleGroundCounts();
+                _performanceHudLines = new[] {
+                    $"FPS {_view.Fps:0.0} | {_view.PerfTiming}",
+                    intervalSummary,
+                    $"Ground {_renderer.PartMs[0]/n:0.00} | World {_renderer.PartMs[2]/n:0.00} | Weather {_renderer.PartMs[4]/n:0.00} | Scene HUD {_renderer.PartMs[7]/n:0.00} ms",
+                    _view.PerfReadback,
+                    monsterSummary,
+                    monsterCacheSummary,
+                    bitmapPoolSummary,
+                    $"3D resolve submit {(Forest.MonsterGl.ResolveMilliseconds-_perfResolveMs)/n:0.00} | Bitmap copy {(Forest.MonsterGl.ReadbackCopyMilliseconds-_perfCopyMs)/n:0.00} ms",
+                    _view.PerfMemory + $" | Managed {GC.GetTotalMemory(false)/1048576.0:0.0} MiB",
+                    $"Visible ground {chunks.Ready}/{chunks.Total} | Ground ready {_renderer.VisibleGroundReady} | Model pending {Forest.MonsterGl.FrameResourcesPending}",
+                    $"Network queue {_session.LastReceiveQueuedFrames} frames / {_session.LastReceiveQueuedBytes/1024.0:0.0} KiB",
+                    $"Model GPU estimate {Forest.MonsterGl.ObservedModelGpuBytes/1048576.0:0.0} MiB | Evictions {Forest.MonsterGl.ModelCacheEvictions-_perfModelEvictions}",
+                    $"Collision debug {_renderer.CollisionDebug} | Log {PerfLog} | CPU-side timings"
+                };
+            }
+            if (PerfLog) WritePerformanceLog($"PERF {now} FPS {_view.Fps:0.0} | {_view.PerfTiming} | {_view.PerfMemory} | {_view.PerfReadback} | {_view.PerfScene} | {intervalSummary} | {monsterSummary} | {monsterCacheSummary} | {bitmapPoolSummary}");
+            if (PerfLog)
+                WritePerformanceLog(FormattableString.Invariant($"GPU samples={n} modelBytes={Forest.MonsterGl.ObservedModelGpuBytes} evictions={Forest.MonsterGl.ModelCacheEvictions - _perfModelEvictions} trimMs={Forest.MonsterGl.ModelTrimMilliseconds - _perfModelTrimMs:F3} readCalls={Forest.MonsterGl.ReadbackCalls - _perfReadCalls} readBytes={Forest.MonsterGl.ReadbackBytes - _perfReadBytes} readMs={Forest.MonsterGl.ReadbackMilliseconds - _perfReadMs:F3} resolveMs={Forest.MonsterGl.ResolveMilliseconds - _perfResolveMs:F3} copyMs={Forest.MonsterGl.ReadbackCopyMilliseconds - _perfCopyMs:F3}"));
             _fpsLast = now; _fpsFrames = 0;
+            ResetFrameIntervals();
             _perfPaintSum = _perfPaintMax = _perfPresentSum = 0; _perfAlloc = 0;
+            ResetMonsterPerfBaseline();
             _perfReadCalls = Forest.MonsterGl.ReadbackCalls; _perfReadBytes = Forest.MonsterGl.ReadbackBytes;
             _perfReadMs = Forest.MonsterGl.ReadbackMilliseconds;
+                _perfCopyMs = Forest.MonsterGl.ReadbackCopyMilliseconds;
+                _perfResolveMs = Forest.MonsterGl.ResolveMilliseconds;
+                _perfModelEvictions = Forest.MonsterGl.ModelCacheEvictions;
+                _perfModelTrimMs = Forest.MonsterGl.ModelTrimMilliseconds;
             _perfGc0 = GC.CollectionCount(0); _perfGc1 = GC.CollectionCount(1); _perfGc2 = GC.CollectionCount(2);
             _renderer.ResetPerf();
         }
@@ -107,6 +209,8 @@ namespace GameViewer.App
         private enum Phase { Loading, Select, Playing, Failed }
         private Phase _phase = Phase.Loading;
         private StartScreen _start;
+        private long _loadProgressAt;
+        private bool _loadFrameShown, _loadCompleteShown;
         private float _loadShown;                       // 화면에 보이는 진행률(실제 진행률을 부드럽게 따라간다)
         private int _selIndex, _hoverCard = -1;         // 영웅 선택 화면: 고른 카드 / 마우스가 올라간 카드(-2 = 시작 버튼)
         private readonly bool _demoMode;
@@ -311,7 +415,7 @@ namespace GameViewer.App
         private void DrawUiWithDockEdit(IUiCanvas c)
         {
             _ui.Draw(c);
-            if (_dockEdit == null) return;
+            if (_dockEdit == null) { DrawPerformanceHud(c); return; }
             float z = DockEditScale;
             c.Fill(new UiRect(0,0,ClientSize.Width,ClientSize.Height), unchecked((int)0xB0000000));
             c.Panel(DockEditRect(0,0,600,DockEditHeight),UiTheme.Gold);
@@ -354,7 +458,7 @@ namespace GameViewer.App
         public void StartSession(float arrivalX, float arrivalY)
         {
             if (_dockEdit != null) CloseDockEdit();
-            _worldFramePresented = false; _preparedMap = null; _groundShown = false; _worldLoadProgress = 0f; _worldLoadCompleteShown = false;
+            _worldFramePresented = false; _preparedMap = null; _groundShown = false; _worldLoadProgress = 0f; _worldLoadProgressAt = 0; _worldLoadCompleteShown = false;
             ViewerSession prev = _session;
             if (prev != null) { prev.Leave(); prev.Dispose(); }
             _session = new ViewerSession(_cfg, _data);
@@ -403,6 +507,15 @@ namespace GameViewer.App
 
         // ------------------------------------------------------------------ 시작 화면 (로딩바 -> 영웅 선택 -> 시작)
 
+        // Limit visible progress by elapsed time, not by frame count.
+        private static void AdvanceLoadingProgress(ref float shown, ref long last, float target, long now)
+        {
+            long elapsed = last == 0 ? 0 : Math.Clamp(now - last, 0L, 50L);
+            last = now;
+            target = Math.Clamp(target, 0f, 1f);
+            if (target > shown) shown = Math.Min(target, shown + elapsed * 0.0018f);
+        }
+
         private void TickStart()
         {
             Forest.MonsterGl.Warm();
@@ -410,9 +523,8 @@ namespace GameViewer.App
             if (_phase == Phase.Loading)
             {
                 float target = _loader.Done ? 1f : Math.Min(0.99f, _loader.Progress);
-                _loadShown += (target - _loadShown) * 0.3f;
-                if (target - _loadShown < 0.003f) _loadShown = target;
-                if (_loader.Done && (_loadShown >= 1f || _loader.Error != null)) FinishLoading();
+                if (_loadFrameShown) AdvanceLoadingProgress(ref _loadShown, ref _loadProgressAt, target, Now);
+                if (_loader.Done && (_loadCompleteShown || _loader.Error != null)) FinishLoading();
             }
             else if (_phase == Phase.Select)
             {
@@ -728,6 +840,28 @@ namespace GameViewer.App
             }
         }
 
+        private long _netMetricsSince = -1;
+        private int _netMetricsFrames, _netMetricsPackets, _netMetricsHits, _netMetricsPeakQueue, _netMetricsPeakBytes;
+        private double _netMetricsSum, _netMetricsMax;
+        private void SampleNetwork(long now)
+        {
+            if (!PerfLog) return;
+            if (_netMetricsSince < 0) _netMetricsSince = now;
+            var depth = _session.Net.QueueDepth;
+            ++_netMetricsFrames;
+            _netMetricsPackets += _session.LastReceiveCount;
+            if (_session.LastReceiveBudgetHit) ++_netMetricsHits;
+            _netMetricsSum += _session.LastReceiveMs;
+            _netMetricsMax = Math.Max(_netMetricsMax, _session.LastReceiveMs);
+            _netMetricsPeakQueue = Math.Max(_netMetricsPeakQueue, depth.Frames);
+            _netMetricsPeakBytes = Math.Max(_netMetricsPeakBytes, depth.Bytes);
+            if (now - _netMetricsSince < 2000) return;
+            WritePerformanceLog(FormattableString.Invariant($"NETWORK frames={_netMetricsFrames} packets={_netMetricsPackets} avgMs={_netMetricsSum / _netMetricsFrames:F3} maxMs={_netMetricsMax:F3} budgetHits={_netMetricsHits} peakQueue={_netMetricsPeakQueue} peakBytes={_netMetricsPeakBytes} remainingQueue={_session.LastReceiveQueuedFrames} remainingBytes={_session.LastReceiveQueuedBytes} connectionPeakQueue={_session.PeakObservedReceiveFrames} connectionPeakBytes={_session.PeakObservedReceiveBytes}"));
+            _netMetricsSince = now;
+            _netMetricsFrames = _netMetricsPackets = _netMetricsHits = _netMetricsPeakQueue = _netMetricsPeakBytes = 0;
+            _netMetricsSum = _netMetricsMax = 0;
+        }
+
         private void TickCore()
         {
             if (PollZoneLoad()) { Invalidate(); return; }
@@ -736,6 +870,7 @@ namespace GameViewer.App
             _ui.Resize(Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height), _view.Settings.UiScalePercent, _view.Settings.DockScalePercent, _view.Settings.TrackerScalePercent, GameViewer.Core.Config.EngineConfig.Pending.HudLayout?.MenuScale ?? 100, GameViewer.Core.Config.EngineConfig.Pending.HudLayout?.TrackerScale ?? 100);
             _ui.Update(now);
             MeasureTickStage("Network/World", () => _session.Update(now));
+            SampleNetwork(now);
             _equipPrompt.Update();
             SyncAccountUi();
             if (_gl == null && !AccountBackdrop && _session.State == SessionState.InZone && _session.World.Self != null && _worldFramePresented) TryEnableGl();
@@ -769,6 +904,17 @@ namespace GameViewer.App
             _bgm.Update();
             _view.BgmLabel = _view.Settings.BgmGain > 0f && _bgmDir.Playing ? _bgm.Now : null;
 
+            if (_session.World.Find(_view.SelectedId) == null) _view.SelectedId = 0;
+            // Sample presentation after network and gameplay work, closer to paint time.
+            UpdatePresentation(Now);
+
+            Invalidate();
+        }
+
+        // Presentation uses elapsed wall time; never replay network or gameplay ticks.
+        private void UpdatePresentation(long now)
+        {
+            float dtf = _camLastMs == 0 ? 1000f / 60f : Math.Clamp(now - _camLastMs, 0L, 100L);
             if (_follow || _session.World.Self == null)
             {
                 float x, y;
@@ -781,18 +927,15 @@ namespace GameViewer.App
                         targetY -= _renderer.InputValley(_session)?.ProjectedLift(x, y) ?? 0f;
                     float dx = x - _view.CamX, dy = targetY - _view.CamY;
                     // 프레임 간격이 들쭉날쭉해도 따라가는 속도가 같도록 시간 기반(16.7ms 당 0.18)
-                    float dtf = _camLastMs == 0 ? 16.7f : Math.Min(100f, Math.Max(1f, now - _camLastMs));
-                    float k = (dx * dx + dy * dy) > 900f ? 1f : 1f - (float)Math.Pow(1.0 - 0.18, dtf / 16.7);
+                    float k = (dx * dx + dy * dy) > 900f ? 1f : 1f - (float)Math.Pow(1.0 - 0.18, dtf / (1000.0 / 60.0));
                     _view.CamX += dx * k; _view.CamY += dy * k;
                 }
             }
             _camLastMs = now;
-            if (_session.World.Find(_view.SelectedId) == null) _view.SelectedId = 0;
-            if (Math.Abs(_view.Scale - _targetScale) > 0.01) _view.Scale += (_targetScale - _view.Scale) * 0.25;     // 부드러운 확대/축소
+            if (Math.Abs(_view.Scale - _targetScale) > 0.01) _view.Scale += (_targetScale - _view.Scale) * (1.0 - Math.Pow(0.75, dtf / (1000.0 / 60.0)));     // 부드러운 확대/축소
             else _view.Scale = _targetScale;
             ApplyZone1CameraSafety(now);
 
-            Invalidate();
         }
 
         private ViewerSession _bagSession;
@@ -974,14 +1117,39 @@ namespace GameViewer.App
             }
             if (_phase != Phase.Playing || AccountBackdrop)
             {
+                _perfStarted = false;
                 ClearStableMapFrame();
                 _preparedMap = null; _groundShown = false; _readyFrameCount = 0; _resourceWaitExpired = false;
+                _worldLoadProgress = 0f; _worldLoadProgressAt = 0; _worldLoadCompleteShown = false;
                 try { using (GdiGfx g = GdiGfx.FromImage(_frame)) { if (_phase != Phase.Playing) DrawStart(g); else DrawAccountFrame(g); } }
                 catch (Exception ex) { if (!_paintFailed) { _paintFailed = true; RenderDiagnostic("Start/account paint failed", ex); Console.Error.WriteLine(ex); } e.Graphics.Clear(Color.Black); e.Graphics.DrawString("Start render failed. See GameViewer/Logs/render-diagnostic.log", SystemFonts.DefaultFont, Brushes.White, 12, 12); return; }
                 _view.Cam3D = null;
                 if (PresentGl(false)) ++_diagnosticGl;
                 else { e.Graphics.DrawImageUnscaled(_frame, 0, 0); ++_diagnosticGdi; }
+                if (_phase == Phase.Loading)
+                {
+                    if (!_loadFrameShown) { _loadFrameShown = true; _loadProgressAt = Now; }
+                    if (_loader.Done && _loadShown >= 1f) _loadCompleteShown = true;
+                }
                 _lastSubmitAt = _lastGoodFrameAt = Now;
+                return;
+            }
+            var map = _session?.Data?.Map;
+            if (!ReferenceEquals(map, _preparedMap)) {
+                ClearStableMapFrame();
+                _preparedMap = map; _groundWaitStarted = Now; _groundShown = false; _readyFrameCount = 0; _resourceWaitExpired = false; _worldLoadProgress = 0f; _worldLoadProgressAt = 0; _worldLoadCompleteShown = false; _worldFramePresented = false;
+            }
+            // Present a visible zero frame before the first expensive world draw.
+            if (map != null && GameViewer.Core.Config.EngineConfig.Current.Graphics.WaitForInitialGround
+                && !_groundShown && _worldLoadProgressAt == 0)
+            {
+                using (GdiGfx loading = GdiGfx.FromImage(_frame))
+                    _start.DrawLoading(loading, _view.Width, _view.Height, 0f, "지형 리소스 준비 중", Now, worldLoading: true);
+                if (PresentGl(false)) ++_diagnosticGl;
+                else e.Graphics.DrawImageUnscaled(_frame, 0, 0);
+                _worldLoadProgressAt = Math.Max(1L, Now);
+                _lastSubmitAt = Now;
+                _perfStarted = false;
                 return;
             }
             long perfStart = Stopwatch.GetTimestamp();
@@ -1021,11 +1189,6 @@ namespace GameViewer.App
                 // 그리는 중 예외가 나도 창이 멈추거나 빈 화면으로 굳지 않도록 한 번만 로그에 남기고 계속 진행한다
                 if (!_paintFailed) { _paintFailed = true; RenderDiagnostic("World paint failed", ex); _session.World.AddLog(Now, 2, "그리기 오류: " + ex.Message); Console.Error.WriteLine(ex); }
             }
-            var map = _session?.Data?.Map;
-            if (!ReferenceEquals(map, _preparedMap)) {
-                ClearStableMapFrame();
-                _preparedMap = map; _groundWaitStarted = Now; _groundShown = false; _readyFrameCount = 0; _resourceWaitExpired = false; _worldLoadProgress = 0f; _worldLoadCompleteShown = false; _worldFramePresented = false;
-            }
             if (map != null && GameViewer.Core.Config.EngineConfig.Current.Graphics.WaitForInitialGround) {
                 bool resourcesReady = perfOk && _session.State == SessionState.InZone && _session.World.Self != null && _renderer.VisibleGroundReady && !Forest.MonsterGl.FrameResourcesPending;
                 // Ordinary streaming must not return to the full-screen startup loader.
@@ -1054,19 +1217,33 @@ namespace GameViewer.App
                     if (PerfLog) WritePerformanceLog("WORLD-REVEAL groundReady=" + _renderer.VisibleGroundReady + " modelPending=" + Forest.MonsterGl.FrameResourcesPending + " uploadSteps=" + Forest.MonsterGl.UploadSteps + " uploadMs=" + Forest.MonsterGl.UploadMilliseconds.ToString("F1") + " stableFrames=" + _readyFrameCount + " waitMs=" + (Now - _groundWaitStarted));
                 }
                 else {
-                    float progress = (perfOk ? 0.20f : 0.05f) + (_renderer.VisibleGroundReady ? 0.40f : 0f) + (!Forest.MonsterGl.FrameResourcesPending ? 0.25f : 0f);
+                    var ground = _renderer.VisibleGroundCounts();
+                    float groundFraction = _renderer.VisibleGroundReady ? 1f :
+                        ground.Total > 0 ? Math.Clamp((float)ground.Ready / ground.Total, 0f, .99f) : 0f;
+                    float progress = (perfOk ? 0.20f : 0.05f) + (perfOk ? 0.40f * groundFraction : 0f) + (!Forest.MonsterGl.FrameResourcesPending ? 0.25f : 0f);
+                    if (PerfLog && Now - _lastLoadingChunkReport >= 1000)
+                    {
+                        _lastLoadingChunkReport = Now;
+                        WritePerformanceLog("WORLD-LOAD groundChunks=" + ground.Ready + "/" + ground.Total + " groundReady=" + _renderer.VisibleGroundReady + " modelPending=" + Forest.MonsterGl.FrameResourcesPending + " elapsedMs=" + (Now - _groundWaitStarted));
+                    }
                     bool complete = _readyFrameCount >= 4;
-                    _worldLoadProgress = Math.Max(_worldLoadProgress, complete ? 1f : Math.Min(.95f, progress));
-                    if (complete) _worldLoadCompleteShown = true;
+                    AdvanceLoadingProgress(ref _worldLoadProgress, ref _worldLoadProgressAt, complete ? 1f : Math.Min(.95f, progress), Now);
+                    if (!complete)
+                    {
+                        _worldLoadCompleteShown = false;
+                        _worldLoadProgress = Math.Min(_worldLoadProgress, .95f);
+                    }
                     if (!_resourceWaitExpired && Now - _groundWaitStarted >= 30000) {
                         _resourceWaitExpired = true;
                         RenderDiagnostic("World loading stalled", new TimeoutException("groundReady=" + _renderer.VisibleGroundReady + " modelPending=" + Forest.MonsterGl.FrameResourcesPending));
                     }
                     using (GdiGfx loading = GdiGfx.FromImage(_frame))
-                        _start.DrawLoading(loading, _view.Width, _view.Height, _worldLoadProgress, complete ? "월드 준비 완료" : _resourceWaitExpired ? "리소스 준비 지연 - 로그 확인" : _renderer.VisibleGroundReady ? "3D 리소스 준비 중" : "지형 리소스 준비 중", Now, worldLoading: true);
+                        _start.DrawLoading(loading, _view.Width, _view.Height, _worldLoadProgress, complete ? "월드 준비 완료" : _resourceWaitExpired ? "리소스 준비 지연 - 로그 확인" : _renderer.VisibleGroundReady ? "3D 리소스 준비 중" : (ground.Total > 0 ? $"지형 리소스 준비 중 ({ground.Ready}/{ground.Total})" : "지형 리소스 준비 중"), Now, worldLoading: true);
                     if (PresentGl(false)) ++_diagnosticGl;
                     else e.Graphics.DrawImageUnscaled(_frame, 0, 0);
+                    if (complete && _worldLoadProgress >= 1f) _worldLoadCompleteShown = true;
                     _lastSubmitAt = Now;
+                    _perfStarted = false;
                     return;
                 }
             }
@@ -1092,7 +1269,7 @@ namespace GameViewer.App
             if (perfOk && _session.State == SessionState.InZone && _session.World.Self != null) _worldFramePresented = true;
             long perfEnd = Stopwatch.GetTimestamp();
             if (perfOk) SamplePaint((perfEnd-perfStart)*1000.0/Stopwatch.Frequency,
-                (perfEnd-presentStart)*1000.0/Stopwatch.Frequency, GC.GetAllocatedBytesForCurrentThread()-perfAllocStart);
+                (perfEnd-presentStart)*1000.0/Stopwatch.Frequency, GC.GetAllocatedBytesForCurrentThread()-perfAllocStart, perfEnd);
             else _perfStarted = false;
         }
         /// <summary>지금 존이 맵 파일(.map.json)로 그려지는가(3D 지면 대신 2D 프레임을 그대로 보여 준다).</summary>
@@ -1115,6 +1292,8 @@ namespace GameViewer.App
         }
         private bool _worldFramePresented;
         private float _worldLoadProgress;
+        private long _worldLoadProgressAt;
+        private long _lastLoadingChunkReport;
         private bool _worldLoadCompleteShown;
         private bool GameplayReady => _session != null && _session.State == SessionState.InZone && _session.World.Self != null && _worldFramePresented && (!MapZone || !GameViewer.Core.Config.EngineConfig.Current.Graphics.WaitForInitialGround || _groundShown);
         private Game.MapCore.MapFile _preparedMap;
@@ -1276,6 +1455,7 @@ namespace GameViewer.App
                 Entity hit = PickEntity(e.X, e.Y, now);
                 if (hit != null && hit.Id != _session.World.SelfId)
                 {
+                    _session.CancelClickNavigation();
                     _view.SelectedId = hit.Id;
                     if (hit.IsMonster && !hit.Dead) { _picker.Cancel(); _pilot.ChaseTarget(hit.Id, _pilot.Mode == PilotMode.Auto || (_pilot.Mode == PilotMode.Chase && _pilot.ResumeAuto) || itemCarry || _clickResume); }          // 자동 전투 중에 고른 몬스터와 싸운 뒤에는 자동 전투로 돌아간다
                     else if (hit.IsItem)
@@ -1289,7 +1469,7 @@ namespace GameViewer.App
                     _picker.Cancel();
                     if (e.Button == MouseButtons.Left) _view.SelectedId = 0;
                     if (_pilot.Mode == PilotMode.Auto || _clickResume) GoToPoint(_view.MouseWorldX, _view.MouseWorldY, null, now);      // 자동 전투 중이었으면 도착 후 이어 간다(꺼지지 않는다)
-                    else { _pilot.SetAuto(false); _rush.Cancel(); _session.MoveTo(_view.MouseWorldX, _view.MouseWorldY, now, true); }
+                    else { _pilot.SetAuto(false); _rush.Cancel(); _session.NavigateClick(_view.MouseWorldX, _view.MouseWorldY, now, true); }
                 }
                 if (e.Button == MouseButtons.Right && !_rush.Active) _rightDown = true;
             }
@@ -1359,7 +1539,7 @@ namespace GameViewer.App
             if (_rightDown && _pilot.Mode == PilotMode.Off)
             {
                 _rush.Cancel();
-                _session.MoveTo(_view.MouseWorldX, _view.MouseWorldY, Now, false);
+                _session.NavigateClick(_view.MouseWorldX, _view.MouseWorldY, Now, false);
             }
             base.OnMouseMove(e);
         }
@@ -1699,9 +1879,22 @@ namespace GameViewer.App
             long now = Now;
             Keys k = e.KeyCode;
             KeyBindings kb = _view.Settings.Keys;
+            if (k == Keys.F10 && e.Control && !e.Alt && !e.Shift)
+            {
+                _performanceHud = !_performanceHud;
+                _performanceHudLines = new[] { "Collecting frame samples..." };
+                _perfStarted = false;
+                e.Handled = true; e.SuppressKeyPress = true; return;
+            }
             if (_rush.Active && !IsRushKey(k, e, kb)) CancelBossRush(now);              // 돌진 중 다른 키는 돌진을 멈춘다
             if (_ui.KeyDown((int)k)) { e.Handled = true; return; }
             if (k == Keys.Escape && _ui.Dock.QuickMenu && !_ui.Dock.Collapsed && !_view.MapOpen && !_view.HeroSelectOpen && !_view.ZoneSelectOpen) { _ui.Dock.Toggle(); e.Handled = true; e.SuppressKeyPress = true; return; }
+            if (k == Keys.F9 && !e.Control && !e.Alt)
+            {
+                _renderer.CollisionDebug = !_renderer.CollisionDebug;
+                _session.World.AddLog(now, 0, _renderer.CollisionDebug ? "충돌 디버그 켜짐 (클라이언트 데이터)" : "충돌 디버그 꺼짐");
+                e.Handled = true; e.SuppressKeyPress = true; return;
+            }
             if (k == Keys.F10) { _ui.Toggle(SettingsWindow.WindowId); e.Handled = true; return; }
             if (_view.MapOpen) { if (k == Keys.F && e.Control) ShowMapSearch(); else if (k == Keys.Z && e.Control) ShowZoneAtlas(); else if (k == Keys.P && e.Control) ShowSavedPin(); else MapKey(k); e.Handled = true; e.SuppressKeyPress = true; return; }
             if (_view.HeroSelectOpen) { HeroSelectKey(k); e.Handled = true; return; }
@@ -1978,6 +2171,7 @@ namespace GameViewer.App
         private void GoToPoint(float wx, float wy, string name, long now)
         {
             if (!_session.CanAct) return;
+            _session.CancelClickNavigation();
             _npcWalkId = 0; _picker.Cancel();
             bool resume = _pilot.Mode == PilotMode.Auto || _clickResume || (_rush.Active && _rush.ResumeAuto);
             _clickResume = false;
@@ -2663,6 +2857,7 @@ namespace GameViewer.App
         private bool UiViaGl { get { return _gl != null && GlUiAllowed && !_gl.UiFailed && _phase == Phase.Playing; } }
 
         private long _lastImageProbe = -5000;
+        private bool _initialImageProbeDone;
         private bool PresentGl(bool world, bool flat = false)
         {
             if (_gl == null) return false;
@@ -2670,8 +2865,9 @@ namespace GameViewer.App
             bool ground3d = world && !flat;          // flat: 2D 프레임을 그대로(지면 3D 없이) 올리고 UI 만 GL 로 그린다
             try {
                 Action<string> probe = null;
-                if (PerfLog && world && _frame != null && Now - _lastImageProbe >= 5000)
+                if (PerfLog && world && _frame != null && !_initialImageProbeDone)
                 {
+                    _initialImageProbeDone = true; // One startup probe, not a recurring GPU stall.
                     _lastImageProbe = Now;
                     var samples = new System.Text.StringBuilder();
                     for (int y = 1; y <= 5; y++) for (int x = 1; x <= 5; x++)

@@ -55,6 +55,7 @@
     }
     public sealed class GraphicsSettings
     {
+        public int TargetFrameRate { get; set; } = 60;
         public bool Enable3D { get; set; } = true;
         public bool EnableForestBackdrop { get; set; } = true;
         public bool Enable3DZone { get; set; } = false;
@@ -62,6 +63,8 @@
         public bool EnableGpuWater { get; set; } = false;
         public bool EnablePostProcessing { get; set; } = false;
         public bool Enable3DMonster { get; set; } = true;
+        public bool EnableIdleMonsterAnimationLod { get; set; } = false;
+        public int MonsterReadbackBudgetMiB { get; set; } = 0;
         public bool EnablePbr { get; set; } = false;
         public bool EnableGlUi { get; set; } = true;
         public bool EnableDirectAtlas { get; set; } = false;
@@ -70,6 +73,8 @@
         // HQ features are opt-in where they add rendering or startup cost.
         public bool EnableHqTerrain { get; set; } = false;
         public bool EnableHqAsync { get; set; } = true;
+        public bool EnableLandscapeEdgeBlend { get; set; } = false;
+        public float LandscapeEdgeBlendWorld { get; set; } = 1.5f;
         public int LandscapeCacheMiB { get; set; } = 256;
         public int LandscapeDecodeConcurrency { get; set; } = 3;
         public int LandscapePrefetchMargin { get; set; } = 48;

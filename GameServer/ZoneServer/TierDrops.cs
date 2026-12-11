@@ -10,6 +10,8 @@ namespace Game.ZoneServer;
 public interface ITierDropRow
 {
     uint MonsterId { get; }
+    uint MinLevel { get; }
+    uint MaxLevel { get; }
     uint Group { get; }
     uint Tier { get; }
     uint ChancePermille { get; }
@@ -92,12 +94,39 @@ public interface ITierDropRules
 
 public static class TierDrops
 {
+    // One bonus roll, selecting uniformly among eligible unowned slots.
+    internal static int RollBossBonus<TRules>(Random rng, TRules rules,
+        Span<byte> gainGroup, Span<byte> gainTier, uint tier, uint chance)
+        where TRules : struct, ITierDropRules
+    {
+        if (tier == 0 || chance == 0 || gainGroup.IsEmpty || gainTier.IsEmpty ||
+            rng.Next(1000) >= (int)chance)
+            return 0;
+
+        uint group = rules.Any;
+        int seen = 0;
+        for (uint g = 0; g < rules.Groups; ++g)
+        {
+            if (!rules.CanWear(g, tier) || rules.Owns(g, tier))
+                continue;
+            if (rng.Next(++seen) == 0)
+                group = g;
+        }
+        if (group == rules.Any)
+            return 0;
+
+        rules.Grant(group, tier);
+        gainGroup[0] = (byte)group;
+        gainTier[0] = (byte)tier;
+        return 1;
+    }
+
     /// <summary>
     /// 처치 드롭표대로 행마다 독립적으로 굴려 맞으면 갖게 한다. 이미 갖고 있거나 표에 없는 칸/단계는 나오지 않고,
     /// Any 행은 그 단계를 아직 갖지 않은 칸 중 하나를 고른다(저수지 표본 추출: 후보를 모으지 않고 한 번에 고른다). 한 번에 gainGroup.Length 개까지만 준다.
     /// 얻은 (칸, 단계)를 gainGroup/gainTier 에 순서대로 적고 개수를 돌려준다.
     /// </summary>
-    public static int Roll<TRow, TRules>(IReadOnlyList<TRow> rows, Random rng, TRules rules, Span<byte> gainGroup, Span<byte> gainTier)
+    public static int Roll<TRow, TRules>(IReadOnlyList<TRow> rows, Random rng, TRules rules, Span<byte> gainGroup, Span<byte> gainTier, uint level = 1, uint rewardPermille = 1000)
         where TRow : ITierDropRow
         where TRules : struct, ITierDropRules
     {
@@ -105,7 +134,8 @@ public static class TierDrops
         for (int i = 0; i < rows.Count && gained < gainGroup.Length; ++i)
         {
             TRow r = rows[i];
-            if (rng.Next(1000) >= (int)r.ChancePermille)
+            if (level < r.MinLevel || level > r.MaxLevel) continue;
+            if (rng.Next(1000) >= (int)MonsterRewardPolicy.ScaleChance(r.ChancePermille, rewardPermille))
                 continue;
 
             uint group = r.Group;

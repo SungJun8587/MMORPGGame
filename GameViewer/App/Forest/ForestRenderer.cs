@@ -254,7 +254,7 @@ namespace GameViewer.App.Forest
             Gl.FramebufferTexture2D(Gl.FRAMEBUFFER, Gl.COLOR_ATTACHMENT0, Gl.TEXTURE_2D, _postColor, 0);
             if (Gl.CheckFramebufferStatus(Gl.FRAMEBUFFER) != Gl.FRAMEBUFFER_COMPLETE) throw new InvalidOperationException("후처리 FBO 가 완성되지 않았습니다.");
             Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0);
-            if (_pixels.Length != w * h * 4) _pixels = new byte[w * h * 4];
+            if (_pixels.Length != w * h * 4) _pixels = GC.AllocateUninitializedArray<byte>(checked(w * h * 4), pinned: true);
         }
 
         private void FreeTargets()
@@ -412,8 +412,7 @@ namespace GameViewer.App.Forest
 
             // 5) 읽기
             Gl.PixelStorei(Gl.PACK_ALIGNMENT, 1);
-            GCHandle hp = GCHandle.Alloc(_pixels, GCHandleType.Pinned);
-            try { Gl.ReadPixels(0, 0, w, h, Gl.BGRA, Gl.UNSIGNED_BYTE, hp.AddrOfPinnedObject()); } finally { hp.Free(); }
+            Gl.ReadPixels(0, 0, w, h, Gl.BGRA, Gl.UNSIGNED_BYTE, Marshal.UnsafeAddrOfPinnedArrayElement(_pixels, 0));
             Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0);
             Check("frame");
         }

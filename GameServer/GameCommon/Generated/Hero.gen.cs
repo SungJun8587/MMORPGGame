@@ -25,6 +25,14 @@ namespace Game.Generated
 		public int MaxMp { get; set; }
 		public int HpRegen { get; set; }
 		public int MpRegen { get; set; }
+		public int AccuracyBonus { get; set; }
+		public int Evasion { get; set; }
+		public int CriticalChance { get; set; }
+		public int CriticalResistance { get; set; }
+		public int CriticalBonus { get; set; }
+		public int ArmorPenetration { get; set; }
+		public int DamageReduction { get; set; }
+		public int LevelPenaltyPerLevel { get; set; }
 
 		/// <summary>헤더의 [min..max]를 벗어난 값을 errors에 덧붙인다.</summary>
 		public void Validate(string where, List<string> errors)
@@ -37,6 +45,14 @@ namespace Game.Generated
 			if( this.MaxMp < 0 ) errors.Add(where + ".MaxMp=" + this.MaxMp + " (허용 범위 0..)");
 			if( this.HpRegen < 0 ) errors.Add(where + ".HpRegen=" + this.HpRegen + " (허용 범위 0..)");
 			if( this.MpRegen < 0 ) errors.Add(where + ".MpRegen=" + this.MpRegen + " (허용 범위 0..)");
+			if( this.AccuracyBonus < 0 || this.AccuracyBonus > 1000 ) errors.Add(where + ".AccuracyBonus=" + this.AccuracyBonus + " (허용 범위 0..1000)");
+			if( this.Evasion < 0 || this.Evasion > 1000 ) errors.Add(where + ".Evasion=" + this.Evasion + " (허용 범위 0..1000)");
+			if( this.CriticalChance < 0 || this.CriticalChance > 1000 ) errors.Add(where + ".CriticalChance=" + this.CriticalChance + " (허용 범위 0..1000)");
+			if( this.CriticalResistance < 0 || this.CriticalResistance > 1000 ) errors.Add(where + ".CriticalResistance=" + this.CriticalResistance + " (허용 범위 0..1000)");
+			if( this.CriticalBonus < 0 || this.CriticalBonus > 3000 ) errors.Add(where + ".CriticalBonus=" + this.CriticalBonus + " (허용 범위 0..3000)");
+			if( this.ArmorPenetration < 0 || this.ArmorPenetration > 1000 ) errors.Add(where + ".ArmorPenetration=" + this.ArmorPenetration + " (허용 범위 0..1000)");
+			if( this.DamageReduction < 0 || this.DamageReduction > 1000 ) errors.Add(where + ".DamageReduction=" + this.DamageReduction + " (허용 범위 0..1000)");
+			if( this.LevelPenaltyPerLevel < 0 || this.LevelPenaltyPerLevel > 1000 ) errors.Add(where + ".LevelPenaltyPerLevel=" + this.LevelPenaltyPerLevel + " (허용 범위 0..1000)");
 		}
 	}
 

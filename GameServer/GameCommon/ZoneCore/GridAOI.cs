@@ -190,11 +190,17 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
         int cx = entity._aoiNode.CellIdx % _cols;
         int cy = entity._aoiNode.CellIdx / _cols;
 
-        for (int y = Math.Max(cy - _view, 0); y <= Math.Min(cy + _view, _rows - 1); ++y)
+        int x0 = Math.Max(cx - _view, 0);
+        int x1 = Math.Min(cx + _view, _cols - 1);
+        int y0 = Math.Max(cy - _view, 0);
+        int y1 = Math.Min(cy + _view, _rows - 1);
+
+        for (int y = y0; y <= y1; ++y)
         {
-            for (int x = Math.Max(cx - _view, 0); x <= Math.Min(cx + _view, _cols - 1); ++x)
+            int row = y * _cols; // Init limits total cells to MaxCells.
+            for (int x = x0; x <= x1; ++x)
             {
-                AoiCell<TEntity>? cell = _cells[(long)y * _cols + x];
+                AoiCell<TEntity>? cell = _cells[row + x];
                 if (cell == null)
                     continue;
                 VisitList(cell.Watchers, entity, fn);
@@ -218,9 +224,10 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
 
         for (int y = y0; y <= y1; ++y)
         {
+            int row = y * _cols;
             for (int x = x0; x <= x1; ++x)
             {
-                AoiCell<TEntity>? cell = _cells[(long)y * _cols + x];
+                AoiCell<TEntity>? cell = _cells[row + x];
                 if (cell == null)
                     continue;
                 VisitInRadius(cell.Watchers, center, radiusSq, fn);
@@ -234,8 +241,9 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
     {
         for (int i = 0; i < list.Count; ++i)
         {
-            if (!ReferenceEquals(list[i], self))
-                fn(list[i]);
+            TEntity candidate = list[i];
+            if (!ReferenceEquals(candidate, self))
+                fn(candidate);
         }
     }
 
@@ -243,8 +251,9 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
     {
         for (int i = 0; i < list.Count; ++i)
         {
-            if (Vec2.DistanceSq(list[i]._pos, center) <= radiusSq)
-                fn(list[i]);
+            TEntity candidate = list[i];
+            if (Vec2.DistanceSq(candidate._pos, center) <= radiusSq)
+                fn(candidate);
         }
     }
 

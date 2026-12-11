@@ -7,7 +7,15 @@
       "AttackPermille": 30,
       "DefensePermille": 0,
       "HpPermille": 0,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 0,
@@ -16,7 +24,15 @@
       "AttackPermille": 60,
       "DefensePermille": 0,
       "HpPermille": 0,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 0,
@@ -25,7 +41,15 @@
       "AttackPermille": 100,
       "DefensePermille": 0,
       "HpPermille": 0,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 0,
@@ -34,7 +58,15 @@
       "AttackPermille": 150,
       "DefensePermille": 0,
       "HpPermille": 0,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 0,
@@ -43,7 +75,15 @@
       "AttackPermille": 210,
       "DefensePermille": 0,
       "HpPermille": 0,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 0,
@@ -52,7 +92,15 @@
       "AttackPermille": 260,
       "DefensePermille": 0,
       "HpPermille": 0,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 1,
@@ -61,7 +109,15 @@
       "AttackPermille": 0,
       "DefensePermille": 18,
       "HpPermille": 36,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 1,
@@ -70,7 +126,15 @@
       "AttackPermille": 0,
       "DefensePermille": 36,
       "HpPermille": 72,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 1,
@@ -79,7 +143,15 @@
       "AttackPermille": 0,
       "DefensePermille": 60,
       "HpPermille": 120,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 1,
@@ -88,7 +160,15 @@
       "AttackPermille": 0,
       "DefensePermille": 90,
       "HpPermille": 180,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 1,
@@ -97,7 +177,15 @@
       "AttackPermille": 0,
       "DefensePermille": 126,
       "HpPermille": 252,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 1,
@@ -106,7 +194,15 @@
       "AttackPermille": 0,
       "DefensePermille": 156,
       "HpPermille": 312,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 2,
@@ -115,7 +211,15 @@
       "AttackPermille": 0,
       "DefensePermille": 24,
       "HpPermille": 12,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 2,
@@ -124,7 +228,15 @@
       "AttackPermille": 0,
       "DefensePermille": 48,
       "HpPermille": 24,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 2,
@@ -133,7 +245,15 @@
       "AttackPermille": 0,
       "DefensePermille": 80,
       "HpPermille": 40,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 2,
@@ -142,7 +262,15 @@
       "AttackPermille": 0,
       "DefensePermille": 120,
       "HpPermille": 60,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 2,
@@ -151,7 +279,15 @@
       "AttackPermille": 0,
       "DefensePermille": 168,
       "HpPermille": 84,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 2,
@@ -160,7 +296,15 @@
       "AttackPermille": 0,
       "DefensePermille": 208,
       "HpPermille": 104,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 3,
@@ -169,7 +313,15 @@
       "AttackPermille": 0,
       "DefensePermille": 15,
       "HpPermille": 0,
-      "MpPermille": 24
+      "MpPermille": 24,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 3,
@@ -178,7 +330,15 @@
       "AttackPermille": 0,
       "DefensePermille": 30,
       "HpPermille": 0,
-      "MpPermille": 48
+      "MpPermille": 48,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 3,
@@ -187,7 +347,15 @@
       "AttackPermille": 0,
       "DefensePermille": 50,
       "HpPermille": 0,
-      "MpPermille": 80
+      "MpPermille": 80,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 3,
@@ -196,7 +364,15 @@
       "AttackPermille": 0,
       "DefensePermille": 75,
       "HpPermille": 0,
-      "MpPermille": 120
+      "MpPermille": 120,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 3,
@@ -205,7 +381,15 @@
       "AttackPermille": 0,
       "DefensePermille": 105,
       "HpPermille": 0,
-      "MpPermille": 168
+      "MpPermille": 168,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 3,
@@ -214,7 +398,15 @@
       "AttackPermille": 0,
       "DefensePermille": 130,
       "HpPermille": 0,
-      "MpPermille": 208
+      "MpPermille": 208,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 4,
@@ -223,7 +415,15 @@
       "AttackPermille": 15,
       "DefensePermille": 0,
       "HpPermille": 9,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 4,
@@ -232,7 +432,15 @@
       "AttackPermille": 30,
       "DefensePermille": 0,
       "HpPermille": 18,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 4,
@@ -241,7 +449,15 @@
       "AttackPermille": 50,
       "DefensePermille": 0,
       "HpPermille": 30,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 4,
@@ -250,7 +466,15 @@
       "AttackPermille": 75,
       "DefensePermille": 0,
       "HpPermille": 45,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 4,
@@ -259,7 +483,15 @@
       "AttackPermille": 105,
       "DefensePermille": 0,
       "HpPermille": 63,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Slot": 4,
@@ -268,7 +500,15 @@
       "AttackPermille": 130,
       "DefensePermille": 0,
       "HpPermille": 78,
-      "MpPermille": 0
+      "MpPermille": 0,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     }
   ]
 }

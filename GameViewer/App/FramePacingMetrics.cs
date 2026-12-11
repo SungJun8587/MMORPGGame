@@ -1,0 +1,67 @@
+﻿using System;
+using System.Diagnostics;
+using System.Globalization;
+
+namespace GameViewer.App
+{
+    // UI-thread-only sampling; bounded buffers and no per-frame allocations.
+    internal sealed class FramePacingMetrics
+    {
+        private readonly bool _enabled = GameViewer.Core.Config.EngineConfig.Current.Diagnostics.EnablePerformanceLog;
+        private readonly double[] _intervals = new double[512];
+        private int _count, _frames, _over20, _over33;
+        private long _last, _window, _allocated, _skipped;
+        private int _over50, _over250;
+        private int _gc0, _gc1, _gc2;
+        private double _tick, _render, _queue, _max;
+        private static double Ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
+        public void Reset()
+        {
+            _count = _frames = _over20 = _over33 = _over50 = _over250 = 0;
+            _skipped = 0;
+            _last = _window = 0;
+            _allocated = GC.GetAllocatedBytesForCurrentThread();
+            _gc0 = GC.CollectionCount(0);
+            _gc1 = GC.CollectionCount(1);
+            _gc2 = GC.CollectionCount(2);
+            _tick = _render = _queue = _max = 0;
+        }
+        public void Sample(long start, long queued, long tickEnd, long end, long skipped)
+        {
+            if (!_enabled) return;
+            if (_window == 0) { Reset(); _window = start; }
+            _skipped += skipped;
+            if (_last != 0)
+            {
+                double ms = Ms(start - _last);
+                _intervals[_count++] = ms;
+                _max = Math.Max(_max, ms);
+                if (ms > 20) ++_over20;
+                if (ms > 33.333) ++_over33;
+                if (ms > 50) ++_over50;
+                if (ms > 250) ++_over250;
+            }
+            _last = start;
+            ++_frames;
+            _tick += Ms(tickEnd - start);
+            _render += Ms(end - tickEnd);
+            _queue += Ms(start - queued);
+            double elapsed = Ms(start - _window);
+            if (_count < 1 || (elapsed < 2000 && _count < _intervals.Length)) return;
+            Array.Sort(_intervals, 0, _count);
+            double p95 = _intervals[Math.Max(0, (int)Math.Ceiling(_count * .95) - 1)];
+            double p99 = _intervals[Math.Max(0, (int)Math.Ceiling(_count * .99) - 1)];
+            int tail = Math.Max(1, (int)Math.Ceiling(_count * .01));
+            double slow = 0;
+            for (int i = _count - tail; i < _count; i++) slow += _intervals[i];
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - _allocated;
+            int gc0 = GC.CollectionCount(0) - _gc0;
+            int gc1 = GC.CollectionCount(1) - _gc1;
+            int gc2 = GC.CollectionCount(2) - _gc2;
+            GameCanvas.WritePerformanceLog(FormattableString.Invariant(
+                $"PACING samples={_count} fps={1000 * _count / elapsed:F1} low1={1000 * tail / slow:F1} p95Ms={p95:F2} p99Ms={p99:F2} maxMs={_max:F2} tickAvgMs={_tick / _frames:F2} paintUpdateAvgMs={_render / _frames:F2} queueAvgMs={_queue / _frames:F2} over20={_over20} over33={_over33} over50={_over50} over250={_over250} skipped={_skipped} uiAllocBytes={allocated} uiAllocKiBPerSec={allocated / 1024.0 * 1000 / elapsed:F1} gc0={gc0} gc1={gc1} gc2={gc2}"));
+            Reset();
+            _window = _last = start;
+        }
+    }
+}

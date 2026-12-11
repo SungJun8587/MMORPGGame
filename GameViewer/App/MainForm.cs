@@ -3,6 +3,8 @@
 //***************************************************************************
 using System;
 using System.Drawing;
+using System.Diagnostics;
+using System.Threading;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using GameViewer.Core;
@@ -12,13 +14,25 @@ namespace GameViewer.App
     public sealed class MainForm : Form
     {
         private readonly GameCanvas _canvas;
-        private readonly Timer _timer = new Timer();
+        private readonly ManualResetEvent _stop = new ManualResetEvent(false);
+        private Thread _frameThread;
+        private int _pending;
+        private int _targetFps;
+        private int _minimized;
+        private long _queuedAt;
+        private long _skipped;
+        private readonly Action _frameCallback;
+        private bool _periodRaised;
+        private bool _stopped;
+        private readonly FramePacingMetrics _metrics = new FramePacingMetrics();
         private readonly ViewerConfig _cfg;
         private readonly bool _demo;
 
         public MainForm(ViewerConfig cfg, StartupLoader loader, bool demo)
         {
             _cfg = cfg; _demo = demo;
+            _targetFps = Math.Clamp(GameViewer.Core.Config.EngineConfig.Current.Graphics.TargetFrameRate, 30, 144);
+            _frameCallback = DispatchFrame;
             Text = BuildTitle();
             {
                 // 설정한 크기가 작업 영역(작업 표시줄 제외)의 90% 를 넘으면 그 안으로 줄인다.
@@ -43,45 +57,88 @@ namespace GameViewer.App
             _canvas.Dock = DockStyle.Fill;
             Controls.Add(_canvas);
 
-            // Windows 의 폼 타이머는 약 15.6ms 단위로만 깨어나서 Interval 16 이면 31ms(약 32fps)로 굳는다.
-            // 짧게(8ms) 걸어 두고, 너무 일찍 들어온 틱은 건너뛰어 약 16ms 간격(60fps 상한)을 지킨다.
-            _timer.Interval = 8;
-            _paceSw.Start();
-            _timer.Tick += delegate { RunFrame(); };
-            _timer.Start();
-            try { timeBeginPeriod(1); } catch (Exception) { }
-            Shown += delegate { _canvas.Focus(); _canvas.Invalidate(); };
+            Shown += delegate
+            {
+                _canvas.Focus(); _canvas.Invalidate();
+                if (_frameThread != null || _stopped) return;
+                try { _periodRaised = timeBeginPeriod(1) == 0; } catch (Exception) { }
+                _frameThread = new Thread(FrameLoop) { IsBackground = true, Name = "GameViewer.FramePacer" };
+                _frameThread.Start();
+            };
             Activated += delegate { _canvas.Invalidate(); };
-            Resize += delegate { _canvas.ObserveRenderState(); if (WindowState != FormWindowState.Minimized) _canvas.Invalidate(); };
+            Resize += delegate { Volatile.Write(ref _minimized, WindowState == FormWindowState.Minimized ? 1 : 0); _canvas.ObserveRenderState(); if (WindowState != FormWindowState.Minimized) _canvas.Invalidate(); };
         }
 
         [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint ms);
         [DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint ms);
 
-        private bool _inFrame;
-        private void RunFrame()
+        // Absolute deadlines avoid accumulating timer rounding errors. Only one UI callback may be queued.
+        private void FrameLoop()
         {
-            if (_inFrame || IsDisposed || _canvas.IsDisposed) return;
-            long t = _paceSw.ElapsedMilliseconds;
-            if (t - _lastTickMs < 14) return;
-            _lastTickMs = t;
-            _inFrame = true;
-            try
+            double period = 0;
+            double next = Stopwatch.GetTimestamp();
+            while (!_stop.WaitOne(0))
             {
-                _canvas.Tick();
-                if (WindowState != FormWindowState.Minimized && _canvas.Visible && _canvas.IsHandleCreated)
+                long now = Stopwatch.GetTimestamp();
+                double desired = Stopwatch.Frequency / (double)(Volatile.Read(ref _minimized) != 0 ? 30 : _targetFps);
+                if (period != desired) { period = desired; next = now; }
+                if (now < next)
                 {
-                    _canvas.Invalidate();
-                    _canvas.Update();
+                    double remainingMs = (next - now) * 1000.0 / Stopwatch.Frequency;
+                    // Sleep for the coarse part; yield near the deadline rather than rounding up.
+                    if (remainingMs >= 1.5)
+                    {
+                        if (_stop.WaitOne(Math.Max(1, (int)Math.Floor(remainingMs - 0.5)))) break;
+                    }
+                    else Thread.Yield();
+                    continue;
                 }
-                if ((_ticks++ & 31) == 0) Text = BuildTitle();
+                long due = (long)Math.Floor((now - next) / period) + 1;
+                next += due * period;
+                if (due > 1) Interlocked.Add(ref _skipped, due - 1);
+                if (Interlocked.CompareExchange(ref _pending, 1, 0) != 0)
+                {
+                    Interlocked.Increment(ref _skipped);
+                    continue;
+                }
+                Interlocked.Exchange(ref _queuedAt, now);
+                try
+                {
+                    BeginInvoke(_frameCallback);
+                }
+                catch (InvalidOperationException)
+                {
+                    Interlocked.Exchange(ref _pending, 0);
+                    break;
+                }
             }
-            finally { _inFrame = false; }
+        }
+
+        private void DispatchFrame()
+        {
+            try { if (!_stopped) RunFrame(Interlocked.Read(ref _queuedAt)); }
+            finally { Interlocked.Exchange(ref _pending, 0); }
         }
 
         private int _ticks;
-        private readonly System.Diagnostics.Stopwatch _paceSw = new System.Diagnostics.Stopwatch();
-        private long _lastTickMs = -100;
+        private void RunFrame(long queued)
+        {
+            if (IsDisposed || _canvas.IsDisposed) return;
+            long start = Stopwatch.GetTimestamp();
+            _canvas.Tick();
+            long tickEnd = Stopwatch.GetTimestamp();
+            bool visible = WindowState != FormWindowState.Minimized && _canvas.Visible && _canvas.IsHandleCreated;
+            if (visible)
+            {
+                _canvas.Invalidate();
+                _canvas.Update();
+            }
+            long end = Stopwatch.GetTimestamp();
+            long skipped = Interlocked.Exchange(ref _skipped, 0);
+            if (visible) _metrics.Sample(start, queued, tickEnd, end, skipped);
+            else _metrics.Reset();
+            if ((_ticks++ & 31) == 0) Text = BuildTitle();
+        }
 
         private string BuildTitle()
         {
@@ -91,7 +148,14 @@ namespace GameViewer.App
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { _timer.Stop(); _timer.Dispose(); try { timeEndPeriod(1); } catch (Exception) { } }
+            if (disposing && !_stopped)
+            {
+                _stopped = true;
+                _stop.Set();
+                _frameThread?.Join(); // Worker only posts asynchronously; it never waits for the UI.
+                _stop.Dispose();
+                if (_periodRaised) { try { timeEndPeriod(1); } catch (Exception) { } }
+            }
             base.Dispose(disposing);
         }
     }

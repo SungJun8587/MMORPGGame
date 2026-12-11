@@ -302,12 +302,12 @@ namespace GameViewer.App.Render
             if (!worldLoading) ForestNote(g, w, h);
 
             float bw = Math.Max(1f, Math.Min(worldLoading ? 780f : 640f, w - 120f)), bh = worldLoading ? 18f : 14f, x = (w - bw) / 2f, y = h * 0.62f;
-            float ba = Ease((age - 0.35f) / 0.7f);                                       // 막대와 안내도 따라서 나타난다
+            float ba = worldLoading ? 1f : Ease((age - 0.35f) / 0.7f);                                       // 막대와 안내도 따라서 나타난다
             LoadingBar(g, x, y + (1f - ba) * 14f, bw, bh, shown, label, now, ba);
             LoadingTip(g, w, y + 44f + (1f - ba) * 14f, now, ba);
             LoadingCredit(g, w, h, ba);
 
-            float black = 1f - Ease(age / 0.8f);                                         // 검은 화면에서 서서히 밝아진다
+            float black = worldLoading ? 0f : 1f - Ease(age / 0.8f);                                         // 검은 화면에서 서서히 밝아진다
             if (black > 0.01f) g.FillRectangle(_res.Brush((int)(255 * black), 0, 0, 0), 0, 0, w, h);
         }
 

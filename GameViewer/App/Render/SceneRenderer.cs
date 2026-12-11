@@ -37,11 +37,14 @@ namespace GameViewer.App.Render
         }
         public int GroundRebuilds { get { return _ground.Rebuilds; } }
         private void Lap(int i) { PartMs[i] += _sw.Elapsed.TotalMilliseconds; _sw.Restart(); }
+        public bool CollisionDebug { get; set; }
         private readonly WorldRenderer _world;
         private MapScene _mapScene;                 // 이 존의 맵 파일 장면(없으면 null: 기존 절차적 지형)
         private Game.MapCore.MapFile _mapOf;        // _mapScene 을 만든 맵(데이터가 바뀌면 다시 만든다)
         private bool _mapFirstFrame;
         internal bool VisibleGroundReady => _mapScene == null || _mapScene.VisibleGroundReady;
+        internal (int Ready, int Total) VisibleGroundCounts() =>
+            _mapScene?.VisibleGroundCounts() ?? (Ready: 0, Total: 0);
         public bool MapActive { get { return _mapScene != null; } }
         // Use only the scene belonging to the current map (never stale zone data).
         internal ValleyWalkPreview InputValley(ViewerSession session)
@@ -120,7 +123,9 @@ namespace GameViewer.App.Render
                 Lap(0);
                 _ground.DrawBorderTrees(g, v, _world.Props, _world.Biome, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY); Lap(1);
             }
-            _world.DrawScene(g, s, v, now); Lap(2);
+            _world.DrawScene(g, s, v, now);
+            if (CollisionDebug && _mapScene != null) DrawCollisionDebug(g, s, v, now);
+            Lap(2);
             v.MapPerfActive = _mapScene != null;
             v.MapCandidateCount = _mapScene?.LastCandidateCount ?? 0;
             v.MapVisibleCount = _mapScene?.LastVisibleCount ?? 0;
@@ -143,6 +148,68 @@ namespace GameViewer.App.Render
         }
 
         /// <summary>보스 등장 착지(화면 흔들림 + 번쩍임)와 페이즈 변신(번쩍임)의 합. 보스는 보통 한 마리라 전체를 훑어도 싸다.</summary>
+        private void DrawCollisionDebug(IGfx g, ViewerSession s, ViewState v, long now)
+        {
+            const float margin = NavigationGrid.DefaultMargin;
+            var raw = Res.Pen(230, 255, 70, 70, 2f);
+            var expanded = Res.Pen(220, 255, 185, 40, 1f);
+            var fill = Res.Brush(55, 255, 50, 50);
+            var route = Res.Pen(245, 100, 255, 100, 2f);
+            foreach (var row in s.Data.Blocks)
+            {
+                float x = row.IsCircle ? row.X-row.R : row.X;
+                float y = row.IsCircle ? row.Y-row.R : row.Y;
+                float w = row.IsCircle ? row.R*2 : row.W;
+                float h = row.IsCircle ? row.R*2 : row.H;
+                if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(w) || !float.IsFinite(h) || w <= 0 || h <= 0) continue;
+                float l = v.ToScreenX(x-margin), t = v.ToScreenY(y-margin);
+                float r = v.ToScreenX(x+w+margin), b = v.ToScreenY(y+h+margin);
+                if (r < 0 || b < 0 || l > v.Width || t > v.Height) continue;
+                float a = v.ToScreenX(x), c = v.ToScreenY(y);
+                float d = v.ToScreenX(x+w), e = v.ToScreenY(y+h);
+                if (row.IsCircle)
+                {
+                    g.FillEllipse(fill,a,c,d-a,e-c);
+                    DebugEllipse(g,raw,a,c,d,e);
+                    DebugEllipse(g,expanded,l,t,r,b);
+                }
+                else
+                {
+                    g.FillRectangle(fill,a,c,d-a,e-c);
+                    DebugRect(g,raw,a,c,d,e);
+                    DebugRect(g,expanded,l,t,r,b);
+                }
+            }
+            if (s.SelfPos(now, out float px, out float py))
+            {
+                float x = v.ToScreenX(px), y = v.ToScreenY(py);
+                for (int i=0; i<s.DebugPathCount; ++i)
+                {
+                    var p = s.DebugPathPoint(i);
+                    float nx=v.ToScreenX(p.X), ny=v.ToScreenY(p.Y);
+                    g.DrawLine(route,x,y,nx,ny);
+                    g.FillEllipse(Res.Brush(240,100,255,100),nx-3,ny-3,6,6);
+                    x=nx; y=ny;
+                }
+            }
+            if (v.HasMouse && float.IsFinite(v.MouseWorldX) && float.IsFinite(v.MouseWorldY))
+            {
+                bool? blocked=s.DebugBlocked(v.MouseWorldX,v.MouseWorldY);
+                var pen=blocked==true ? raw : blocked==false ? route : expanded;
+                float x=v.ToScreenX(v.MouseWorldX), y=v.ToScreenY(v.MouseWorldY);
+                g.DrawLine(pen,x-8,y,x+8,y); g.DrawLine(pen,x,y-8,x,y+8);
+            }
+        }
+        private static void DebugRect(IGfx g, Pen p,float l,float t,float r,float b)
+        {
+            g.DrawLine(p,l,t,r,t); g.DrawLine(p,r,t,r,b);
+            g.DrawLine(p,r,b,l,b); g.DrawLine(p,l,b,l,t);
+        }
+        private static void DebugEllipse(IGfx g, Pen p,float l,float t,float r,float b)
+        {
+            g.DrawArc(p,l,t,r-l,b-t,0,360);
+        }
+
         private static void BossStage(ViewerSession s, long now, out float land, out float flash, out int r, out int gg, out int b)
         {
             land = 0f; flash = 0f; r = 255; gg = 240; b = 220;

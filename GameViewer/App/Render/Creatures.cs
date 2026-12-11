@@ -56,7 +56,16 @@ namespace GameViewer.App.Render
         private static float MonsterVisualScale(Entity e)
         {
             if (!e.IsMonster || e.IsBoss || ZoneTheme.CurrentZoneId != 1) return 1f;
-            return e.TemplateId == 1 || e.TemplateId == 29 ? 1.8f : 1.5f;
+            // ML11A-2: additional visual scale relative to the existing Zone1 size.
+            // Shared by sprite and 3D rendering; does not alter server collision.
+            return e.TemplateId switch
+            {
+                1 or 29 => 1.8f * 1.35f,
+                2 => 1.5f * 1.7f,
+                25 => 1.5f * 1.5f,
+                26 or 27 => 1.5f * 1.4f,
+                _ => 1.5f
+            };
         }
 
         public static Look LookOf(Entity e)
@@ -238,7 +247,8 @@ namespace GameViewer.App.Render
         private bool Draw3D(IGfx g, Entity e, ModelSpec spec, Look look, ViewState v, long now, float sx, float sy, bool hurt)
         {
             double renderScale = v.Scale * (e.IsPlayer && !e.IsMonster && ZoneTheme.CurrentZoneId == 1 && v.Settings.Quality == GfxQuality.High ? 1.25 : 1.0);
-            Bitmap bmp = MonsterGl.Frame(e, spec, look.H, renderScale, now, hurt, !e.IsMonster && e.Id == LocalHeroId ? WeaponEnhance : 0, !e.IsMonster && e.Id == LocalHeroId ? WeaponTier : 0);
+            Bitmap bmp = MonsterGl.Frame(e, spec, look.H, renderScale, now, hurt, !e.IsMonster && e.Id == LocalHeroId ? WeaponEnhance : 0, !e.IsMonster && e.Id == LocalHeroId ? WeaponTier : 0,
+                e.IsMonster && e.Id != v.SelectedId && e.Id != v.HoverId);
             if (bmp == null) return false;
             float cw = MonsterCamera.CellWorld(look.H) * (float)v.Scale;
             float hop = e.Dead ? 0f : HoverOf(e, now, false, 0f);          // 걷는 동작은 뼈대 애니메이션이 하므로 통통거림은 빼고 날아다니는 부유만

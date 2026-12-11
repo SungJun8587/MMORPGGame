@@ -44,6 +44,7 @@ public struct ZoneStats
     public ulong RejectedJobs;      // 큐 포화/정지로 거부된 Post 수
     public ulong LastTickUs;        // 마지막 틱 처리 시간(us)
     public ulong MaxTickUs;         // 시작 후 최대 틱 처리 시간(us)
+    public ulong InboxUs, TimerUs, SimulationUs; // Cumulative phase wall-clock microseconds.
     public ulong TickAllocatedBytes; // Cumulative managed allocations on the zone thread during ticks.
     public ulong TotalTickUs;       // 시작 후 틱 처리 시간 합계(us). 평균 = TotalTickUs / TickCount
     public ulong[]? TickBuckets;    // 틱 처리 시간 분포. Zone.TickBucketEdgesUs 경계로 나눈 TickBucketCount개 구간의 틱 수 (마지막 구간은 마지막 경계 이상)
@@ -71,6 +72,7 @@ public class Zone : IDisposable
     public const int TickBucketCount = 7;
 
     private readonly long[] _tickBuckets = new long[TickBucketCount];   // 구간별 틱 수 (존 스레드만 쓰고 다른 스레드는 Volatile.Read로 읽는다)
+    private long _inboxUs, _timerUs, _simulationUs;
     private long _tickAllocatedBytes;
     private long _totalTickUs;                                          // 틱 처리 시간 합계
     private readonly ZoneConfig _config;                // 생성 설정
@@ -333,6 +335,9 @@ public class Zone : IDisposable
             RejectedJobs = (ulong)Volatile.Read(ref _rejectedJobs),
             LastTickUs = (ulong)Volatile.Read(ref _lastTickUs),
             MaxTickUs = (ulong)Volatile.Read(ref _maxTickUs),
+            InboxUs = (ulong)Volatile.Read(ref _inboxUs),
+            TimerUs = (ulong)Volatile.Read(ref _timerUs),
+            SimulationUs = (ulong)Volatile.Read(ref _simulationUs),
             TickAllocatedBytes = (ulong)Volatile.Read(ref _tickAllocatedBytes),
             TotalTickUs = (ulong)Volatile.Read(ref _totalTickUs),
             TickBuckets = SnapshotTickBuckets(),
@@ -448,6 +453,8 @@ public class Zone : IDisposable
         _threadAlive = false;       // 마지막에 내린다: 이후부터 외부 스레드가 존 상태를 만질 수 있다
     }
 
+    private static long PhaseUs(long start, long end) => (long)((end - start) * (1_000_000.0 / Stopwatch.Frequency));
+
     /// <summary>한 틱을 실행한다. 논리 시간을 먼저 전진시킨 뒤 입력 처리 -> 타이머 -> 시뮬레이션 순으로 진행한다.</summary>
     private void RunTick()
     {
@@ -457,13 +464,21 @@ public class Zone : IDisposable
         ulong nowMs = NowMs + _config.TickIntervalMs;
         Volatile.Write(ref _nowMs, (long)nowMs);
 
+        long inboxStart = Stopwatch.GetTimestamp();
         DrainInbox(_config.MaxJobsPerTick);
         if (_config.MaxJobsPerTick != 0 && _drainPos < _drainBuf.Count)
             Interlocked.Increment(ref _budgetLimitedTicks);
 
+        long timerStart = Stopwatch.GetTimestamp();
         _timers.RunDue(nowMs, _runJobFn);
 
+        long simulationStart = Stopwatch.GetTimestamp();
         Guarded("OnUpdate", _updateFn);
+        long simulationEnd = Stopwatch.GetTimestamp();
+
+        Volatile.Write(ref _inboxUs, _inboxUs + PhaseUs(inboxStart, timerStart));
+        Volatile.Write(ref _timerUs, _timerUs + PhaseUs(timerStart, simulationStart));
+        Volatile.Write(ref _simulationUs, _simulationUs + PhaseUs(simulationStart, simulationEnd));
 
         long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
         Volatile.Write(ref _tickAllocatedBytes, _tickAllocatedBytes + allocated);

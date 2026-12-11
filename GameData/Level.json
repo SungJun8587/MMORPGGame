@@ -3,502 +3,1302 @@
     {
       "Level": 1,
       "ExpToNext": 100,
-      "StatPercent": 100
+      "StatPercent": 100,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 2,
       "ExpToNext": 348,
-      "StatPercent": 106
+      "StatPercent": 106,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 3,
       "ExpToNext": 722,
-      "StatPercent": 112
+      "StatPercent": 112,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 4,
       "ExpToNext": 1213,
-      "StatPercent": 118
+      "StatPercent": 118,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 5,
       "ExpToNext": 1812,
-      "StatPercent": 124
+      "StatPercent": 124,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 6,
       "ExpToNext": 2516,
-      "StatPercent": 130
+      "StatPercent": 130,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 7,
       "ExpToNext": 3320,
-      "StatPercent": 136
+      "StatPercent": 136,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 8,
       "ExpToNext": 4222,
-      "StatPercent": 142
+      "StatPercent": 142,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 9,
       "ExpToNext": 5220,
-      "StatPercent": 148
+      "StatPercent": 148,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 10,
       "ExpToNext": 6310,
-      "StatPercent": 154
+      "StatPercent": 154,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 11,
       "ExpToNext": 7490,
-      "StatPercent": 160
+      "StatPercent": 160,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 12,
       "ExpToNext": 8760,
-      "StatPercent": 166
+      "StatPercent": 166,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 13,
       "ExpToNext": 10118,
-      "StatPercent": 172
+      "StatPercent": 172,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 14,
       "ExpToNext": 11562,
-      "StatPercent": 178
+      "StatPercent": 178,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 15,
       "ExpToNext": 13091,
-      "StatPercent": 184
+      "StatPercent": 184,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 16,
       "ExpToNext": 14703,
-      "StatPercent": 190
+      "StatPercent": 190,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 17,
       "ExpToNext": 16399,
-      "StatPercent": 196
+      "StatPercent": 196,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 18,
       "ExpToNext": 18176,
-      "StatPercent": 202
+      "StatPercent": 202,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 19,
       "ExpToNext": 20033,
-      "StatPercent": 208
+      "StatPercent": 208,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 20,
       "ExpToNext": 21971,
-      "StatPercent": 214
+      "StatPercent": 214,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 21,
       "ExpToNext": 23988,
-      "StatPercent": 220
+      "StatPercent": 220,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 22,
       "ExpToNext": 26083,
-      "StatPercent": 226
+      "StatPercent": 226,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 23,
       "ExpToNext": 28256,
-      "StatPercent": 232
+      "StatPercent": 232,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 24,
       "ExpToNext": 30506,
-      "StatPercent": 238
+      "StatPercent": 238,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 25,
       "ExpToNext": 32832,
-      "StatPercent": 244
+      "StatPercent": 244,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 26,
       "ExpToNext": 35233,
-      "StatPercent": 250
+      "StatPercent": 250,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 27,
       "ExpToNext": 37710,
-      "StatPercent": 256
+      "StatPercent": 256,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 28,
       "ExpToNext": 40261,
-      "StatPercent": 262
+      "StatPercent": 262,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 29,
       "ExpToNext": 42886,
-      "StatPercent": 268
+      "StatPercent": 268,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 30,
       "ExpToNext": 45585,
-      "StatPercent": 274
+      "StatPercent": 274,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 31,
       "ExpToNext": 48356,
-      "StatPercent": 280
+      "StatPercent": 280,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 32,
       "ExpToNext": 51200,
-      "StatPercent": 286
+      "StatPercent": 286,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 33,
       "ExpToNext": 54116,
-      "StatPercent": 292
+      "StatPercent": 292,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 34,
       "ExpToNext": 57103,
-      "StatPercent": 298
+      "StatPercent": 298,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 35,
       "ExpToNext": 60162,
-      "StatPercent": 304
+      "StatPercent": 304,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 36,
       "ExpToNext": 63291,
-      "StatPercent": 310
+      "StatPercent": 310,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 37,
       "ExpToNext": 66491,
-      "StatPercent": 316
+      "StatPercent": 316,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 38,
       "ExpToNext": 69761,
-      "StatPercent": 322
+      "StatPercent": 322,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 39,
       "ExpToNext": 73100,
-      "StatPercent": 328
+      "StatPercent": 328,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 40,
       "ExpToNext": 76508,
-      "StatPercent": 334
+      "StatPercent": 334,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 41,
       "ExpToNext": 79985,
-      "StatPercent": 340
+      "StatPercent": 340,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 42,
       "ExpToNext": 83531,
-      "StatPercent": 346
+      "StatPercent": 346,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 43,
       "ExpToNext": 87145,
-      "StatPercent": 352
+      "StatPercent": 352,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 44,
       "ExpToNext": 90827,
-      "StatPercent": 358
+      "StatPercent": 358,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 45,
       "ExpToNext": 94576,
-      "StatPercent": 364
+      "StatPercent": 364,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 46,
       "ExpToNext": 98393,
-      "StatPercent": 370
+      "StatPercent": 370,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 47,
       "ExpToNext": 102277,
-      "StatPercent": 376
+      "StatPercent": 376,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 48,
       "ExpToNext": 106227,
-      "StatPercent": 382
+      "StatPercent": 382,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 49,
       "ExpToNext": 110243,
-      "StatPercent": 388
+      "StatPercent": 388,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 50,
       "ExpToNext": 114653,
-      "StatPercent": 394
+      "StatPercent": 394,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 51,
       "ExpToNext": 119423,
-      "StatPercent": 399
+      "StatPercent": 399,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 52,
       "ExpToNext": 124487,
-      "StatPercent": 404
+      "StatPercent": 404,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 53,
       "ExpToNext": 129865,
-      "StatPercent": 409
+      "StatPercent": 409,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 54,
       "ExpToNext": 135579,
-      "StatPercent": 414
+      "StatPercent": 414,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 55,
       "ExpToNext": 141653,
-      "StatPercent": 419
+      "StatPercent": 419,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 56,
       "ExpToNext": 148112,
-      "StatPercent": 424
+      "StatPercent": 424,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 57,
       "ExpToNext": 154984,
-      "StatPercent": 429
+      "StatPercent": 429,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 58,
       "ExpToNext": 162299,
-      "StatPercent": 434
+      "StatPercent": 434,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 59,
       "ExpToNext": 170089,
-      "StatPercent": 439
+      "StatPercent": 439,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 60,
       "ExpToNext": 178389,
-      "StatPercent": 444
+      "StatPercent": 444,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 61,
       "ExpToNext": 187237,
-      "StatPercent": 449
+      "StatPercent": 449,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 62,
       "ExpToNext": 196674,
-      "StatPercent": 454
+      "StatPercent": 454,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 63,
       "ExpToNext": 206744,
-      "StatPercent": 459
+      "StatPercent": 459,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 64,
       "ExpToNext": 217495,
-      "StatPercent": 464
+      "StatPercent": 464,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 65,
       "ExpToNext": 228979,
-      "StatPercent": 469
+      "StatPercent": 469,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 66,
       "ExpToNext": 241252,
-      "StatPercent": 474
+      "StatPercent": 474,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 67,
       "ExpToNext": 254376,
-      "StatPercent": 479
+      "StatPercent": 479,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 68,
       "ExpToNext": 268418,
-      "StatPercent": 484
+      "StatPercent": 484,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 69,
       "ExpToNext": 283449,
-      "StatPercent": 489
+      "StatPercent": 489,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 70,
       "ExpToNext": 299549,
-      "StatPercent": 494
+      "StatPercent": 494,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 71,
       "ExpToNext": 316803,
-      "StatPercent": 499
+      "StatPercent": 499,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 72,
       "ExpToNext": 335304,
-      "StatPercent": 504
+      "StatPercent": 504,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 73,
       "ExpToNext": 355154,
-      "StatPercent": 509
+      "StatPercent": 509,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 74,
       "ExpToNext": 376463,
-      "StatPercent": 514
+      "StatPercent": 514,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 75,
       "ExpToNext": 399352,
-      "StatPercent": 519
+      "StatPercent": 519,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 76,
       "ExpToNext": 423952,
-      "StatPercent": 523
+      "StatPercent": 523,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 77,
       "ExpToNext": 450407,
-      "StatPercent": 527
+      "StatPercent": 527,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 78,
       "ExpToNext": 478873,
-      "StatPercent": 531
+      "StatPercent": 531,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 79,
       "ExpToNext": 509521,
-      "StatPercent": 535
+      "StatPercent": 535,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 80,
       "ExpToNext": 542538,
-      "StatPercent": 539
+      "StatPercent": 539,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 81,
       "ExpToNext": 578128,
-      "StatPercent": 543
+      "StatPercent": 543,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 82,
       "ExpToNext": 616516,
-      "StatPercent": 547
+      "StatPercent": 547,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 83,
       "ExpToNext": 657946,
-      "StatPercent": 551
+      "StatPercent": 551,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 84,
       "ExpToNext": 702686,
-      "StatPercent": 555
+      "StatPercent": 555,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 85,
       "ExpToNext": 751031,
-      "StatPercent": 559
+      "StatPercent": 559,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 86,
       "ExpToNext": 803303,
-      "StatPercent": 563
+      "StatPercent": 563,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 87,
       "ExpToNext": 859856,
-      "StatPercent": 567
+      "StatPercent": 567,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 88,
       "ExpToNext": 921078,
-      "StatPercent": 571
+      "StatPercent": 571,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 89,
       "ExpToNext": 987396,
-      "StatPercent": 575
+      "StatPercent": 575,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 90,
       "ExpToNext": 1059278,
-      "StatPercent": 579
+      "StatPercent": 579,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 91,
       "ExpToNext": 1137241,
-      "StatPercent": 583
+      "StatPercent": 583,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 92,
       "ExpToNext": 1221852,
-      "StatPercent": 587
+      "StatPercent": 587,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 93,
       "ExpToNext": 1313735,
-      "StatPercent": 591
+      "StatPercent": 591,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 94,
       "ExpToNext": 1413579,
-      "StatPercent": 595
+      "StatPercent": 595,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 95,
       "ExpToNext": 1522142,
-      "StatPercent": 599
+      "StatPercent": 599,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 96,
       "ExpToNext": 1640260,
-      "StatPercent": 603
+      "StatPercent": 603,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 97,
       "ExpToNext": 1768856,
-      "StatPercent": 607
+      "StatPercent": 607,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 98,
       "ExpToNext": 1908949,
-      "StatPercent": 611
+      "StatPercent": 611,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 99,
       "ExpToNext": 2061665,
-      "StatPercent": 615
+      "StatPercent": 615,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     },
     {
       "Level": 100,
       "ExpToNext": 0,
-      "StatPercent": 619
+      "StatPercent": 619,
+      "AccuracyBonus": 0,
+      "Evasion": 0,
+      "CriticalChance": 0,
+      "CriticalResistance": 0,
+      "CriticalBonus": 0,
+      "ArmorPenetration": 0,
+      "DamageReduction": 0,
+      "LevelPenaltyPerLevel": 0
     }
   ]
 }

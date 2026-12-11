@@ -64,19 +64,36 @@ public class Monster : ZoneEntity
     /// <param name="system">AI 시스템</param>
     /// <param name="anchor">스폰 중심점</param>
     /// <param name="spawnRadius">스폰 반경</param>
-    public Monster(ulong id, MonsterTemplate tmpl, MonsterSystem? system, Vec2 anchor, float spawnRadius)
+    public Monster(ulong id, MonsterTemplate tmpl, MonsterSystem? system, Vec2 anchor, float spawnRadius, MonsterLevelStat? levelStat = null, MonsterGrade grade = MonsterGrade.Normal)
         : base(id, EntityType.Monster)
     {
         _tmpl = tmpl;
         _system = system;
         _anchor = anchor;
         _spawnRadius = spawnRadius;
-        SetCombatStats(tmpl.Stats);
-        SetSpeed(tmpl.Speed);
+        LevelStat = levelStat;
+        Grade = grade;
+        var stats = tmpl.Stats;
+        if (levelStat != null)
+        {
+            stats.MaxHp = levelStat.MaxHp;
+            stats.Attack = levelStat.Attack;
+            stats.Defense = levelStat.Defense;
+            levelStat.Extended.AddTo(ref stats);
+            if (levelStat.AttackRange > 0) stats.AttackRange = levelStat.AttackRange;
+            if (levelStat.AttackIntervalMs > 0) stats.AttackIntervalMs = levelStat.AttackIntervalMs;
+        }
+        SetCombatStats(stats);
+        SetSpeed(levelStat is { Speed: > 0 } ? levelStat.Speed : tmpl.Speed);
     }
 
     /// <summary>몬스터 템플릿.</summary>
     public MonsterTemplate Template => _tmpl;
+    public MonsterGrade Grade { get; }
+    internal uint SpawnRespawnMs { get; set; }
+    public MonsterLevelStat? LevelStat { get; }
+    public override uint CombatLevel => Level;
+    public uint Level => LevelStat?.Level ?? _tmpl.Level;
 
     /// <summary>스폰 중심점. 부활 위치는 이 점을 중심으로 한 반경 안에서 정해진다.</summary>
     public Vec2 Anchor => _anchor;

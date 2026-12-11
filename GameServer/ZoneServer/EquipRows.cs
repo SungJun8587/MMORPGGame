@@ -12,6 +12,14 @@ public sealed class EquipRow
 {
     public const string FileName = "Equip.json";
 
+    public int AccuracyBonus { get; set; }
+    public int Evasion { get; set; }
+    public int CriticalChance { get; set; }
+    public int CriticalResistance { get; set; }
+    public int CriticalBonus { get; set; }
+    public int ArmorPenetration { get; set; }
+    public int DamageReduction { get; set; }
+    public int LevelPenaltyPerLevel { get; set; }
     public uint Slot { get; set; }                  // 부위 번호(0 무기, 1 갑옷, 2 투구, 3 신발, 4 장갑)
     public uint Tier { get; set; }                  // 단계(1~6)
     public string Name { get; set; } = string.Empty;
@@ -42,7 +50,7 @@ public sealed class EquipData
     /// <summary>장비 한 칸을 더한다. 범위를 벗어난 부위/단계, 빈 이름, 큰 보너스, 같은 칸의 중복, 같은 부위에서 단계가 오르는데 보너스가 줄어드는 경우는 거절.</summary>
     public bool Add(EquipRow r)
     {
-        if (r.Slot >= Slots || r.Tier < 1 || r.Tier > MaxTier || r.Name.Length == 0
+        if (!new ExtendedCombatStats(r.AccuracyBonus, r.Evasion, r.CriticalChance, r.CriticalResistance, r.CriticalBonus, r.ArmorPenetration, r.DamageReduction, r.LevelPenaltyPerLevel).IsValid || r.Slot >= Slots || r.Tier < 1 || r.Tier > MaxTier || r.Name.Length == 0
             || r.AttackPermille > MaxPermille || r.DefensePermille > MaxPermille || r.HpPermille > MaxPermille || r.MpPermille > MaxPermille)
             return false;
         int s = (int)r.Slot, t = (int)r.Tier;
@@ -80,6 +88,7 @@ public sealed class EquipData
             EquipRow? r = Find((uint)slot, worn[slot]);
             if (r == null)
                 continue;
+            new ExtendedCombatStats(r.AccuracyBonus, r.Evasion, r.CriticalChance, r.CriticalResistance, r.CriticalBonus, r.ArmorPenetration, r.DamageReduction, r.LevelPenaltyPerLevel).AddTo(ref s);
             uint boost = table != null && slot < enhance.Length ? table.BonusOf(enhance[slot]) : 0u;
             atk += EnhanceData.Scale(r.AttackPermille, boost);
             def += EnhanceData.Scale(r.DefensePermille, boost);
@@ -104,6 +113,9 @@ public sealed class EquipDropRow : ITierDropRow
     public uint Slot { get; set; }                  // 부위 번호(0~4) 또는 AnySlot
     public uint Tier { get; set; }                  // 단계(1~6)
     public uint ChancePermille { get; set; }        // 1..1000
+
+    public uint MinLevel { get; set; } = 1;
+    public uint MaxLevel { get; set; } = 100;
 
     uint ITierDropRow.Group => Slot;
 }

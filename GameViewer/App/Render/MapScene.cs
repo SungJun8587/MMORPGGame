@@ -31,8 +31,8 @@ namespace GameViewer.App.Render
     {
         private const int KeepChunks = 40;                  // 평소에 들고 있는 청크 비트맵 수(청크 하나 = 512x512 x 4바이트 = 1MB)
         private const int MaxChunks = 120;                  // 보이는 청크가 이보다 많으면(아주 멀리 축소) 청크를 굽지 않고 개요 그림으로만 그린다(메모리 상한)
-        private const double VisibleBudgetMs = 10.0;        // 프레임당 보이는 청크를 굽는 데 쓰는 시간(최소 한 덩어리는 굽는다)
-        private const double FirstBudgetMs = 60.0;          // 존에 들어선 첫 프레임은 지면이 비지 않게 더 쓴다
+        private const double VisibleBudgetMs = 10.0;        // 사전 로딩을 시작할 수 있는 DrawGround 경과 시간 기준
+        // Synchronous fallback bakes at most one visible chunk per DrawGround call.
         private const float FadeAlpha = 0.45f;              // 영웅이 뒤에 설 때 오브젝트의 불투명도
 
         private readonly MapFile _map;
@@ -100,6 +100,8 @@ namespace GameViewer.App.Render
         private readonly Dictionary<long, Baked> _previewChunks = new Dictionary<long, Baked>();
         private readonly Dictionary<ushort, int[]> _previewTiles = new Dictionary<ushort, int[]>();
         private long _tick;
+        private float _previousGroundX, _previousGroundY;
+        private bool _hasGroundCenter;
         private int _chunksX, _chunksY;
         private readonly int _terrainTilePx;
         private readonly int _terrainKeepChunks;
@@ -633,11 +635,29 @@ namespace GameViewer.App.Render
             ("village_decor_grove_flower_village_mixed_bed", 336.44f, 232.45f),
         };
 
+        // ML11E: clear the north meadow without changing other Zone1 scenery.
+        private bool HideNorthMeadowProp(MapObject o)
+        {
+            if (_map.ZoneId != 1 || o.X < 180f || o.X > 350f || o.Y < 0f || o.Y > 60f) return false;
+            switch (o.Template)
+            {
+                case "sign":
+                case "crate":
+                case "rock_k3":
+                case "tree_s1":
+                case "pine_k3":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         private void TestCandidate(int i, float x0, float y0, float x1, float y1, List<int> into)
         {
             if (_seen[i] == _queryStamp) return;
             _seen[i] = _queryStamp;
             LastCandidateCount++;
+            if (HideNorthMeadowProp(_map.Objects[i])) return;
             if (_svEnabled && _map.ZoneId == 1)
             {
                 var obj = _map.Objects[i];
@@ -994,7 +1014,7 @@ namespace GameViewer.App.Render
         }
 
         /// <summary>
-        /// 보이는 지면을 그린다. 보이는 청크는 시간 예산(프레임당 약 10ms, 첫 프레임 60ms) 안에서 모두 굽고, 못 구운 곳과 아주 멀리 축소해 청크가 너무 많은 때는
+        /// 보이는 지면을 그린다. 동기 경로는 호출당 중앙에 가까운 청크 하나만 굽고, 못 구운 곳과 아주 멀리 축소해 청크가 너무 많은 때는
         /// 개요 그림(칸당 1픽셀)을 바탕으로 깔아 빈칸이 보이지 않게 한다. 남는 시간에는 화면 바로 바깥 청크를 하나 미리 굽는다.
         /// </summary>
         public void DrawEnvironmentGround(IGfx g, ViewState v, long now, WeatherState weather, Entity me = null, PetFollow pet = null)
@@ -1681,11 +1701,12 @@ namespace GameViewer.App.Render
         private Bitmap[] _svSourceLakeFrames;
         private Task<Bitmap[]> _svSourceLakeLoad;
         private bool _svSourceLakeAttempted;
-        private static Bitmap[] LoadSvSourceLake(string directory)
+        private RectangleF? _svSourceLakeBounds;
+        private static Bitmap[] LoadSvSourceLake(string directory, bool legacy)
         {
             var frames = new Bitmap[17];
             try {
-                for (int i=0;i<16;i++) {
+                for (int i=0;legacy && i<16;i++) {
                     using var src = new Bitmap(Path.Combine(directory, "FlowFrames", $"{i:D2}.png"));
                     if (src.Width != 512 || src.Height != 320) throw new InvalidDataException("Invalid source lake frame");
                     frames[i] = src.Clone(new Rectangle(0,0,src.Width,src.Height), PixelFormat.Format32bppArgb);
@@ -1700,12 +1721,25 @@ namespace GameViewer.App.Render
         }
         private void DrawSvSourceLake(IGfx g, ViewState v, long now)
         {
-            const float x=294f, y=102f, w=64f, h=40f;
+            string directory=Path.Combine(Path.GetDirectoryName(_svDir), "WaterfallSourceLake");
+            if (!_svSourceLakeBounds.HasValue) {
+                var bounds = new RectangleF(294f,102f,64f,40f);
+                try {
+                    using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(directory,"Landscape.json")));
+                    var root = doc.RootElement;
+                    var candidate = new RectangleF(root.GetProperty("X").GetSingle(),root.GetProperty("Y").GetSingle(),root.GetProperty("Width").GetSingle(),root.GetProperty("Height").GetSingle());
+                    if (!float.IsFinite(candidate.X) || !float.IsFinite(candidate.Y) || !float.IsFinite(candidate.Width) || !float.IsFinite(candidate.Height) || candidate.Width <= 0 || candidate.Height <= 0) throw new InvalidDataException("Invalid lake bounds");
+                    bounds = candidate;
+                } catch (Exception ex) { LandscapeDiagnostics.Write("SV lake bounds fallback: " + ex.Message); }
+                _svSourceLakeBounds = bounds;
+            }
+            var area = _svSourceLakeBounds.Value;
+            float x=area.X,y=area.Y,w=area.Width,h=area.Height;
+            bool legacy = area == new RectangleF(294f,102f,64f,40f);
             float l=v.ToScreenX(x), t=v.ToScreenY(y), r=v.ToScreenX(x+w), b=v.ToScreenY(y+h);
             if (!_svSourceLakeAttempted && r>=-320 && b>=-320 && l<=v.Width+320 && t<=v.Height+320) {
                 _svSourceLakeAttempted=true;
-                string directory=Path.Combine(Path.GetDirectoryName(_svDir), "WaterfallSourceLake");
-                _svSourceLakeLoad=Task.Run(() => LoadSvSourceLake(directory));
+                _svSourceLakeLoad=Task.Run(() => LoadSvSourceLake(directory, legacy));
             }
             if (_svSourceLakeLoad != null && _svSourceLakeLoad.IsCompleted) {
                 if (_svSourceLakeLoad.Status == TaskStatus.RanToCompletion) _svSourceLakeFrames=_svSourceLakeLoad.Result;
@@ -1722,7 +1756,7 @@ namespace GameViewer.App.Render
                     _svGpuEmpty ??= new Bitmap(1,1,PixelFormat.Format32bppArgb);
                     if (_svSourceLakeGpu.TryDraw(g, _svSourceLakeFrames[16], _svGpuEmpty, l,t,r-l,b-t, Environment.TickCount64, v.Settings.Quality == GfxQuality.High, preserveAspect: true, fitScreen: true)) return;
                 }
-                g.DrawImage(_svSourceLakeFrames[index],l,t,r-l,b-t);
+                if (_svSourceLakeFrames[index] != null) g.DrawImage(_svSourceLakeFrames[index],l,t,r-l,b-t);
             }
             finally { g.CompositingMode=mode; }
         }
@@ -2305,6 +2339,12 @@ namespace GameViewer.App.Render
         }
 
         internal bool VisibleGroundReady { get; private set; }
+        private int _visibleBaseReady, _visibleBaseTotal;
+        internal (int Ready, int Total) VisibleGroundCounts()
+        {
+            var landscape = _landscape?.VisibleChunkCounts() ?? (Ready: 0, Total: 0);
+            return (_visibleBaseReady + landscape.Ready, _visibleBaseTotal + landscape.Total);
+        }
 
         public void DrawGround(IGfx g, ViewState v, bool firstFrame)
         {
@@ -2313,6 +2353,7 @@ namespace GameViewer.App.Render
             int x0 = Math.Max(0, (int)Math.Floor(wx0 / cw)), x1 = Math.Min(_chunksX - 1, (int)Math.Floor(wx1 / cw));
             int y0 = Math.Max(0, (int)Math.Floor(wy0 / cw)), y1 = Math.Min(_chunksY - 1, (int)Math.Floor(wy1 / cw));
             VisibleGroundReady = false;
+            _visibleBaseReady = _visibleBaseTotal = 0;
             ++_tick;
             if (g is ISvImageCacheRelease imageCache &&
                 (_sceneImageCache == null || !_sceneImageCache.TryGetTarget(out var previousCache) || !ReferenceEquals(previousCache, imageCache)))
@@ -2332,33 +2373,45 @@ namespace GameViewer.App.Render
             }        // 너무 멀리 축소: 개요 그림만
 
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            double budget = firstFrame ? FirstBudgetMs : VisibleBudgetMs;
+            double budget = VisibleBudgetMs;
             bool bakedAny = false, holes = false;
+            // Zone1 uses the existing preview fallback; its authored layers are
+            // the blocking work. Other zones count required baked terrain.
+            if (!spring && !previewOnly && !_terrainFailed) _visibleBaseTotal = visible;
+            int missing = 0;
             int nearestX = -1, nearestY = -1;
             float nearestDistance = float.MaxValue;
             float centerX = (wx0 + wx1) * .5f / cw, centerY = (wy0 + wy1) * .5f / cw;
+            float leadX = _hasGroundCenter ? Math.Clamp((centerX - _previousGroundX) * 8f, -1f, 1f) : 0f;
+            float leadY = _hasGroundCenter ? Math.Clamp((centerY - _previousGroundY) * 8f, -1f, 1f) : 0f;
+            _previousGroundX = centerX; _previousGroundY = centerY; _hasGroundCenter = true;
             for (int cy = y0; cy <= y1; ++cy)
                 for (int cx = x0; cx <= x1; ++cx)
                 {
                     long key = ((long)cy << 32) | (uint)cx;
-                    if (_chunks.ContainsKey(key)) continue;
+                    if (_chunks.ContainsKey(key)) { if (_visibleBaseTotal > 0) ++_visibleBaseReady; continue; }
                     if (previewOnly || firstFrame || _terrainFailed) { holes = true; continue; }
-                    if (_asyncTerrain)
-                    {
-                        float dx = cx + .5f - centerX, dy = cy + .5f - centerY;
-                        float distance = dx * dx + dy * dy;
-                        if (distance < nearestDistance) { nearestDistance = distance; nearestX = cx; nearestY = cy; }
-                        holes = true; continue;
-                    }
-                    double spent = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-                    if (bakedAny && spent >= budget) { holes = true; continue; }
-                    _chunks[key] = new Baked { Bmp = Bake(cx, cy) };
-                    bakedAny = true;
+                    float dx = cx + .5f - centerX, dy = cy + .5f - centerY;
+                    float distance = dx * dx + dy * dy;
+                    if (distance < nearestDistance) { nearestDistance = distance; nearestX = cx; nearestY = cy; }
+                    ++missing;
                 }
             if (nearestX >= 0)
             {
-                try { QueueTerrain(nearestX, nearestY); }
-                catch (Exception ex) { _terrainFailed = true; System.Diagnostics.Trace.TraceError("Terrain queue failed: {0}", ex); }
+                if (_asyncTerrain)
+                {
+                    holes = true;
+                    try { QueueTerrain(nearestX, nearestY); }
+                    catch (Exception ex) { _terrainFailed = true; System.Diagnostics.Trace.TraceError("Terrain queue failed: {0}", ex); }
+                }
+                else
+                {
+                    long key = ((long)nearestY << 32) | (uint)nearestX;
+                    _chunks[key] = new Baked { Bmp = Bake(nearestX, nearestY) };
+                    bakedAny = true;
+                    if (_visibleBaseTotal > 0) ++_visibleBaseReady;
+                    holes |= missing > 1;
+                }
             }
             VisibleGroundReady = (!holes || spring || previewOnly || _terrainFailed) && (_landscape == null || _landscape.VisibleReady);
             if (holes && !spring) MapOverview.DrawRegion(g, _map, v);                       // 못 구운 청크가 있으면 바탕 그림 위에 구운 청크를 덮는다
@@ -2412,22 +2465,27 @@ namespace GameViewer.App.Render
             // 남는 시간에 화면 바로 바깥 청크를 하나 미리 굽는다(걸어 들어갈 때 갑자기 나타나지 않게)
             int keep = _terrainTilePx == MapBaker.TilePx ? Math.Min(MaxChunks + 32, Math.Max(KeepChunks, visible + 36)) : Math.Min(_terrainMaxChunks + Math.Max(1, _terrainKeepChunks / 2), Math.Max(_terrainKeepChunks, visible + Math.Max(1, _terrainKeepChunks / 2)));
             double used = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-            if (!previewOnly && !firstFrame && !_terrainFailed && !holes && !bakedAny && used < budget && _chunks.Count < keep)
+            if (_asyncTerrain && _pendingTerrain == null && !previewOnly && !firstFrame && !_terrainFailed && !holes && !bakedAny && used < budget && _chunks.Count < keep)
             {
-                bool done = false;
-                for (int cy = Math.Max(0, y0 - 1); cy <= Math.Min(_chunksY - 1, y1 + 1) && !done; ++cy)
-                    for (int cx = Math.Max(0, x0 - 1); cx <= Math.Min(_chunksX - 1, x1 + 1) && !done; ++cx)
+                // Prefer the next chunk in the direction of camera travel.
+                int nextX = -1, nextY = -1;
+                float best = float.MaxValue;
+                for (int cy = Math.Max(0, y0 - 1); cy <= Math.Min(_chunksY - 1, y1 + 1); ++cy)
+                    for (int cx = Math.Max(0, x0 - 1); cx <= Math.Min(_chunksX - 1, x1 + 1); ++cx)
                     {
                         long key = ((long)cy << 32) | (uint)cx;
                         if (_chunks.ContainsKey(key)) continue;
-                        if (_asyncTerrain)
-                        {
-                            try { QueueTerrain(cx, cy); }
-                            catch (Exception ex) { _terrainFailed = true; System.Diagnostics.Trace.TraceError("Terrain prefetch failed: {0}", ex); }
-                        }
-                        else _chunks[key] = new Baked { Bmp = Bake(cx, cy), Used = _tick - 1 };
-                        done = true;
+                        float dx = cx + .5f - centerX - leadX;
+                        float dy = cy + .5f - centerY - leadY;
+                        float score = dx * dx + dy * dy;
+                        if (score < best) { best = score; nextX = cx; nextY = cy; }
                     }
+                // Never start speculative synchronous baking on the render thread.
+                if (nextX >= 0)
+                {
+                    try { QueueTerrain(nextX, nextY); }
+                    catch (Exception ex) { _terrainFailed = true; System.Diagnostics.Trace.TraceError("Terrain prefetch failed: {0}", ex); }
+                }
             }
             Trim(keep);
             TrimPreviews(64);
@@ -2903,6 +2961,7 @@ namespace GameViewer.App.Render
         public void DrawObject(IGfx g, ViewState v, int index, Entity me, long now)
         {
             MapObject o = _map.Objects[index];
+            if (HideNorthMeadowProp(o)) return;
             ObjectTemplate t;
             if (!_map.Templates.TryGetValue(o.Template, out t)) return;
             string sprite = t.Sprite;
@@ -3617,6 +3676,7 @@ namespace GameViewer.App.Render
         public void DrawFoundationShadow(IGfx g, ViewState v, int index)
         {
             MapObject o = _map.Objects[index];
+            if (HideNorthMeadowProp(o)) return;
             if (!_map.Templates.TryGetValue(o.Template, out var t) || !HasFoundation(t.Sprite)) return;
             float w = t.Width * o.Scale, h = t.Height * o.Scale;
             if (w <= 0f || h <= 0f || w * v.Scale < 3 || h * v.Scale < 3) return;
@@ -3752,6 +3812,7 @@ namespace GameViewer.App.Render
         public void DrawNaturalContact(IGfx g, ViewState v, int index)
         {
             MapObject o = _map.Objects[index];
+            if (HideNorthMeadowProp(o)) return;
             if (!_map.Templates.TryGetValue(o.Template, out var t) || !HasNaturalContact(t.Sprite)) return;
             float w = t.Width * o.Scale, h = t.Height * o.Scale;
             BambooVisualSize(t, o, ref w, ref h);
@@ -4198,7 +4259,7 @@ namespace GameViewer.App.Render
             }
             _svSourceLakeGpu?.Dispose(); _svSourceLakeGpu=null;
             if (_svSourceLakeFrames != null) foreach (var img in _svSourceLakeFrames) ReleaseSceneImage(img);
-            _svSourceLakeFrames=null; _svSourceLakeAttempted=false;
+            _svSourceLakeFrames=null; _svSourceLakeAttempted=false; _svSourceLakeBounds=null;
             if (_svSourceLakeLoad != null) {
                 _ = _svSourceLakeLoad.ContinueWith(task => {
                     if (task.Status == TaskStatus.RanToCompletion) foreach (var frame in task.Result) frame?.Dispose();
@@ -4340,7 +4401,7 @@ void main(){
             try {
                 if(_ctx==null) Init(water,fall); else _ctx.EnsureCurrent();
                 if(_bitmap==null || _w!=tw || _h!=th) {
-                    _bitmap=new Bitmap(tw,th,PixelFormat.Format32bppPArgb); _pixels=new byte[tw*th*4]; _w=tw; _h=th;
+                    _bitmap=new Bitmap(tw,th,PixelFormat.Format32bppPArgb); _pixels=GC.AllocateUninitializedArray<byte>(checked(tw*th*4), pinned: true); _w=tw; _h=th;
                     Gl.BindTexture(Gl.TEXTURE_2D,_color); Filter(); Gl.TexImage2D(Gl.TEXTURE_2D,0,(int)Gl.RGBA8,tw,th,0,Gl.RGBA,Gl.UNSIGNED_BYTE,IntPtr.Zero);
                     Gl.BindFramebuffer(Gl.FRAMEBUFFER,_fbo); Gl.FramebufferTexture2D(Gl.FRAMEBUFFER,Gl.COLOR_ATTACHMENT0,Gl.TEXTURE_2D,_color,0);
                     if(Gl.CheckFramebufferStatus(Gl.FRAMEBUFFER)!=Gl.FRAMEBUFFER_COMPLETE) throw new InvalidOperationException("Lotus FBO incomplete");
@@ -4351,7 +4412,7 @@ void main(){
                 Gl.ActiveTexture(Gl.TEXTURE0+1u); Gl.BindTexture(Gl.TEXTURE_2D,_fall); Gl.Uniform1i(Loc("uFall"),1);
                 Gl.Uniform1f(Loc("uTime"),(float)(now/1000.0%(100*Math.PI))); Gl.Uniform1i(Loc("uHigh"),high?1:0);
                 Gl.DrawArrays(Gl.TRIANGLE_STRIP,0,4); Gl.ReadBuffer(Gl.COLOR_ATTACHMENT0); Gl.PixelStorei(Gl.PACK_ALIGNMENT,1);
-                var pin=GCHandle.Alloc(_pixels,GCHandleType.Pinned); try { Gl.ReadPixels(0,0,tw,th,Gl.BGRA,Gl.UNSIGNED_BYTE,pin.AddrOfPinnedObject()); } finally { pin.Free(); }
+                Gl.ReadPixels(0,0,tw,th,Gl.BGRA,Gl.UNSIGNED_BYTE,Marshal.UnsafeAddrOfPinnedArrayElement(_pixels, 0));
                 if(Gl.GetError()!=0) throw new InvalidOperationException("Lotus GL error");
                 var bd=_bitmap.LockBits(new Rectangle(0,0,tw,th),ImageLockMode.WriteOnly,PixelFormat.Format32bppPArgb);
                 try { for(int i=0;i<th;i++) Marshal.Copy(_pixels,(th-1-i)*tw*4,IntPtr.Add(bd.Scan0,i*bd.Stride),tw*4); } finally { _bitmap.UnlockBits(bd); }

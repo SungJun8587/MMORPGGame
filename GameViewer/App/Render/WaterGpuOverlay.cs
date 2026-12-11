@@ -212,7 +212,7 @@ void main() {
             try {
                 if(_ctx==null) Init(mask,mw,mh,reflection); else _ctx.EnsureCurrent();
                 float scale=Math.Min(high ? 0.75f : 0.5f,(high ? 1024f : 768f)/Math.Max(sw,sh)); int w=Math.Max(1,(int)(sw*scale)),h=Math.Max(1,(int)(sh*scale));
-                if(_bitmap==null || w!=_w || h!=_h){ _bitmap?.Dispose(); _bitmap=new Bitmap(w,h,PixelFormat.Format32bppPArgb); _pixels=new byte[checked(w*h*4)]; _w=w;_h=h;
+                if(_bitmap==null || w!=_w || h!=_h){ _bitmap?.Dispose(); _bitmap=new Bitmap(w,h,PixelFormat.Format32bppPArgb); _pixels=GC.AllocateUninitializedArray<byte>(checked(w*h*4), pinned: true); _w=w;_h=h;
                     Gl.BindTexture(Gl.TEXTURE_2D,_color); Filter(); Gl.TexImage2D(Gl.TEXTURE_2D,0,(int)Gl.RGBA8,w,h,0,Gl.RGBA,Gl.UNSIGNED_BYTE,IntPtr.Zero);
                     Gl.BindFramebuffer(Gl.FRAMEBUFFER,_fbo); Gl.FramebufferTexture2D(Gl.FRAMEBUFFER,Gl.COLOR_ATTACHMENT0,Gl.TEXTURE_2D,_color,0);
                     if(Gl.CheckFramebufferStatus(Gl.FRAMEBUFFER)!=Gl.FRAMEBUFFER_COMPLETE) throw new InvalidOperationException("Water FBO incomplete"); }
@@ -223,7 +223,7 @@ void main() {
                 Gl.Uniform4f(Loc("uActors"),mx,my,pxActor,pyActor);
                 Gl.Uniform1i(Loc("uWaterMask"),0); Gl.Uniform2f(Loc("uMaskSize"),mw,mh); Gl.Uniform1f(Loc("uTileSize"),tile); Gl.Uniform1f(Loc("uTime"),(float)(now/1000.0%(200*Math.PI))); Gl.Uniform1i(Loc("uQuality"),high?2:1); Gl.Uniform1f(Loc("uLight"),Math.Clamp((1f-.35f*rain-.45f*storm)*(1f-.55f*night),.2f,1f)); Gl.Uniform1f(Loc("uRain"),rain); Gl.Uniform1f(Loc("uStorm"),storm); Gl.Uniform4f(Loc("uWorldRect"),wx,wy,ww,wh);
                 Gl.DrawArrays(Gl.TRIANGLE_STRIP,0,4); Gl.ReadBuffer(Gl.COLOR_ATTACHMENT0); Gl.PixelStorei(Gl.PACK_ALIGNMENT,1);
-                var pin=GCHandle.Alloc(_pixels,GCHandleType.Pinned); try { Gl.ReadPixels(0,0,w,h,Gl.BGRA,Gl.UNSIGNED_BYTE,pin.AddrOfPinnedObject()); } finally { pin.Free(); }
+                Gl.ReadPixels(0,0,w,h,Gl.BGRA,Gl.UNSIGNED_BYTE,Marshal.UnsafeAddrOfPinnedArrayElement(_pixels, 0));
                 if(Gl.GetError()!=0) throw new InvalidOperationException("Water GL error");
                 var bd=_bitmap.LockBits(new Rectangle(0,0,w,h),ImageLockMode.WriteOnly,PixelFormat.Format32bppPArgb);
                 try { for(int y=0;y<h;y++) Marshal.Copy(_pixels,(h-1-y)*w*4,IntPtr.Add(bd.Scan0,y*bd.Stride),w*4); } finally { _bitmap.UnlockBits(bd); }

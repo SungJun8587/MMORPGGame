@@ -38,6 +38,7 @@ public sealed class ZonePlayer : ZoneEntity
     public uint HeroId { get; }
 
     /// <summary>레벨(1~). 존 스레드에서만 바꾼다. 영웅 능력치에 레벨 배율이 곱해진다.</summary>
+    public override uint CombatLevel => Level;
     public uint Level { get; internal set; } = 1;
 
     /// <summary>현재 레벨에서 쌓은 경험치. 최대 레벨이면 0.</summary>

@@ -1,0 +1,10 @@
+Excel 1153 duplicates 0
+Server 1153 duplicates 0
+Client 1153 duplicates 0
+Excel/server left-only 0 right-only 0
+Server/client left-only 0 right-only 0
+/tmp/ml10btest/GameData/Block.json 5a6173b8c69bb6477166876364d56ee9f1bf4bd1068135e2b9838245d98bb8ba
+/tmp/ml10btest/GameData/Block.json 5a6173b8c69bb6477166876364d56ee9f1bf4bd1068135e2b9838245d98bb8ba
+blocked server/client 31028 31028 different cells 0
+first differences []
+point [349, 231] server/client blocked 0 0

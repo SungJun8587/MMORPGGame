@@ -16,6 +16,7 @@ namespace Game.ZoneCore;
 /// </summary>
 public sealed class MonsterTemplate
 {
+    public uint Level = 1;
     public uint Id;                                     // 템플릿 ID (유일)
     public string Name = string.Empty;                  // 이름 (UTF-8, 로그/디버깅용)
     public CombatStats Stats = CombatStats.Default;     // 전투 능력치
@@ -30,6 +31,11 @@ public sealed class MonsterTemplate
 /// <summary>몬스터 스폰 지점. 기획 데이터의 Spawn 시트 한 행에 대응한다.</summary>
 public struct SpawnEntry
 {
+    public uint RespawnMs; // 0: template default
+    public uint Grade;
+    public uint GradeChancePermille;
+    public uint MinLevel;
+    public uint MaxLevel;
     public uint ZoneId;         // 스폰될 존 ID
     public uint MonsterId;      // 몬스터 템플릿 ID
     public uint Count;          // 마릿수
@@ -42,8 +48,69 @@ public struct SpawnEntry
 /// 몬스터 템플릿과 스폰 테이블 모음. 로드가 끝나면 변경하지 않으며, 존들이 같은 인스턴스를 공유한다.
 /// Validate()는 값 범위와 테이블 간 참조(스폰 -> 템플릿)를 검사하며, 통과해야 서버가 구동된다.
 /// </summary>
+public sealed record MonsterLevelStat(uint Level, int MaxHp, int Attack, int Defense, uint Exp, uint GoldPermille = 1000, float AttackRange = 0, uint AttackIntervalMs = 0, float Speed = 0, ExtendedCombatStats Extended = default);
+
+public enum MonsterGrade : uint { Normal, Enhanced, Elite, Rare, MiniBoss, Boss }
+public sealed record MonsterGradeStat(uint Grade, uint Hp, uint Attack, uint Defense, uint Exp, uint Gold, uint Range = 1000, uint AttackSpeed = 1000, uint MoveSpeed = 1000, ExtendedCombatStats ExtendedScale = default);
+
 public sealed class MonsterData
 {
+    private readonly Dictionary<uint, MonsterGradeStat> _grades = new();
+    private readonly HashSet<uint> _nativeBosses = new();
+    private readonly Dictionary<(uint, uint, MonsterGrade), MonsterLevelStat> _graded = new();
+    public bool AddGrade(MonsterGradeStat grade) => _grades.TryAdd(grade.Grade, grade);
+    public void AddNativeBoss(uint id) => _nativeBosses.Add(id);
+    public MonsterGrade ResolveGrade(uint id, uint grade) => _nativeBosses.Contains(id) ? MonsterGrade.Boss : (MonsterGrade)grade;
+    public MonsterLevelStat? FindGradedStat(uint id, uint level, MonsterGrade grade)
+        => _graded.TryGetValue((id, level, grade), out var stat) ? stat : null;
+    private static int Scale(int value, uint rate) => (int)Math.Min(int.MaxValue, (long)value * rate / 1000);
+    private static uint Scale(uint value, uint rate) => (uint)Math.Min(uint.MaxValue, (ulong)value * rate / 1000);
+    private bool BuildGrades(out string error)
+    {
+        error = string.Empty;
+        for (uint i = 0; i <= 5; i++)
+            if (!_grades.ContainsKey(i)) return Fail(out error, "missing monster grade {0}", i);
+        var normal = _grades[0];
+        if (normal.Hp != 1000 || normal.Attack != 1000 || normal.Defense != 1000 || normal.Exp != 1000 || normal.Gold != 1000 || normal.Range != 1000 || normal.AttackSpeed != 1000 || normal.MoveSpeed != 1000 || normal.ExtendedScale != new ExtendedCombatStats(1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000))
+        { error = "Normal grade must preserve base stats"; return false; }
+        _graded.Clear();
+        foreach (var pair in _stats)
+        foreach (var grade in _grades.Values)
+        {
+            var s = pair.Value;
+            bool native = _nativeBosses.Contains(pair.Key.Item1);
+            if (native && grade.Grade != 5) continue;
+            _graded.Add((pair.Key.Item1, pair.Key.Item2, (MonsterGrade)grade.Grade), native ? s : s with
+            {
+                MaxHp = Math.Max(1, Scale(s.MaxHp, grade.Hp)), Attack = Scale(s.Attack, grade.Attack),
+                Defense = Scale(s.Defense, grade.Defense), Exp = Scale(s.Exp, grade.Exp), GoldPermille = Scale(s.GoldPermille, grade.Gold),
+                AttackRange = s.AttackRange * grade.Range / 1000f,
+                AttackIntervalMs = (uint)Math.Clamp((ulong)s.AttackIntervalMs * 1000 / grade.AttackSpeed, 100UL, 60000UL),
+                Speed = s.Speed * grade.MoveSpeed / 1000f,
+                Extended = s.Extended.Scale(grade.ExtendedScale)
+            });
+        }
+        return true;
+    }
+
+    public float MaxAttackRange(MonsterTemplate tmpl)
+    {
+        float max = tmpl.Stats.AttackRange;
+        foreach (var pair in _graded)
+            if (pair.Key.Item1 == tmpl.Id) max = Math.Max(max, pair.Value.AttackRange);
+        return max;
+    }
+    public float MaxMoveSpeed(MonsterTemplate tmpl)
+    {
+        float max = tmpl.Speed;
+        foreach (var pair in _graded)
+            if (pair.Key.Item1 == tmpl.Id) max = Math.Max(max, pair.Value.Speed);
+        return max;
+    }
+    private readonly Dictionary<(uint, uint), MonsterLevelStat> _stats = new();
+    public bool AddStat(uint id, MonsterLevelStat stat) => FindMonster(id) != null && _stats.TryAdd((id, stat.Level), stat);
+    public MonsterLevelStat? FindStat(uint id, uint level) => _stats.TryGetValue((id, level), out var stat) ? stat : null;
+
     public const int MaxSpawnPerZone = 20000;   // 한 존의 최대 몬스터 수 (설정 실수로 메모리가 폭주하는 것을 막는다)
 
     private readonly Dictionary<uint, MonsterTemplate> _monsters = new Dictionary<uint, MonsterTemplate>();     // 템플릿 ID -> 템플릿
@@ -90,6 +157,7 @@ public sealed class MonsterData
         foreach (MonsterTemplate m in _monsters.Values)
         {
             uint id = m.Id;
+            if (FindStat(id, m.Level) == null) return Fail(out error, "monster {0}: missing default level stats", id);
 
             if (m.Id == 0) { error = "monster id must not be 0"; return false; }
             if (m.Stats.MaxHp < 1) return Fail(out error, "monster {0}: maxHp must be >= 1", id);
@@ -113,6 +181,15 @@ public sealed class MonsterData
 
             if (FindMonster(s.MonsterId) == null)
                 return Fail(out error, "spawn[{0}]: unknown monster id", row);
+            if (s.Grade > 5 || s.GradeChancePermille > 1000 || (_nativeBosses.Contains(s.MonsterId) && s.Grade != 0 && s.Grade != 5))
+                return Fail(out error, "spawn[{0}]: invalid grade", row);
+            if (s.MinLevel < 1 || s.MaxLevel > 100 || s.MinLevel > s.MaxLevel)
+                return Fail(out error, "spawn[{0}]: invalid level range", row);
+            for (uint level = s.MinLevel; level <= s.MaxLevel; ++level)
+                if (FindStat(s.MonsterId, level) == null)
+                    return Fail(out error, "spawn[{0}]: missing level stats", row);
+            if (s.RespawnMs != 0 && (s.RespawnMs < 500 || s.RespawnMs > 86400000))
+                return Fail(out error, "spawn[{0}]: invalid respawnMs", row);
             if (s.Count < 1)
                 return Fail(out error, "spawn[{0}]: count must be >= 1", row);
             if (!float.IsFinite(s.X) || !float.IsFinite(s.Y) || !IsFiniteNonNegative(s.Radius))
@@ -125,6 +202,6 @@ public sealed class MonsterData
                 return Fail(out error, "zone {0}: total spawn count exceeds the limit", s.ZoneId);
         }
 
-        return true;
+        return BuildGrades(out error);
     }
 }

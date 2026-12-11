@@ -18,6 +18,7 @@ public static class ItemIds
 /// </summary>
 public sealed class DropEntry
 {
+    public uint MinLevel = 1, MaxLevel = 100;
     public uint ItemId;             // 아이템 종류 (0 불가)
     public uint ChancePermille;     // 드롭 확률 (1..1000)
     public uint MinCount = 1;       // 최소 수량
@@ -82,8 +83,13 @@ public sealed class DropData
         foreach (KeyValuePair<uint, List<DropEntry>> pick in _pickByMonster)
         {
             uint sum = 0;
-            foreach (DropEntry e in pick.Value)
-                sum += e.ChancePermille;
+            for (uint level = 1; level <= 100; ++level)
+            {
+                uint levelSum = 0;
+                foreach (DropEntry e in pick.Value)
+                    if (level >= e.MinLevel && level <= e.MaxLevel) levelSum += e.ChancePermille;
+                sum = Math.Max(sum, levelSum);
+            }
             if (monsters == null || monsters.FindMonster(pick.Key) == null)
             {
                 error = $"drop: unknown monster id {pick.Key}";
@@ -232,7 +238,7 @@ public sealed class DropSystem
     /// 몬스터가 죽었을 때 호출한다. 드롭 항목마다 확률을 굴려 몬스터 주변에 아이템을 떨어뜨린다.
     /// 처치자가 플레이어면 DropOwnerMs 동안 그 플레이어만 주울 수 있다(그 외에는 처음부터 누구나).
     /// </summary>
-    public void OnMonsterDied(Monster monster, ZoneEntity? killer)
+    public void OnMonsterDied(Monster monster, ZoneEntity? killer, uint rewardPermille = 1000)
     {
         if (_data == null || monster.IsSummoned)
             return;
@@ -245,10 +251,15 @@ public sealed class DropSystem
         ulong ownerId = killer != null && killer.Type == EntityType.Player ? killer.Id : 0;
         if (pick != null)                           // 택일: 구간 하나에 걸리면 그 항목만, 합계 밖이면 없음
         {
-            int r = _rng.Next(1000), acc = 0;
+            int total = 0;
+            for (int i = 0; i < pick.Count; ++i)
+                if (monster.Level >= pick[i].MinLevel && monster.Level <= pick[i].MaxLevel)
+                    total += (int)MonsterRewardPolicy.ScaleChance(pick[i].ChancePermille, rewardPermille, false);
+            int r = _rng.Next(Math.Max(1000, total)), acc = 0;
             for (int i = 0; i < pick.Count; ++i)
             {
-                acc += (int)pick[i].ChancePermille;
+                if (monster.Level < pick[i].MinLevel || monster.Level > pick[i].MaxLevel) continue;
+                acc += (int)MonsterRewardPolicy.ScaleChance(pick[i].ChancePermille, rewardPermille, false);
                 if (r >= acc)
                     continue;
                 DropEntry e = pick[i];
@@ -262,9 +273,10 @@ public sealed class DropSystem
         for (int i = 0; i < entries.Count; ++i)
         {
             DropEntry e = entries[i];
+            if (monster.Level < e.MinLevel || monster.Level > e.MaxLevel) continue;
             for (uint roll = 0; roll < e.Rolls; ++roll)
             {
-                if (_rng.Next(1000) >= (int)e.ChancePermille)
+                if (_rng.Next(1000) >= (int)MonsterRewardPolicy.ScaleChance(e.ChancePermille, rewardPermille))
                     continue;
 
                 uint count = e.MinCount == e.MaxCount ? e.MinCount : e.MinCount + (uint)_rng.Next((int)(e.MaxCount - e.MinCount + 1));

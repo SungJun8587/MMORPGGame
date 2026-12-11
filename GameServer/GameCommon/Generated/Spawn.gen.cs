@@ -20,12 +20,21 @@ namespace Game.Generated
 		public double X { get; set; }
 		public double Y { get; set; }
 		public double Radius { get; set; }
+		public uint MinLevel { get; set; }
+		public uint MaxLevel { get; set; }
+		public uint Grade { get; set; }
+		public uint GradeChancePermille { get; set; }
+		public uint RespawnMs { get; set; }
 
 		/// <summary>헤더의 [min..max]를 벗어난 값을 errors에 덧붙인다.</summary>
 		public void Validate(string where, List<string> errors)
 		{
 			if( this.MonsterId < 1u ) errors.Add(where + ".MonsterId=" + this.MonsterId + " (허용 범위 1..)");
 			if( this.Count < 1u ) errors.Add(where + ".Count=" + this.Count + " (허용 범위 1..)");
+			if( this.MinLevel < 1u || this.MinLevel > 100u ) errors.Add(where + ".MinLevel=" + this.MinLevel + " (허용 범위 1..100)");
+			if( this.MaxLevel < 1u || this.MaxLevel > 100u ) errors.Add(where + ".MaxLevel=" + this.MaxLevel + " (허용 범위 1..100)");
+			if( this.Grade < 0u || this.Grade > 5u ) errors.Add(where + ".Grade=" + this.Grade + " (허용 범위 0..5)");
+			if( this.GradeChancePermille < 0u || this.GradeChancePermille > 1000u ) errors.Add(where + ".GradeChancePermille=" + this.GradeChancePermille + " (허용 범위 0..1000)");
 		}
 	}
 

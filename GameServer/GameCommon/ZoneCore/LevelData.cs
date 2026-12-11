@@ -18,6 +18,7 @@ public sealed class LevelData
     {
         public uint Level;              // 1부터 연속
         public uint ExpToNext;          // 이 레벨에서 다음 레벨까지 필요한 경험치. 마지막(최대) 레벨은 0
+        public ExtendedCombatStats Extended;
         public uint StatPercent;        // 이 레벨의 능력치 배율(%). 레벨 1은 100
     }
 
@@ -66,6 +67,7 @@ public sealed class LevelData
         s.MaxMp = ScaleInt(b.MaxMp, pct);
         s.Attack = ScaleInt(b.Attack, pct);
         s.Defense = ScaleInt(b.Defense, pct);
+        _rows[(int)ClampLevel(level) - 1].Extended.AddTo(ref s);
         return s;
     }
 

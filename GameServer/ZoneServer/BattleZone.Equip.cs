@@ -144,12 +144,18 @@ public sealed partial class BattleZone
         if (!Equips.Enabled || player.IsLeaving)
             return;
         IReadOnlyList<EquipDropRow>? rows = EquipDrops.Find(slain.Template.Id);
-        if (rows == null)
-            return;
-
         Span<byte> gainSlot = stackalloc byte[EquipDropRow.MaxPerKill];
         Span<byte> gainTier = stackalloc byte[EquipDropRow.MaxPerKill];
-        int gained = TierDrops.Roll(rows, _equipDropRng, new EquipDropRules(Equips, player), gainSlot, gainTier);
+        var rules = new EquipDropRules(Equips, player);
+        uint chance = MonsterRewardPolicy.ScaleChance(
+            BossRewardPolicy.Chance(slain.Grade, false),
+            BossRewardPolicy.LevelRate(player.Level, slain.Level));
+        int gained = TierDrops.RollBossBonus(_equipDropRng, rules, gainSlot, gainTier,
+            BossRewardPolicy.Tier(slain.Grade), chance);
+        if (rows != null)
+            gained += TierDrops.Roll(rows, _equipDropRng, rules, gainSlot.Slice(gained),
+                gainTier.Slice(gained), slain.Level,
+                MonsterRewardPolicy.DropPermille(player.Level, slain.Level, slain.Grade));
         if (gained == 0)
             return;
 

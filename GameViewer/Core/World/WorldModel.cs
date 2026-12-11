@@ -14,6 +14,26 @@ namespace GameViewer.Core.World
 {
     public sealed class WorldModel
     {
+        public sealed class BossMapStatus
+        {
+            public ulong EntityId, RemainingMs;
+            public uint MonsterId, Level;
+            public byte Grade, Flags;
+            public float X, Y;
+            public long ReceivedMs;
+            public bool Alive => Flags == 1;
+            public ulong? Remaining(long now)
+            {
+                if (Flags != 2) return null;
+                ulong elapsed = now > ReceivedMs ? (ulong)(now - ReceivedMs) : 0;
+                return elapsed >= RemainingMs ? 0UL : RemainingMs - elapsed;
+            }
+        }
+        private readonly Dictionary<ulong, BossMapStatus> _bossMap = new Dictionary<ulong, BossMapStatus>();
+        public IReadOnlyDictionary<ulong, BossMapStatus> BossMap => _bossMap;
+        public uint BossMapZoneId { get; private set; }
+        public bool BossMapKnown { get; private set; }
+
         public const int MaxLogLines = 200;
 
         public readonly Dictionary<ulong, Entity> Entities = new Dictionary<ulong, Entity>();
@@ -44,6 +64,8 @@ namespace GameViewer.Core.World
         public bool MyMaxLevel;
         public uint MyCombatPower;                                         // 서버가 알려 준 내 전투력(0이면 아직 못 받음)
         public long CombatPowerRaisedMs;                                   // 전투력이 오른 시각(HUD 반짝임용, 처음 받은 값은 제외)
+        public ExtendedHeroStats MyExtendedStats;
+        public readonly List<(ulong Victim, byte Flags, long Start, string Text)> CombatLabels = new List<(ulong, byte, long, string)>(64);
         public ZcHeroStatsNotify MyStats;                                  // 서버가 알려 준 내 영웅 능력치(레벨 배율 적용, 버프 제외). null 이면 아직 못 받음
         public ZcPetNotify MyPets;                                         // 서버가 알려 준 내 판다 펫 보유 현황. null 이면 아직 못 받음
         private PetPhase _petPhasePrev;                                    // 지난 프레임의 판다 공격 단계(부딪히는 순간을 한 번만 잡으려고)
@@ -211,9 +233,10 @@ namespace GameViewer.Core.World
 
         public void Clear()
         {
+            _bossMap.Clear(); BossMapKnown = false; BossMapZoneId = 0;
             LastCorrectMs = -100000; LastCorrectX = LastCorrectY = 0f; LastCorrectReason = default;
             Entities.Clear(); _visualCorrections.Clear(); _departures.Clear(); _bossWarned.Clear(); PlayerNames.Clear(); PlayerRanks.Clear(); MyRank = 0; MyMerit = 0; RankKnown = false; Array.Clear(MyEquip, 0, MyEquip.Length); Array.Clear(MyEquipOwned, 0, MyEquipOwned.Length); EquipKnown = false; MyAccKind = 0; MyAccTier = 0; Array.Clear(MyAccOwned, 0, MyAccOwned.Length); AccessoryKnown = false; LastAccessoryWear = null; EquipGains.Clear(); LastEquipWear = null; LastPromote = null; Effects.Clear(); _projectiles.Clear(); _lastSkillMs.Clear(); Self = null;
-            Array.Clear(EnhanceLevels, 0, EnhanceLevels.Length); Array.Clear(EnhanceStreaks, 0, EnhanceStreaks.Length); EnhanceKnown = false; LastEnhanceRes = null; LastUpgradeRes = null; EnhanceSeq = 0; UpgradeSeq = 0; MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyCombatPower = 0; CombatPowerRaisedMs = 0; MyCombatPowerFrom = 0; CombatPowerDelta = 0; CombatPowerChangedMs = 0; CombatPowerDeltaMs = 0; LastPowerPreview = null; LastPowerInfo = null; ++PowerPreviewDirty; LastCombatSim = null; LastServerInfo = null; CombatSimSeq = 0; MyStats = null; MyMp = 0; MyMaxMp = 0; Wallet.Clear(); MyPets = null; LastNpcGift = null; LastPetOp = 0; LastPetResult = 0; LastPetOpMs = 0; LastAdminOp = 0; LastAdminResult = 0; LastAdminValue = 0; LastAdminMs = 0; AdminSeq = 0; ShopLeft.Clear(); PackageMasks.Clear(); ShopStateKnown = false; Attendance.Clear(); Growth.Clear(); GrowthToday = 0; GrowthKnown = false; LastGrowthRes = null; GrowthSeq = 0; AttendanceToday = 0; AttendanceKnown = false; LastAttendanceRes = null; Mails.Clear(); MailNow = 0; MailVersion = 0; MailKnown = false; LastMailRes = null; MailResSeq = 0; LastMailSendResult = 0; LastMailSendId = 0; MailSendSeq = 0; QuestActive.Clear(); QuestDone.Clear(); QuestVersion = 0; QuestKnown = false; QuestNotices.Clear(); LastShopBuy = null; ShopBuySeq = 0; LastPackageRes = null; PackageSeq = 0; Pet.Reset(); _petPhasePrev = PetPhase.None; PetEnabled = false; PetAttackMs = -100000; PetLevelUpMs = -100000; PetGainMs = -100000;
+            Array.Clear(EnhanceLevels, 0, EnhanceLevels.Length); Array.Clear(EnhanceStreaks, 0, EnhanceStreaks.Length); EnhanceKnown = false; LastEnhanceRes = null; LastUpgradeRes = null; EnhanceSeq = 0; UpgradeSeq = 0; MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyCombatPower = 0; CombatPowerRaisedMs = 0; MyCombatPowerFrom = 0; CombatPowerDelta = 0; CombatPowerChangedMs = 0; CombatPowerDeltaMs = 0; LastPowerPreview = null; LastPowerInfo = null; ++PowerPreviewDirty; LastCombatSim = null; LastServerInfo = null; CombatSimSeq = 0; MyStats = null; MyExtendedStats = null; CombatLabels.Clear(); MyMp = 0; MyMaxMp = 0; Wallet.Clear(); MyPets = null; LastNpcGift = null; LastPetOp = 0; LastPetResult = 0; LastPetOpMs = 0; LastAdminOp = 0; LastAdminResult = 0; LastAdminValue = 0; LastAdminMs = 0; AdminSeq = 0; ShopLeft.Clear(); PackageMasks.Clear(); ShopStateKnown = false; Attendance.Clear(); Growth.Clear(); GrowthToday = 0; GrowthKnown = false; LastGrowthRes = null; GrowthSeq = 0; AttendanceToday = 0; AttendanceKnown = false; LastAttendanceRes = null; Mails.Clear(); MailNow = 0; MailVersion = 0; MailKnown = false; LastMailRes = null; MailResSeq = 0; LastMailSendResult = 0; LastMailSendId = 0; MailSendSeq = 0; QuestActive.Clear(); QuestDone.Clear(); QuestVersion = 0; QuestKnown = false; QuestNotices.Clear(); LastShopBuy = null; ShopBuySeq = 0; LastPackageRes = null; PackageSeq = 0; Pet.Reset(); _petPhasePrev = PetPhase.None; PetEnabled = false; PetAttackMs = -100000; PetLevelUpMs = -100000; PetGainMs = -100000;
             Items.Clear(); BagStep = 0; LastBagExpand = null; LastTeleport = null; ++ItemsVersion; _gainEvents.Clear(); _coinEvents.Clear(); _coinSoundGained = 0; _lastKillMs = -100000; _pickupBlock.Clear(); Toasts.Clear(); ItemFlies.Clear(); ItemsKnown = false; _itemGroup.Clear(); _itemReadyMs.Clear(); LastItemResult = 0; LastItemId = 0; LastItemMs = 0;
             SkillSlots.Clear(); SkillBookKnown = false; ShopSlot7Level = 0; ShopSlot8Level = 0; LastSkillOp = 0; LastSkillResult = 0; LastSkillOpId = 0; LastSkillOpMs = 0;
         }
@@ -328,7 +351,7 @@ namespace GameViewer.Core.World
             {
                 _expiredVisualCorrections.Clear();
                 foreach (var pair in _visualCorrections)
-                    if (now - pair.Value.Ms >= 160) _expiredVisualCorrections.Add(pair.Key);
+                    if (now - pair.Value.Ms >= pair.Value.Duration) _expiredVisualCorrections.Add(pair.Key);
                 foreach (ulong id in _expiredVisualCorrections) _visualCorrections.Remove(id);
             }
             UpdatePet(now);
@@ -441,6 +464,90 @@ namespace GameViewer.Core.World
                 if (f.Type == ZcCurrencyNotify.Type) { OnCurrency(ZcCurrencyNotify.Parse(f.Data), now); return; }
                 if (f.Type == ZcSkillBookNotify.Type) { OnSkillBook(ZcSkillBookNotify.Parse(f.Data)); return; }
                 if (f.Type == ZcCombatPowerNotify.Type) { OnCombatPower(ZcCombatPowerNotify.Parse(f.Data).CombatPower, now); return; }
+                if (f.Type == MonsterCombatPackets.Profile)
+                {
+                    if (!MonsterCombatPackets.Valid(f, 14)) return;
+                    var r = new PacketReader(f.Data, 4);
+                    Entity e = Find(r.U64());
+                    byte level = r.U8(), grade = r.U8();
+                    if (e != null && e.IsMonster && level >= 1 && level <= 100 && grade <= 5)
+                    { e.MonsterLevel = level; e.MonsterGrade = grade; e.MonsterProfileKnown = true; }
+                    return;
+                }
+                if (f.Type == MonsterCombatPackets.HeroStats)
+                {
+                    if (MonsterCombatPackets.Valid(f, 36))
+                        MyExtendedStats = ExtendedHeroStats.Read(new PacketReader(f.Data, 4));
+                    return;
+                }
+                if (f.Type == 2204)
+                {
+                    if (!MonsterCombatPackets.Valid(f, 42)) return;
+                    var r = new PacketReader(f.Data, 4);
+                    uint zone = unchecked((uint)r.I32());
+                    ulong id = r.U64();
+                    uint monster = unchecked((uint)r.I32()), level = unchecked((uint)r.I32());
+                    byte grade = r.U8(), flags = r.U8();
+                    float x = BitConverter.Int32BitsToSingle(r.I32());
+                    float y = BitConverter.Int32BitsToSingle(r.I32());
+                    ulong remaining = r.U64();
+                    if (flags == 0 && id == 0)
+                    {
+                        if (zone == 0 || monster != 0 || level != 0 || grade != 0 || remaining != 0 || x != 0f || y != 0f)
+                        { ++MalformedPacketCount; return; }
+                        _bossMap.Clear(); BossMapZoneId = zone; BossMapKnown = true;
+                        return;
+                    }
+                    if (!BossMapKnown || zone != BossMapZoneId || id == 0 ||
+                        monster == 0 || level < 1 || level > 100 || grade < 3 || grade > 5 ||
+                        flags < 1 || flags > 3 || float.IsNaN(x) || float.IsInfinity(x) ||
+                        float.IsNaN(y) || float.IsInfinity(y) || (flags != 2 && remaining != 0))
+                    { ++MalformedPacketCount; return; }
+                    _bossMap[id] = new BossMapStatus { EntityId = id, MonsterId = monster,
+                        Level = level, Grade = grade, Flags = flags, X = x, Y = y,
+                        RemainingMs = remaining, ReceivedMs = now };
+                    return;
+                }
+                if (f.Type == 2203)
+                {
+                    if (!MonsterCombatPackets.Valid(f, 36)) return;
+                    var damage = ZcDamageNotify.Parse(f.Data);
+                    var reader = new PacketReader(f.Data, 32);
+                    int absorbed = reader.I32();
+                    if (damage.Damage < 0 || absorbed < 0 || damage.Hp < 0 ||
+                        damage.MaxHp <= 0 || damage.Hp > damage.MaxHp) return;
+                    if (damage.Damage > 0) OnDamage(damage, now, true);
+                    else if (Find(damage.TargetId) is Entity shieldTarget)
+                    {
+                        shieldTarget.Hp = damage.Hp;
+                        shieldTarget.MaxHp = damage.MaxHp;
+                    }
+                    if (Find(damage.TargetId) != null)
+                    {
+                        CombatLabels.RemoveAll(label => now - label.Start >= 1000);
+                        if (CombatLabels.Count >= 64) CombatLabels.RemoveAt(0);
+                        string text = damage.Damage > 0 ? damage.Damage.ToString("N0") + "!" : "ABSORB";
+                        if (absorbed > 0) text += " (+" + absorbed.ToString("N0") + " SHIELD)";
+                        CombatLabels.Add((damage.TargetId, 2, now, text));
+                    }
+                    return;
+                }
+                if (f.Type == MonsterCombatPackets.Outcome)
+                {
+                    if (!MonsterCombatPackets.Valid(f, 21)) return;
+                    var r = new PacketReader(f.Data, 4);
+                    ulong attacker = r.U64(), victim = r.U64();
+                    byte flags = r.U8();
+                    if ((attacker == SelfId || victim == SelfId) && flags == 1 && Find(victim) != null)
+                    {
+                        CombatLabels.RemoveAll(label => now - label.Start >= 1000);
+                        if (CombatLabels.Count >= 64) CombatLabels.RemoveAt(0);
+                        CombatLabels.Add((victim, flags, now, "MISS"));
+                    }
+                    if ((attacker == SelfId || victim == SelfId) && (flags == 1 || flags == 2))
+                        AddLog(now, 0, (flags == 1 ? "MISS — " : "CRITICAL — ") + NameOf(Find(attacker)) + " → " + NameOf(Find(victim)), LogCat.Combat, false);
+                    return;
+                }
                 if (f.Type == ZcHeroStatsNotify.Type) { MyStats = ZcHeroStatsNotify.Parse(f.Data); return; }
                 if (f.Type == ZcPetResNotify.Type) { ZcPetResNotify pr = ZcPetResNotify.Parse(f.Data); LastPetOp = pr.Op; LastPetResult = pr.Result; LastPetOpMs = now; if (pr.Result != 0) AddLog(now, 1, (pr.Op == ZcPetResNotify.OpBuy ? "판다 구매 실패: " : "판다 장착 실패: ") + ZcPetResNotify.Text(pr.Result)); return; }
                 if (f.Type == ZcAttendanceNotify.Type) { OnAttendanceState(ZcAttendanceNotify.Parse(f.Data)); return; }
@@ -790,12 +897,12 @@ namespace GameViewer.Core.World
 
         // Visual correction only: authoritative movement and targeting remain unchanged.
         private readonly List<ulong> _expiredVisualCorrections = new List<ulong>();
-        private readonly Dictionary<ulong, (float X, float Y, long Ms)> _visualCorrections = new Dictionary<ulong, (float, float, long)>();
+        private readonly Dictionary<ulong, (float X, float Y, long Ms, float Duration)> _visualCorrections = new Dictionary<ulong, (float, float, long, float)>();
         public void VisualPosAt(Entity e, long now, out float x, out float y)
         {
             e.PosAt(now, out x, out y);
             if (!_visualCorrections.TryGetValue(e.Id, out var c)) return;
-            float t = Math.Clamp((now - c.Ms) / 160f, 0f, 1f);
+            float t = Math.Clamp((now - c.Ms) / c.Duration, 0f, 1f);
             if (t >= 1f || e.Dead) { _visualCorrections.Remove(e.Id); return; }
             float weight = (1f - t) * (1f - t);
             x += c.X * weight; y += c.Y * weight;
@@ -803,11 +910,13 @@ namespace GameViewer.Core.World
         private void SetVisualCorrection(Entity e, long now, float oldX, float oldY)
         {
             _visualCorrections.Remove(e.Id);
-            if (!e.IsMonster || e.IsBoss || e.Dead) return;
+            // Never smooth the local player, bosses, items or dead actors.
+            if (e.Id == SelfId || e.IsBoss || e.Dead || (!e.IsMonster && !e.IsPlayer)) return;
             e.PosAt(now, out float x, out float y);
             float dx = oldX - x, dy = oldY - y, d2 = dx * dx + dy * dy;
-            if (float.IsFinite(d2) && d2 > 0.0001f && d2 <= 9f)
-                _visualCorrections[e.Id] = (dx, dy, now);
+            float maxCorrectionSquared = e.IsPlayer ? 1f : 9f;
+            if (float.IsFinite(d2) && d2 > 0.0001f && d2 <= maxCorrectionSquared)
+                _visualCorrections[e.Id] = (dx, dy, now, e.IsMonster ? Math.Clamp(90f + 45f * (float)Math.Sqrt(d2), 90f, 220f) : 160f);
         }
 
         private void OnMove(ZcMoveNotify p, long now)
@@ -853,7 +962,7 @@ namespace GameViewer.Core.World
             AddLog(now, 1, "위치 보정: " + p.Reason);
         }
 
-        private void OnDamage(ZcDamageNotify p, long now)
+        private void OnDamage(ZcDamageNotify p, long now, bool critical = false)
         {
             Entity target = Find(p.TargetId);
             Entity attacker = p.AttackerId != 0 ? Find(p.AttackerId) : null;
@@ -875,7 +984,7 @@ namespace GameViewer.Core.World
                     BossHitMs = now; BossHitRatio = ratio;
                 }
                 UpdateBossPhase(target, now, false);
-                bool big = target.MaxHp > 0 && dmg * 100 >= target.MaxHp * 12;
+                bool big = target.MaxHp > 0 && (long)dmg * 100 >= (long)target.MaxHp * 12;
                 if (p.TargetId == SelfId && big) { Shake(now, 260, 4f); HitStop(now, 70); }
                 else if (p.AttackerId == SelfId && big) { Shake(now, 150, 2.5f); HitStop(now, 45); }      // 내가 큰 타격을 줄 때 손맛
                 else if (p.AttackerId == SelfId && target.Boss != null && dmg > 0) HitStop(now, 22);
@@ -895,9 +1004,12 @@ namespace GameViewer.Core.World
             if (target != null)
             {
                 int variant = p.AttackerId == 0 ? 1 : (p.TargetId == SelfId ? 2 : (p.AttackerId == SelfId ? 3 : 0));
-                ViewEffect d = NewFx(EffectKind.Damage, now, 900, tx, ty);
-                d.Value = dmg; d.Variant = variant; d.EntityId = p.TargetId;
-                bool heavyHit = target.MaxHp > 0 && dmg * 100 >= target.MaxHp * 12;
+                if (!critical)
+                {
+                    ViewEffect d = NewFx(EffectKind.Damage, now, 900, tx, ty);
+                    d.Value = dmg; d.Variant = variant; d.EntityId = p.TargetId;
+                }
+                bool heavyHit = target.MaxHp > 0 && (long)dmg * 100 >= (long)target.MaxHp * 12;
                 ViewEffect s = NewFx(EffectKind.Spark, now, heavyHit ? 480 : 360, tx, ty);
                 s.EntityId = p.TargetId; s.TargetId = p.AttackerId; s.Value = dmg; s.Variant = heavyHit ? 1 : 0;
             }

@@ -24,7 +24,7 @@ namespace GameViewer.Core.Ui
         {
             ViewerSession s = _session();
             UiHeroInfo h = _info;
-            if (s == null) return h;
+            if (s == null) { h.ExtendedStats = null; return h; }
             Fill(h, s);
             return h;
         }
@@ -39,6 +39,7 @@ namespace GameViewer.Core.Ui
 
             h.Level = s.World.MyLevel; h.MaxLevel = s.World.MyMaxLevel; h.Exp = s.World.MyExp; h.ExpToNext = s.World.MyExpToNext;
             h.CombatPower = s.World.MyCombatPower;
+            h.ExtendedStats = s.World.MyExtendedStats;
             h.Nickname = s.World.MyNickname;
             h.RankName = s.World.RankKnown ? d.RankName(s.World.MyRank) : ""; h.Merit = s.World.MyMerit; h.Rank = s.World.MyRank;
             h.RankMerit = 0; h.NextRankMerit = 0; h.NextRankName = "";

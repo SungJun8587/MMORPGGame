@@ -1423,7 +1423,13 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
 
     private MetricsSnapshot? _prevMetrics;      // 직전 메트릭 로그 시점의 값 (링크 스레드 전용)
     private ulong[]? _prevBuckets;
+    private ulong[]? _deltaBuckets;
+    private int _prevGen0, _prevGen1, _prevGen2;
+    private long _prevGcAllocated;
+    private TimeSpan _prevGcPause;
+    private bool _gcBaseline;
     private ulong _prevTicks;
+    private ZoneStats? _prevPhaseStats;
     private long _prevMetricsAtMs;
 
     /// <summary>
@@ -1441,16 +1447,58 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
         double seconds = _prevMetricsAtMs == 0 ? 0.0 : (nowMs - _prevMetricsAtMs) / 1000.0;
 
         ulong[] buckets = stats.TickBuckets ?? new ulong[Game.ZoneCore.Zone.TickBucketCount];
-        ulong[] delta = new ulong[buckets.Length];
+        if (_deltaBuckets == null || _deltaBuckets.Length != buckets.Length)
+            _deltaBuckets = new ulong[buckets.Length];
+        ulong[] delta = _deltaBuckets;
         for (int i = 0; i < delta.Length; ++i)
-            delta[i] = buckets[i] - (_prevBuckets != null ? _prevBuckets[i] : 0);
+            delta[i] = ZoneMetrics.CounterDelta(buckets[i], _prevBuckets != null && i < _prevBuckets.Length ? _prevBuckets[i] : 0);
 
-        ulong ticks = stats.TickCount - _prevTicks;
-        ulong avgUs = ticks == 0 ? 0 : (stats.TotalTickUs - _prevTotalTickUs) / ticks;
+        ulong ticks = ZoneMetrics.CounterDelta(stats.TickCount, _prevTicks);
+        ulong avgUs = ticks == 0 ? 0 : ZoneMetrics.CounterDelta(stats.TotalTickUs, _prevTotalTickUs) / ticks;
 
         LogManager.Info("[Metrics] zoneId={0} users={1} monsters={2} ground={3} | tick avg={4}us maxEver={5}us overrun={6} ({7}) | {8}",
             _options.ZoneId, zone.PlayerCount, zone.MonsterCount, zone.Drops.GroundCount, avgUs, stats.MaxTickUs, stats.OverrunTicks,
             ZoneMetrics.FormatTickBuckets(delta), ZoneMetrics.Format(cur, _prevMetrics, seconds));
+
+        if (_prevPhaseStats is ZoneStats previous && seconds > 0 && ticks > 0)
+        {
+            LogManager.Info("[ZonePerformance] zoneId={0} seconds={1:F3} ticks={2} inboxAvgUs={3:F1} timerAvgUs={4:F1} simulationAvgUs={5:F1} pending={6} processed={7} failed={8} rejected={9} budgetLimited={10} skipped={11} overrun={12} allocatedBytes={13}",
+                _options.ZoneId, seconds, ticks,
+                (double)ZoneMetrics.CounterDelta(stats.InboxUs, previous.InboxUs) / ticks,
+                (double)ZoneMetrics.CounterDelta(stats.TimerUs, previous.TimerUs) / ticks,
+                (double)ZoneMetrics.CounterDelta(stats.SimulationUs, previous.SimulationUs) / ticks,
+                stats.PendingJobs,
+                ZoneMetrics.CounterDelta(stats.ProcessedJobs, previous.ProcessedJobs),
+                ZoneMetrics.CounterDelta(stats.FailedJobs, previous.FailedJobs),
+                ZoneMetrics.CounterDelta(stats.RejectedJobs, previous.RejectedJobs),
+                ZoneMetrics.CounterDelta(stats.BudgetLimitedTicks, previous.BudgetLimitedTicks),
+                ZoneMetrics.CounterDelta(stats.SkippedTicks, previous.SkippedTicks),
+                ZoneMetrics.CounterDelta(stats.OverrunTicks, previous.OverrunTicks),
+                ZoneMetrics.CounterDelta(stats.TickAllocatedBytes, previous.TickAllocatedBytes));
+        }
+        _prevPhaseStats = stats;
+
+        // Process-wide GC counters; heap/fragmentation describe the last GC.
+        int gen0 = GC.CollectionCount(0), gen1 = GC.CollectionCount(1), gen2 = GC.CollectionCount(2);
+        long allocated = GC.GetTotalAllocatedBytes(precise: false);
+        TimeSpan pause = GC.GetTotalPauseDuration();
+        GCMemoryInfo memory = GC.GetGCMemoryInfo();
+        if (_gcBaseline && seconds > 0)
+        {
+            LogManager.Info("[GcPerformance] zoneId={0} seconds={1:F3} gen0={2} gen1={3} gen2={4} allocatedBytes={5} pauseMs={6:F3} heapBytes={7} fragmentedBytes={8} committedBytes={9} gcIndex={10}",
+                _options.ZoneId, seconds,
+                Math.Max(0L, (long)gen0 - _prevGen0),
+                Math.Max(0L, (long)gen1 - _prevGen1),
+                Math.Max(0L, (long)gen2 - _prevGen2),
+                Math.Max(0L, allocated - _prevGcAllocated),
+                Math.Max(0.0, (pause - _prevGcPause).TotalMilliseconds),
+                memory.HeapSizeBytes, memory.FragmentedBytes,
+                memory.TotalCommittedBytes, memory.Index);
+        }
+        _prevGen0 = gen0; _prevGen1 = gen1; _prevGen2 = gen2;
+        _prevGcAllocated = allocated; _prevGcPause = pause;
+        _gcBaseline = true;
+
 
         long bytes = Interlocked.Read(ref _relayBytes), packets = Interlocked.Read(ref _relayPackets), recipients = Interlocked.Read(ref _relayRecipients);
         if (seconds > 0)
