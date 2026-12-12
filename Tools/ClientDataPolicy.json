@@ -3421,6 +3421,162 @@
               "R": "scalar"
             }
           ]
+        },
+        "th05_dummy": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "th05_rack": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "th05_target": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
+        },
+        "th06_decor_lamp_village07": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "th06_decor_sign": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "th06_decor_spring_flowerbed_01": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "th06_decor_village_garden_fence": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": []
+        },
+        "training_hall_zone1": {
+          "Name": "scalar",
+          "Sprite": "scalar",
+          "Width": "scalar",
+          "Height": "scalar",
+          "PivotX": "scalar",
+          "PivotY": "scalar",
+          "FadeWhenBehind": "scalar",
+          "ScatterWeight": "scalar",
+          "ScatterRadius": "scalar",
+          "ScatterScaleMin": "scalar",
+          "ScatterScaleMax": "scalar",
+          "FootRadius": "scalar",
+          "Colliders": [
+            {
+              "Type": "scalar",
+              "X": "scalar",
+              "Y": "scalar",
+              "W": "scalar",
+              "H": "scalar",
+              "R": "scalar"
+            }
+          ]
         }
       },
       "Objects": [

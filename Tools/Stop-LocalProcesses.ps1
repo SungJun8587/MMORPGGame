@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param([ValidateSet('Server','All')][string]$Mode = 'Server')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -18,7 +18,7 @@ foreach ($name in $names) {
 if (!$targets.Count) { Write-Host '[OK] No matching local processes.'; exit 0 }
 $targets | Select-Object Id, ProcessName, Path | Format-Table -AutoSize
 Write-Warning 'Forced shutdown may lose unsaved game data.'
-if ((Read-Host 'Type STOP to confirm') -cne 'STOP') { Write-Host 'Cancelled.'; exit 2 }
+if ((Read-Host 'Stop selected local processes? [Y/N]').Trim() -ine 'Y') { Write-Host 'Cancelled.'; exit 2 }
 foreach ($p in $targets) {
     if (!$p.HasExited) { Stop-Process -InputObject $p -Force; if (!$p.WaitForExit(10000)) { throw "Process did not exit: $($p.Id)" } }
 }

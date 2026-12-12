@@ -107,7 +107,8 @@ namespace GameViewer.App
         }
         private long _perfModelEvictions;
         private long _perfMonsterRefreshes, _perfMonsterIdleHits, _perfMonsterDeferrals, _perfMonsterReserve;
-        private double _perfMonsterRenderMs;
+        private double _perfMonsterRenderMs, _perfAsyncCopy;
+        private long _perfAsyncSubmits, _perfAsyncCompletes, _perfAsyncFallbacks, _perfAsyncReallocs, _perfAsyncBusy;
         private void ResetMonsterPerfBaseline()
         {
             _perfMonsterRefreshes = Forest.MonsterGl.MonsterRefreshes;
@@ -115,6 +116,12 @@ namespace GameViewer.App
             _perfMonsterDeferrals = Forest.MonsterGl.BudgetDeferrals;
             _perfMonsterReserve = Forest.MonsterGl.IdleReserveDeferrals;
             _perfMonsterRenderMs = Forest.MonsterGl.MonsterRenderMilliseconds;
+            _perfAsyncSubmits = Forest.MonsterGl.AsyncReadbackSubmits;
+            _perfAsyncCompletes = Forest.MonsterGl.AsyncReadbackCompletes;
+            _perfAsyncFallbacks = Forest.MonsterGl.AsyncReadbackFallbacks;
+            _perfAsyncReallocs = Forest.MonsterGl.AsyncPboReallocations;
+            _perfAsyncBusy = Forest.MonsterGl.AsyncPboBusy;
+            _perfAsyncCopy = Forest.MonsterGl.AsyncCopyMilliseconds;
         }
         private double _perfModelTrimMs;
         private static readonly bool PerfLog = GameViewer.Core.Config.EngineConfig.Current.Diagnostics.EnablePerformanceLog;
@@ -168,6 +175,8 @@ namespace GameViewer.App
             string monsterSummary = $"Monster 3D {(Forest.MonsterGl.MonsterRenderMilliseconds-_perfMonsterRenderMs)/n:0.00} ms | refresh {(Forest.MonsterGl.MonsterRefreshes-_perfMonsterRefreshes)/(double)n:0.0}/frame | interval {Forest.MonsterGl.AdaptiveRefreshMilliseconds:0} ms";
             string monsterCacheSummary = $"Monster LOD hits {Forest.MonsterGl.IdleLodCacheHits-_perfMonsterIdleHits} | deferred {Forest.MonsterGl.BudgetDeferrals-_perfMonsterDeferrals} | idle reserve {Forest.MonsterGl.IdleReserveDeferrals-_perfMonsterReserve}";
             string bitmapPoolSummary = $"Bitmap pool {Forest.MonsterGl.BitmapPoolBytes/1048576.0:0.0} MiB | hits {Forest.MonsterGl.BitmapPoolHits} | misses {Forest.MonsterGl.BitmapPoolMisses} | drops {Forest.MonsterGl.BitmapPoolDrops}";
+            string asyncSummary = $"Async PBO submit {Forest.MonsterGl.AsyncReadbackSubmits-_perfAsyncSubmits} | complete {Forest.MonsterGl.AsyncReadbackCompletes-_perfAsyncCompletes} | fallback {Forest.MonsterGl.AsyncReadbackFallbacks-_perfAsyncFallbacks} | busy {Forest.MonsterGl.AsyncPboBusy-_perfAsyncBusy}";
+            string pboSummary = $"PBO {Forest.MonsterGl.AsyncPboBytes/1048576.0:0.0} MiB | alloc {Forest.MonsterGl.AsyncPboReallocations-_perfAsyncReallocs} | copy {(Forest.MonsterGl.AsyncCopyMilliseconds-_perfAsyncCopy)/n:0.00} ms/frame";
             if (_performanceHud)
             {
                 var chunks = _renderer.VisibleGroundCounts();
@@ -179,6 +188,8 @@ namespace GameViewer.App
                     monsterSummary,
                     monsterCacheSummary,
                     bitmapPoolSummary,
+                    asyncSummary,
+                    pboSummary,
                     $"3D resolve submit {(Forest.MonsterGl.ResolveMilliseconds-_perfResolveMs)/n:0.00} | Bitmap copy {(Forest.MonsterGl.ReadbackCopyMilliseconds-_perfCopyMs)/n:0.00} ms",
                     _view.PerfMemory + $" | Managed {GC.GetTotalMemory(false)/1048576.0:0.0} MiB",
                     $"Visible ground {chunks.Ready}/{chunks.Total} | Ground ready {_renderer.VisibleGroundReady} | Model pending {Forest.MonsterGl.FrameResourcesPending}",
@@ -187,7 +198,7 @@ namespace GameViewer.App
                     $"Collision debug {_renderer.CollisionDebug} | Log {PerfLog} | CPU-side timings"
                 };
             }
-            if (PerfLog) WritePerformanceLog($"PERF {now} FPS {_view.Fps:0.0} | {_view.PerfTiming} | {_view.PerfMemory} | {_view.PerfReadback} | {_view.PerfScene} | {intervalSummary} | {monsterSummary} | {monsterCacheSummary} | {bitmapPoolSummary}");
+            if (PerfLog) WritePerformanceLog($"PERF {now} FPS {_view.Fps:0.0} | {_view.PerfTiming} | {_view.PerfMemory} | {_view.PerfReadback} | {_view.PerfScene} | {intervalSummary} | {monsterSummary} | {monsterCacheSummary} | {bitmapPoolSummary} | {asyncSummary} | {pboSummary}");
             if (PerfLog)
                 WritePerformanceLog(FormattableString.Invariant($"GPU samples={n} modelBytes={Forest.MonsterGl.ObservedModelGpuBytes} evictions={Forest.MonsterGl.ModelCacheEvictions - _perfModelEvictions} trimMs={Forest.MonsterGl.ModelTrimMilliseconds - _perfModelTrimMs:F3} readCalls={Forest.MonsterGl.ReadbackCalls - _perfReadCalls} readBytes={Forest.MonsterGl.ReadbackBytes - _perfReadBytes} readMs={Forest.MonsterGl.ReadbackMilliseconds - _perfReadMs:F3} resolveMs={Forest.MonsterGl.ResolveMilliseconds - _perfResolveMs:F3} copyMs={Forest.MonsterGl.ReadbackCopyMilliseconds - _perfCopyMs:F3}"));
             _fpsLast = now; _fpsFrames = 0;

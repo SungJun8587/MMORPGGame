@@ -92,6 +92,9 @@ namespace GameViewer.App.Forest
         private static Stage _stage = Stage.Idle;
         private static volatile bool _shutdown;
         private static GlContext _ctx;
+        internal static GlContext ShareSource => _ctx != null && _ctx.IsCreated && !_shutdown ? _ctx : null;
+        private static GameViewer.App.Render.GpuTextureDomain _textureDomain;
+        internal static GameViewer.App.Render.GpuTextureDomain TextureDomain => _textureDomain;
         private static uint _prog, _msFbo, _msColor, _msDepth, _resFbo, _resTex, _resDepth;
         private static int _uBones, _uMvp, _uRot, _uTex, _uFlash, _uGain, _uHero, _samples;
         /// <summary>영웅 밝기 배율(1 = 몬스터와 같음). 영웅 모델 텍스처가 어두워 조금 올려 둔다.</summary>
@@ -169,7 +172,7 @@ namespace GameViewer.App.Forest
                 Inst it;
                 if (!Insts.TryGetValue(e.Id, out it) || it.Model != gm)
                 {
-                    if (it != null && it.Bmp != null) Release(it.Bmp);
+                    if (it != null) { ForgetAsync(it); if (it.Bmp != null) Release(it.Bmp); }
                     it = new Inst(); it.Model = gm; it.Anim = new MonsterAnimState(gm.M); Insts[e.Id] = it;
                 }
                 it.Anim.WalkStride = spec.WalkStride;
@@ -239,6 +242,8 @@ namespace GameViewer.App.Forest
                 // Spread ordinary idle refresh deadlines by stable entity ID.
                 if (idleMonster) refreshMs += (double)(e.Id % 7) * 5.0;
                 bool lodExit = it.IdleLod && !idleLod;
+                bool pendingCompatible = idleMonster && !lodExit && !actionChanged && it.Dead == e.Dead && it.DeathStamp == e.DeadAtMs && it.Enhance == weaponEnhance && it.WeaponTier == weaponTier && it.Pbr == PbrEnabled && it.Hurt == hurt && it.Bmp != null && it.Bmp.Width == cell;
+                if (PollAsync(it, cell, pendingCompatible, now)) return it.Bmp;
                 bool fresh = !lodExit && !actionChanged && it.Dead == e.Dead && it.DeathStamp == e.DeadAtMs && it.Enhance == weaponEnhance && it.WeaponTier == weaponTier && it.Pbr == PbrEnabled && it.Bmp != null && it.Bmp.Width == cell && now >= it.Stamp && (settled || now - it.Stamp < refreshMs) && hurt == it.Hurt;
                 if (fresh) { ++CacheHits; if (idleLod) ++IdleLodCacheHits; return it.Bmp; }
                 // Do not defer a changed material or hit state; ordinary animation may reuse its cache.
@@ -275,7 +280,11 @@ namespace GameViewer.App.Forest
                 it.Anim.Update(ref ai, gm.Palette);
 
                 if (it.Bmp == null || it.Bmp.Width != cell) { if (it.Bmp != null) Release(it.Bmp); it.Bmp = Take(cell); }
-                RenderTo(gm, it.Yaw, hurt, e.IsMonster ? 1f : HeroGain, !e.IsMonster, cell, it.Bmp, weaponEnhance, weaponTier);
+                _asyncOwner = pendingCompatible && now >= it.Stamp && now - it.Stamp < 250 ? it : null;
+                _asyncStamp = now;
+                _asyncSubmitted = false;
+                try { RenderTo(gm, it.Yaw, hurt, e.IsMonster ? 1f : HeroGain, !e.IsMonster, cell, it.Bmp, weaponEnhance, weaponTier); }
+                finally { _asyncOwner = null; }
                 if (e.IsMonster)
                 {
                     double elapsed = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -284,7 +293,7 @@ namespace GameViewer.App.Forest
                     ++MonsterRefreshes;
                 }
                 it.AttackStamp = e.AttackAnimMs; it.CastStamp = e.CastStartMs; it.HitStamp = e.HitFlashMs; it.Casting = e.Casting; it.Walking = walking;
-                it.IdleLod = idleLod; it.Stamp = now; it.Dead = e.Dead; it.DeathStamp = e.DeadAtMs; it.Hurt = hurt; it.Enhance = weaponEnhance; it.WeaponTier = weaponTier; it.Pbr = PbrEnabled;
+                it.IdleLod = idleLod; if (!_asyncSubmitted) it.Stamp = now; it.Dead = e.Dead; it.DeathStamp = e.DeadAtMs; it.Hurt = hurt; it.Enhance = weaponEnhance; it.WeaponTier = weaponTier; it.Pbr = PbrEnabled;
                 return it.Bmp;
             }
             catch (Exception ex) { Fail("그리기 실패", ex); return null; }
@@ -451,7 +460,9 @@ namespace GameViewer.App.Forest
         private static System.Collections.Generic.IEnumerable<int> InitSteps()
         {
             _ctx = new GlContext();
-            _ctx.Create();
+            SharedRenderContext.Create(_ctx, ZoneGl.ShareSource, Log);
+            _ctx.EnsureCurrent();
+            _textureDomain = GameViewer.App.Render.GpuTextureDomain.CaptureCurrent();
             yield return 0;
             _prog = Build(MonsterShaders.Vs, MonsterShaders.Fs);
             _enhance = Gl.GetUniformLocation(_prog, "uEnhance");
@@ -618,6 +629,15 @@ namespace GameViewer.App.Forest
             Gl.PixelStorei(Gl.PACK_ALIGNMENT, 1);
             long readStart = System.Diagnostics.Stopwatch.GetTimestamp();
             ResolveMilliseconds += (readStart - resolveStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            if (_asyncOwner != null && SubmitAsync(_asyncOwner, cell, _asyncStamp))
+            {
+                _asyncSubmitted = true;
+                ReadbackBytes += (long)cell * cell * 4;
+                _frameReadbackBytes += (long)cell * cell * 4;
+                ++ReadbackCalls;
+                Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0);
+                return;
+            }
             Gl.ReadPixels(0, 0, cell, cell, Gl.BGRA, Gl.UNSIGNED_BYTE, Marshal.UnsafeAddrOfPinnedArrayElement(_px, 0));
             ReadbackMilliseconds += (System.Diagnostics.Stopwatch.GetTimestamp() - readStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             long bytes = (long)cell * cell * 4;
@@ -676,7 +696,7 @@ namespace GameViewer.App.Forest
             SweepIds.Clear();
             foreach (KeyValuePair<ulong, Inst> kv in Insts)
                 if (now - kv.Value.Touched > KeepMs || now < kv.Value.Touched) SweepIds.Add(kv.Key);
-            foreach (ulong id in SweepIds) { Inst it = Insts[id]; if (it.Bmp != null) Release(it.Bmp); Insts.Remove(id); }
+            foreach (ulong id in SweepIds) { Inst it = Insts[id]; if (it.Bmp != null) Release(it.Bmp); ForgetAsync(Insts[id]); Insts.Remove(id); }
             SweepIds.Clear();
             TrimModelCache();
         }
@@ -767,6 +787,8 @@ namespace GameViewer.App.Forest
 
         private static void ReleaseAll()
         {
+            _textureDomain?.Invalidate();
+            _textureDomain = null;
             if (_initSteps != null) { _initSteps.Dispose(); _initSteps = null; }
             _lastUploadTick = 0;
             foreach (Inst it in Insts.Values) if (it.Bmp != null) it.Bmp.Dispose();
@@ -780,6 +802,7 @@ namespace GameViewer.App.Forest
                 if (_ctx != null)
                 {
                     _ctx.EnsureCurrent();
+                    ReleaseAsync();
                     ReleasePet();
                     lock (Models)
                         foreach (GpuModel gm in Models.Values) { Gl.DeleteVao(gm.Vao); Gl.DeleteBuf(gm.Vbo); Gl.DeleteBuf(gm.Ibo); if (gm.Tex != null) foreach (uint t in gm.Tex) Gl.DeleteTex(t); }

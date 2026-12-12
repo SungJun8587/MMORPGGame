@@ -101,6 +101,8 @@ void main() {
         private uint _postProgram;
         private int _postTex, _postStep, _postBloom;
         private GlContext _ctx;
+        private static GlContext _shareSource;
+        internal static GlContext ShareSource => _shareSource != null && _shareSource.IsCreated ? _shareSource : null;
         private uint _progGround, _progOverlay, _vao, _texGround, _texOverlay;
         private int _groundVersion = -1, _overlayW, _overlayH;
         private int _groundW, _groundH;
@@ -227,8 +229,9 @@ void main() {
             ZoneGl z = new ZoneGl();
             try
             {
-                z._ctx = new GlContext(); z._ctx.Create();
-                z.Info = z._ctx.Description;
+                z._ctx = new GlContext();
+                bool shared = SharedRenderContext.Create(z._ctx, MonsterGl.ShareSource, Console.Error.WriteLine);
+                z.Info = z._ctx.Description + (shared ? " / shared WGL" : " / independent WGL");
                 z._progGround = Link(GroundVs, GroundFs, "zone ground"); z._progOverlay = Link(OverlayVs, OverlayFs, "zone overlay");
                 z._locVP = Gl.GetUniformLocation(z._progGround, "uVP"); z._locRect = Gl.GetUniformLocation(z._progGround, "uRect"); z._locGroundTex = Gl.GetUniformLocation(z._progGround, "uTex");
                 z._locTarget = Gl.GetUniformLocation(z._progGround, "uTarget"); z._locFogColor = Gl.GetUniformLocation(z._progGround, "uFogColor"); z._locFogRange = Gl.GetUniformLocation(z._progGround, "uFogRange");
@@ -241,6 +244,7 @@ void main() {
                 Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_WRAP_S, Gl.CLAMP_TO_EDGE); Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_WRAP_T, Gl.CLAMP_TO_EDGE);
                 if (Gl.GetError() != 0) throw new InvalidOperationException("GL 초기화 중 오류");
                 if (!z._ctx.AttachDisplay(hwnd)) throw new InvalidOperationException("게임 창에 OpenGL 을 연결하지 못했습니다.");
+                _shareSource = z._ctx;
                 return z;
             }
             catch (Exception ex)
@@ -485,6 +489,7 @@ void main() {
         public void Dispose()
         {
             if (_ctx == null) return;
+            if (ReferenceEquals(_shareSource, _ctx)) _shareSource = null;
             try
             {
                 _ctx.EnsureCurrent();

@@ -55,6 +55,8 @@
     }
     public sealed class GraphicsSettings
     {
+        public bool EnableAsyncMonsterReadback { get; set; } = false;
+        public bool EnableSharedRenderContexts { get; set; } = false;
         public int TargetFrameRate { get; set; } = 60;
         public bool Enable3D { get; set; } = true;
         public bool EnableForestBackdrop { get; set; } = true;

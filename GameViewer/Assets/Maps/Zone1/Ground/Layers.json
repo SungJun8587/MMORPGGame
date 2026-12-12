@@ -138,6 +138,10 @@
       "Kind": "Decoration"
     },
     {
+      "Folder": "ZR06A_WatermillBamboo",
+      "Kind": "Decoration"
+    },
+    {
       "Folder": "StartingVillageConcept",
       "Kind": "Decoration"
     },
@@ -167,6 +171,10 @@
     },
     {
       "Folder": "SouthwestBambooVillage",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "ZR02VisualRoad",
       "Kind": "Decoration"
     }
   ]

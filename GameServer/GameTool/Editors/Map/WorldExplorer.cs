@@ -19,6 +19,12 @@ internal sealed class WorldExplorer : Form
     readonly List<(Bitmap Image, RectangleF Bounds)> landscape = new();
     int landscapeCount;
     readonly List<BlockOut> blocks;
+    readonly List<CollisionReview.Shape>? actualBlocks;
+    readonly string collisionSource;
+    readonly string serverBlockPath;
+    Bitmap? serverGrid;
+    string serverGridStatus = "not inspected";
+    bool serverGridAttempted;
     readonly List<SpawnArea> spawns = new();
     readonly List<(string Name,float X,float Y)> npcs = new();
     readonly Panel viewport = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(24,29,34) };
@@ -57,6 +63,10 @@ internal sealed class WorldExplorer : Form
             }
         } catch(Exception ex) { Console.Error.WriteLine(ex.Message); }
         blocks=BlockExport.BuildBlocks(map);
+        string blockPath=Path.Combine(dataDir??Path.GetDirectoryName(mapDir)!,"Block.json");
+        serverBlockPath=blockPath;
+        try { actualBlocks=CollisionReview.Load(blockPath,map.ZoneId); collisionSource="Block.json"; }
+        catch(Exception ex) { collisionSource="Generated preview only: "+ex.Message; }
         string npcPath=Path.Combine(dataDir??Path.GetDirectoryName(mapDir)!,"Npc.json");
         if(File.Exists(npcPath)) using(var doc=JsonDocument.Parse(File.ReadAllText(npcPath))) foreach(var n in doc.RootElement.GetProperty("Npc").EnumerateArray()) if(n.GetProperty("ZoneId").GetUInt32()==map.ZoneId) npcs.Add((n.GetProperty("Name").GetString()??"NPC",n.GetProperty("X").GetSingle(),n.GetProperty("Y").GetSingle()));
         string spawnPath=Path.Combine(dataDir??Path.GetDirectoryName(mapDir)!,"Spawn.json");
@@ -72,8 +82,8 @@ internal sealed class WorldExplorer : Form
         left.Controls.Add(new ListBox{Dock=DockStyle.Fill}); var places=(ListBox)left.Controls[0];
         var points=map.Regions.Select(r=>(r.Name,r.X,r.Y)).Concat(npcs).ToList(); foreach(var p in points)places.Items.Add(p.Name); places.SelectedIndexChanged+=(s,e)=>{if(places.SelectedIndex>=0){var p=points[places.SelectedIndex];Jump(p.X,p.Y);}};
         places.BackColor=Color.FromArgb(32,38,46); places.ForeColor=Color.Gainsboro; places.BorderStyle=BorderStyle.None; layers.BackColor=Color.FromArgb(42,49,58); layers.ForeColor=Color.Gainsboro; layers.BorderStyle=BorderStyle.None;
-        left.Controls.Add(layers); foreach(string name in new[]{"논리 지면","비타일 경관","오브젝트","NPC","스폰 영역","지역","충돌","격자"})layers.Items.Add(name,layers.Items.Count<6);
-        layers.ItemCheck+=(s,e)=>BeginInvoke(new Action(viewport.Invalidate)); inspector.ViewBackColor=Color.FromArgb(32,38,46); inspector.ViewForeColor=Color.Gainsboro; inspector.CategoryForeColor=Color.LightSteelBlue; inspector.LineColor=Color.FromArgb(55,64,74); right.Controls.Add(inspector); inspector.SelectedObject=new { map.ZoneId,map.WorldWidth,map.WorldHeight,Objects=map.Objects.Count,Collision=blocks.Count,LandscapeChunks=landscape.Count };
+        left.Controls.Add(layers); foreach(string name in new[]{"논리 지면","비타일 경관","오브젝트","NPC","스폰 영역","지역","충돌","격자","서버 충돌 격자"})layers.Items.Add(name,layers.Items.Count<6);
+        layers.ItemCheck+=(s,e)=>BeginInvoke(new Action(()=>{if(On(8)) EnsureServerGrid(); RefreshView();})); inspector.ViewBackColor=Color.FromArgb(32,38,46); inspector.ViewForeColor=Color.Gainsboro; inspector.CategoryForeColor=Color.LightSteelBlue; inspector.LineColor=Color.FromArgb(55,64,74); right.Controls.Add(inspector); inspector.SelectedObject=new { map.ZoneId,map.WorldWidth,map.WorldHeight,Objects=map.Objects.Count,Collision=actualBlocks?.Count??blocks.Count,CollisionSource=collisionSource,LandscapeChunks=landscape.Count };
         var strip=new StatusStrip { BackColor=Color.FromArgb(42,49,58), ForeColor=Color.Gainsboro };strip.Items.Add(status); strip.Items.Add(cursorStatus); Controls.Add(viewport);Controls.Add(left);Controls.Add(right);Controls.Add(tools);Controls.Add(strip);
         viewport.Paint+=(s,e)=>Draw(e.Graphics,viewport.Width,viewport.Height);
         viewport.MouseDown+=(s,e)=>{if(e.Button==MouseButtons.Left||e.Button==MouseButtons.Right){last=down=e.Location;dragging=true;viewport.Capture=true;}};
@@ -98,13 +108,51 @@ internal sealed class WorldExplorer : Form
     void Fit(){zoom=Math.Max(.01f,Math.Min((viewport.Width-20)/map.WorldWidth,(viewport.Height-20)/map.WorldHeight));cx=map.WorldWidth/2;cy=map.WorldHeight/2;RefreshView();}
     void Jump(float x,float y){cx=x;cy=y;zoom=8;RefreshView();}
     void Zoom(float factor,int x,int y){float old=zoom;zoom=Math.Clamp(zoom*factor,.05f,40);cx+=(x-viewport.Width/2f)*(1/old-1/zoom);cy+=(y-viewport.Height/2f)*(1/old-1/zoom);RefreshView();}
-    void RefreshView(){cx=Math.Clamp(cx,0,map.WorldWidth);cy=Math.Clamp(cy,0,map.WorldHeight);status.Text=$"Zone {map.ZoneId} | X {cx:F1} Y {cy:F1} | {zoom:F2} px/unit | 경관 {landscape.Count}/{landscapeCount} | Atlas {pages.Count} pages";viewport.Invalidate();}
+    void RefreshView(){cx=Math.Clamp(cx,0,map.WorldWidth);cy=Math.Clamp(cy,0,map.WorldHeight);status.Text=$"Zone {map.ZoneId} | X {cx:F1} Y {cy:F1} | {zoom:F2} px/unit | 경관 {landscape.Count}/{landscapeCount} | Atlas {pages.Count} pages | {collisionSource} | Server grid: {serverGridStatus}";viewport.Invalidate();}
+    void EnsureServerGrid()
+    {
+        if(serverGridAttempted) return;
+        serverGridAttempted=true;
+        Bitmap? pending=null;
+        try
+        {
+            if(!File.Exists(serverBlockPath)) throw new FileNotFoundException("Block.json missing");
+            float cell=Game.ZoneCore.BlockMap.DefaultCellSize;
+            double cols=Math.Ceiling(map.WorldWidth/(double)cell), rows=Math.Ceiling(map.WorldHeight/(double)cell);
+            if(!double.IsFinite(cols)||!double.IsFinite(rows)||cols<1||rows<1||cols*rows>2000000)
+                throw new InvalidDataException("Grid exceeds review limit");
+            if(!Game.ZoneCore.BlockMapFile.Load(serverBlockPath,checked((uint)map.ZoneId),0,0,map.WorldWidth,map.WorldHeight,cell,out var grid)||grid==null)
+                throw new InvalidDataException("Server collision load failed");
+            if(grid.CellsX!=(int)cols||grid.CellsY!=(int)rows) throw new InvalidDataException("Grid dimensions differ");
+            pending=new Bitmap(grid.CellsX,grid.CellsY,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            int count=0;
+            for(int y=0;y<grid.CellsY;y++) for(int x=0;x<grid.CellsX;x++)
+                if(grid.IsCellBlocked(x,y)){pending.SetPixel(x,y,Color.FromArgb(125,255,50,180));count++;}
+            serverGrid=pending; pending=null;
+            serverGridStatus=$"{count} blocked / {grid.CellsX} x {grid.CellsY}; cell {cell}";
+        }
+        catch(Exception ex){serverGridStatus="unverified: "+ex.Message;}
+        finally{pending?.Dispose();}
+    }
     void Draw(Graphics g,int w,int h){g.Clear(viewport.BackColor);g.TranslateTransform(w/2f,h/2f);g.ScaleTransform(zoom,zoom);g.TranslateTransform(-cx,-cy);g.InterpolationMode=InterpolationMode.NearestNeighbor;
         if(On(0))g.DrawImage(ground,new RectangleF(0,0,map.WorldWidth,map.WorldHeight));g.InterpolationMode=InterpolationMode.HighQualityBilinear;
         if(On(1))foreach(var p in landscape)g.DrawImage(p.Image,p.Bounds);
         if(On(2))foreach(var o in map.Objects.OrderBy(o=>o.Y)){if(!map.Templates.TryGetValue(o.Template,out var t))continue;ObjectVisual.Size(map,t,o,true,out float ow,out float oh);var state=g.Save();g.TranslateTransform(o.X,o.Y);g.RotateTransform(o.Rotation);if(o.Flip){g.TranslateTransform((1-2*t.PivotX)*ow,0);g.ScaleTransform(-1,1);}var rect=new RectangleF(-ow*t.PivotX,-oh*t.PivotY,ow,oh);if(atlas!=null&&atlas.Sprites.TryGetValue(t.Sprite,out var a)&&a.Page>=0&&a.Page<pages.Count)g.DrawImage(pages[a.Page],rect,new RectangleF(a.X,a.Y,a.W,a.H),GraphicsUnit.Pixel);else g.FillRectangle(Brushes.DarkOliveGreen,rect);g.Restore(state);}
         using var pen=new Pen(Color.FromArgb(180,255,95,70),1/zoom);using var fill=new SolidBrush(Color.FromArgb(75,255,60,40));
-        if(On(6))foreach(var b in blocks){var r=b.Type==Collider.Circle?new RectangleF((float)(b.X-b.R),(float)(b.Y-b.R),(float)(2*b.R),(float)(2*b.R)):new RectangleF((float)b.X,(float)b.Y,(float)b.W,(float)b.H);if(b.Type==Collider.Circle){g.FillEllipse(fill,r);g.DrawEllipse(pen,r);}else{g.FillRectangle(fill,r);g.DrawRectangle(pen,r.X,r.Y,r.Width,r.Height);}}
+        if(On(6)&&actualBlocks!=null)foreach(var b in actualBlocks){
+            var r=b.Circle?new RectangleF((float)(b.X-b.R),(float)(b.Y-b.R),(float)(2*b.R),(float)(2*b.R)):new RectangleF((float)b.X,(float)b.Y,(float)b.W,(float)b.H);
+            if(b.Circle){g.FillEllipse(fill,r);g.DrawEllipse(pen,r);}else{g.FillRectangle(fill,r);g.DrawRectangle(pen,r.X,r.Y,r.Width,r.Height);}
+        }
+        if(On(6)&&actualBlocks==null)foreach(var b in blocks){var r=b.Type==Collider.Circle?new RectangleF((float)(b.X-b.R),(float)(b.Y-b.R),(float)(2*b.R),(float)(2*b.R)):new RectangleF((float)b.X,(float)b.Y,(float)b.W,(float)b.H);if(b.Type==Collider.Circle){g.FillEllipse(fill,r);g.DrawEllipse(pen,r);}else{g.FillRectangle(fill,r);g.DrawRectangle(pen,r.X,r.Y,r.Width,r.Height);}}
+        if(On(8)&&serverGrid!=null){
+            var previous=g.InterpolationMode;
+            g.InterpolationMode=InterpolationMode.NearestNeighbor;
+            var state=g.Save();
+            g.SetClip(new RectangleF(0,0,map.WorldWidth,map.WorldHeight),CombineMode.Intersect);
+            float cell=Game.ZoneCore.BlockMap.DefaultCellSize;
+            g.DrawImage(serverGrid,new RectangleF(0,0,serverGrid.Width*cell,serverGrid.Height*cell));
+            g.Restore(state);g.InterpolationMode=previous;
+        }
         if(On(7)){using var grid=new Pen(Color.FromArgb(65,255,255,255),1/zoom);float step=map.TileSize;while(step*zoom<12)step*=2;for(float x=0;x<=map.WorldWidth;x+=step)g.DrawLine(grid,x,0,x,map.WorldHeight);for(float y=0;y<=map.WorldHeight;y+=step)g.DrawLine(grid,0,y,map.WorldWidth,y);}
         using var font=new Font("Segoe UI",12/zoom,GraphicsUnit.Pixel);void Mark(string name,float x,float y,Brush brush){g.FillEllipse(brush,x-3/zoom,y-3/zoom,6/zoom,6/zoom);g.DrawString(name,font,Brushes.Black,x+5/zoom,y+1/zoom);g.DrawString(name,font,brush,x+4/zoom,y);}
         if(On(3))foreach(var n in npcs)Mark(n.Name,n.X,n.Y,Brushes.LightSkyBlue);
@@ -113,5 +161,5 @@ internal sealed class WorldExplorer : Form
     }
     void Inspect(int sx,int sy){float x=cx+(sx-viewport.Width/2f)/zoom,y=cy+(sy-viewport.Height/2f)/zoom;var hit=map.Objects.Where(o=>ObjectVisual.Bounds(map,o,true,out float x0,out float y0,out float x1,out float y1)&&x>=x0&&x<=x1&&y>=y0&&y<=y1).OrderByDescending(o=>o.Y).FirstOrDefault();inspector.SelectedObject=hit==null?new {X=x,Y=y}:new {hit.Template,hit.X,hit.Y,hit.Scale,hit.Rotation,hit.Flip};}
     void Export(){using var d=new SaveFileDialog{Filter="PNG|*.png",FileName=$"zone{map.ZoneId}.png"};if(d.ShowDialog(this)!=DialogResult.OK)return;float z=zoom,x=cx,y=cy;try{zoom=int.Parse((string)exportSize.SelectedItem!)/Math.Max(map.WorldWidth,map.WorldHeight);cx=map.WorldWidth/2;cy=map.WorldHeight/2;using var b=new Bitmap((int)Math.Ceiling(map.WorldWidth*zoom),(int)Math.Ceiling(map.WorldHeight*zoom));using(var g=Graphics.FromImage(b))Draw(g,b.Width,b.Height);b.Save(d.FileName,System.Drawing.Imaging.ImageFormat.Png);}catch(Exception ex){MessageBox.Show(this,ex.Message);}finally{zoom=z;cx=x;cy=y;RefreshView();}}
-    protected override void Dispose(bool disposing){if(disposing){ground.Dispose();foreach(var p in pages)p.Dispose();foreach(var p in landscape)p.Image.Dispose();}base.Dispose(disposing);}
+    protected override void Dispose(bool disposing){if(disposing){serverGrid?.Dispose();ground.Dispose();foreach(var p in pages)p.Dispose();foreach(var p in landscape)p.Image.Dispose();}base.Dispose(disposing);}
 }
