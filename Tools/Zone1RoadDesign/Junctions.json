@@ -1,0 +1,42 @@
+{
+  "coordinateSystem": "world units, top-left origin",
+  "junctions": [
+    {
+      "id": "starting_south",
+      "center": [
+        249,
+        322
+      ],
+      "width": 17,
+      "direction": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "bamboo_east",
+      "center": [
+        183,
+        395
+      ],
+      "width": 17,
+      "direction": [
+        1,
+        0
+      ]
+    },
+    {
+      "id": "starting_northwest",
+      "center": [
+        156,
+        218
+      ],
+      "width": 14,
+      "direction": [
+        0,
+        -1
+      ]
+    }
+  ],
+  "status": "design anchors; verify against collision and renderer"
+}

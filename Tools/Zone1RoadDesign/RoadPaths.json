@@ -1,0 +1,83 @@
+{
+  "coordinateSystem": "world units, top-left origin",
+  "pixelsPerUnit": 8,
+  "paths": [
+    {
+      "id": "northwest",
+      "width": 14,
+      "points": [
+        [
+          76,
+          110
+        ],
+        [
+          76,
+          124
+        ],
+        [
+          86,
+          139
+        ],
+        [
+          110,
+          154
+        ],
+        [
+          135,
+          170
+        ],
+        [
+          150,
+          186
+        ],
+        [
+          151,
+          204
+        ],
+        [
+          156,
+          218
+        ]
+      ]
+    },
+    {
+      "id": "south",
+      "width": 17,
+      "points": [
+        [
+          249,
+          305
+        ],
+        [
+          249,
+          330
+        ],
+        [
+          249,
+          360
+        ],
+        [
+          247,
+          375
+        ],
+        [
+          239,
+          386
+        ],
+        [
+          226,
+          394
+        ],
+        [
+          211,
+          395
+        ],
+        [
+          183,
+          395
+        ]
+      ]
+    }
+  ],
+  "futureJunctions": "Add branch centerline at an existing path point; union masks before texture rendering."
+}

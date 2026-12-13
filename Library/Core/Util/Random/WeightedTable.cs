@@ -14,7 +14,7 @@ public sealed class WeightedTable
 
     public int Count => _prob.Length;
 
-    /// <param name="weights">0 이상. 합이 0보다 커야 한다</param>
+    /// <param name="weights">0 이상의 유한한 값. 합은 0보다 크고 유한해야 한다</param>
     public WeightedTable(IReadOnlyList<double> weights)
     {
         int n = weights.Count;
@@ -29,6 +29,8 @@ public sealed class WeightedTable
         }
         if (sum <= 0)
             throw new ArgumentException("가중치 합이 0이다", nameof(weights));
+        if (!double.IsFinite(sum))
+            throw new ArgumentException("가중치 합이 double 범위를 넘는다", nameof(weights));
 
         _prob = new double[n];
         _alias = new int[n];
@@ -37,7 +39,8 @@ public sealed class WeightedTable
         var large = new Stack<int>();
         for (int i = 0; i < n; ++i)
         {
-            scaled[i] = weights[i] * n / sum;
+            double product = weights[i] * n;
+            scaled[i] = double.IsFinite(product) ? product / sum : weights[i] / sum * n;    // 곱이 넘치면 먼저 나눈다
             (scaled[i] < 1.0 ? small : large).Push(i);
         }
         while (small.Count > 0 && large.Count > 0)

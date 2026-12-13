@@ -23,8 +23,7 @@ public sealed class KeyedRateLimiter<TKey> where TKey : notnull
 
     public KeyedRateLimiter(double capacity, double refillPerSec)
     {
-        if (capacity <= 0 || refillPerSec < 0)
-            throw new ArgumentOutOfRangeException(nameof(capacity));
+        TokenBucket.Validate(capacity, refillPerSec);     // 첫 TryTake 가 아니라 생성 시점에 실패시킨다
         _capacity = capacity;
         _refillPerSec = refillPerSec;
     }
@@ -48,7 +47,10 @@ public sealed class KeyedRateLimiter<TKey> where TKey : notnull
         }
     }
 
-    /// <summary>idleMs 넘게 쓰지 않은 키를 지운다(지운 키는 다음에 가득 찬 버킷으로 다시 시작한다). 지운 개수를 돌려준다.</summary>
+    /// <summary>
+    /// idleMs 넘게 쓰지 않았고 버킷이 다시 가득 찬 키를 지운다. 지운 개수를 돌려준다.
+    /// 지운 키는 가득 찬 버킷으로 다시 시작하므로, 덜 채워진 키를 남겨야 Sweep 이 제한을 풀어 주지 않는다(refillPerSec 가 0 이면 한 번이라도 쓴 키는 남는다).
+    /// </summary>
     public int Sweep(long nowMs, long idleMs)
     {
         int removed = 0;
@@ -57,7 +59,7 @@ public sealed class KeyedRateLimiter<TKey> where TKey : notnull
             // 유휴 판정과 제거를 한 락 구간에서 해, 그 사이의 TryTake 가 사라질 버킷을 쓰지 않게 한다.
             lock (kv.Value.Lock)
             {
-                if (nowMs - kv.Value.LastUsedMs >= idleMs && _entries.TryRemove(kv))
+                if (nowMs - kv.Value.LastUsedMs >= idleMs && kv.Value.Bucket.Peek(nowMs) >= _capacity && _entries.TryRemove(kv))
                 {
                     kv.Value.Removed = true;
                     ++removed;

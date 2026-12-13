@@ -16,7 +16,7 @@ public sealed class BitSet : IEquatable<BitSet>
     {
         if (length < 0) throw new ArgumentOutOfRangeException(nameof(length));
         Length = length;
-        _words = new ulong[(length + 63) >> 6];
+        _words = new ulong[(int)(((long)length + 63) >> 6)];   // length + 63 은 int 를 넘을 수 있다
     }
 
     public int Length { get; }

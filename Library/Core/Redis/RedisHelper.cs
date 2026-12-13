@@ -10,10 +10,6 @@ namespace Core.Redis;
 /// <summary>에러 응답 생성, 인자 목록 생성, 정수 파싱, 재연결 백오프 계산.</summary>
 public static class RedisHelper
 {
-    /// <summary>
-    /// 클라이언트/풀이 직접 만드는 에러 응답(RedisType.Error)을 생성한다. 서버가 돌려준 에러가 아니라
-    /// 연결/전송 문제를 콜백에 알리는 값이며, <see cref="IsConnectionError"/>가 접두어로 이 값을 구분한다.
-    /// </summary>
     /// <summary>보낼 인자 목록의 사본(대기 큐/재시도가 쥔다). 바이너리 인자 목록은 바이너리를 보존한 채 복사한다.</summary>
     public static IReadOnlyList<string> SnapshotArgs(IReadOnlyList<string> args)
     {
@@ -26,7 +22,24 @@ public static class RedisHelper
         return copy;
     }
 
+    /// <summary>
+    /// 클라이언트/풀이 직접 만드는 에러 응답(RedisType.Error)을 생성한다. 서버가 돌려준 에러가 아니라
+    /// 연결/전송 문제를 콜백에 알리는 값이며, <see cref="IsConnectionError"/>가 접두어로 이 값을 구분한다.
+    /// </summary>
     public static RedisValue MakeError(string message) => new RedisValue { Type = RedisType.Error, StrVal = message };
+
+    // 클라이언트/풀이 사용자 콜백을 직접 부를 때 쓴다. 콜백 예외는 여기서 끝낸다(수신·송신·재연결 흐름이나 호출자로 전파되지 않게).
+    internal static void InvokeSafely(RedisCallback? callback, RedisValue value, string source)
+    {
+        try
+        {
+            callback?.Invoke(value);
+        }
+        catch (Exception e)
+        {
+            LogManager.Error("{0}: 콜백에서 예외 발생 - {1}", source, e.Message);
+        }
+    }
 
     /// <summary>Redis 명령 인자 목록을 한 줄로 만든다. <c>RedisHelper.MakeArgs("SADD", key, member)</c></summary>
     public static string[] MakeArgs(params string[] args) => args;

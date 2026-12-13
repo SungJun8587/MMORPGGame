@@ -20,7 +20,7 @@ public sealed class DbMetrics
     private readonly string _tag;
     private readonly Counter _ops, _errors, _retries, _slow, _rejected, _poolExhausted;
     private readonly Histogram _ms;
-    private readonly ConcurrentDictionary<string, Histogram> _perOp = new ConcurrentDictionary<string, Histogram>(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Histogram?> _perOp = new ConcurrentDictionary<string, Histogram?>(StringComparer.Ordinal);
     private readonly Action<string>? _slowSink;
     private int _perOpCount;
 
@@ -74,8 +74,16 @@ public sealed class DbMetrics
         string name = _prefix + "_op_ms_" + Sanitize(op);
         return _perOp.GetOrAdd(op, _ =>
         {
-            Interlocked.Increment(ref _perOpCount);
-            return _registry.Histogram(name, "DB operation duration in milliseconds: " + op, Bounds);
+            try
+            {
+                Histogram histogram = _registry.Histogram(name, "DB operation duration in milliseconds: " + op, Bounds);
+                Interlocked.Increment(ref _perOpCount);
+                return histogram;
+            }
+            catch (InvalidOperationException)
+            {
+                return null;    // 이름이 다른 지표와 겹치는 작업(count, sum 등)은 전체 히스토그램에만 기록한다
+            }
         });
     }
 

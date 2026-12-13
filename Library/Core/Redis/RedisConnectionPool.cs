@@ -265,18 +265,8 @@ public sealed class RedisConnectionPool : IDisposable
         return true;
     }
 
-    // 사용자 콜백의 예외는 여기서 끝낸다(재연결 스레드나 Clear() 호출자로 전파되지 않게).
     private static void InvokeSafely(RedisCallback? callback, RedisValue value)
-    {
-        try
-        {
-            callback?.Invoke(value);
-        }
-        catch (Exception e)
-        {
-            LogManager.Error("RedisConnectionPool: 콜백에서 예외 발생 - {0}", e.Message);
-        }
-    }
+        => RedisHelper.InvokeSafely(callback, value, nameof(RedisConnectionPool));
 
     // 인자 오류는 커넥션을 대여하거나 대기 큐에 넣기 전에 호출자에게 알린다. RedisBinaryArgs 는 Add 시점에 null 을 거부한다.
     private static void ValidateArgs(IReadOnlyList<string> args)

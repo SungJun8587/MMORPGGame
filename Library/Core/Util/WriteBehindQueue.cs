@@ -8,7 +8,7 @@ namespace Core.Util;
 /// DB 저장 같은 쓰기를 늦춰 모으는 큐. 같은 키에 여러 번 넣으면 하나로 합쳐지고(기본은 마지막 값, merge로 합성 가능),
 /// 키가 처음 들어온 시각부터 minAge가 지난 것만 처음 들어온 순서로 꺼낸다. 자주 바뀌는 값(위치, 경험치)을 매번 저장하지 않게 한다.
 /// 넣는 쪽과 꺼내는 쪽이 다른 스레드여도 된다(내부 락). merge 함수는 락 안에서 불리므로 짧고 다른 락을 잡지 않아야 한다. 시각은 단조 증가하는 ms를 넘긴다.
-/// 저장이 실패하면 Requeue로 되돌린다(그사이 같은 키의 새 값이 들어왔다면 merge(되돌린 값, 새 값)으로 합치고, merge가 없으면 새 값이 남는다).
+/// 저장이 실패하면 Requeue로 되돌린다(그사이 같은 키의 새 값이 들어왔다면 merge(되돌린 값, 새 값)으로 합치고, merge가 없으면 새 값이 남는다). 되돌리기는 maxPending 과 상관없이 받는다.
 /// </summary>
 public sealed class WriteBehindQueue<TKey, TValue> where TKey : notnull
 {
@@ -25,7 +25,7 @@ public sealed class WriteBehindQueue<TKey, TValue> where TKey : notnull
     private readonly int _maxPending;
     private readonly Func<TValue, TValue, TValue>? _merge;
 
-    /// <param name="maxPending">대기 키 수 상한. 넘으면 새 키는 거절한다(이미 있는 키의 갱신은 항상 받는다).</param>
+    /// <param name="maxPending">대기 키 수 상한. 넘으면 새 키의 Enqueue 는 거절한다(이미 있는 키의 갱신과 Requeue 는 항상 받는다).</param>
     /// <param name="merge">(기존 값, 새 값) → 합친 값. null이면 새 값이 기존 값을 대체한다.</param>
     public WriteBehindQueue(int maxPending = int.MaxValue, Func<TValue, TValue, TValue>? merge = null)
     {
@@ -98,7 +98,8 @@ public sealed class WriteBehindQueue<TKey, TValue> where TKey : notnull
 
     /// <summary>
     /// 저장에 실패한 항목을 되돌린다. 같은 키의 더 새로운 값이 이미 있으면 merge(되돌린 값, 새 값)으로 합쳐 true,
-    /// merge가 없으면 false(되돌린 값은 버린다). 새 키인데 대기 키 수가 상한이면 false.
+    /// merge가 없으면 false(되돌린 값은 버린다). 새 키는 대기 키 수가 상한이어도 받는다: 이미 받아 둔 값을 되돌리는 것이라 거절하면 값이 사라진다
+    /// (그동안 Count 는 maxPending 을 꺼냈던 수만큼 넘을 수 있다).
     /// </summary>
     public bool Requeue(TKey key, TValue value, long nowMs)
     {
@@ -110,7 +111,6 @@ public sealed class WriteBehindQueue<TKey, TValue> where TKey : notnull
                 e.Value = _merge(value, e.Value);       // 되돌린 값이 더 오래됐으므로 기존 값 자리에 둔다
                 return true;
             }
-            if (_map.Count >= _maxPending) return false;
             Add(key, value, nowMs);
             return true;
         }

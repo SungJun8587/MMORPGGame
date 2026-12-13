@@ -121,13 +121,15 @@ public sealed class FastRandom
         for (int i = 0; i < weights.Count; ++i)
             if (weights[i] > 0) total += weights[i];
         if (total <= 0) return -1;
+        if (!double.IsFinite(total))
+            throw new ArgumentException("가중치 합이 유한하지 않다", nameof(weights));
 
         double r = NextDouble() * total;
         int last = -1;
         for (int i = 0; i < weights.Count; ++i)
         {
             double w = weights[i];
-            if (w <= 0) continue;
+            if (!(w > 0)) continue;    // 합산과 같은 기준: NaN 도 제외한다
             last = i;
             if (r < w) return i;
             r -= w;

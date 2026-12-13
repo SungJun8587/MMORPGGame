@@ -20,7 +20,7 @@ internal static class WorldWorkbookSync
             if(keys.Any(string.IsNullOrWhiteSpace)||keys.Distinct().Count()!=cols||!keys.Contains("ZoneId")) throw new InvalidDataException(name+": invalid headers");
             foreach(var row in rows)
             {
-                if(row.GetProperty("ZoneId").GetInt32()!=1) throw new InvalidDataException(name+": only Zone1 is supported");
+                if(row.GetProperty("ZoneId").GetInt32()<=0) throw new InvalidDataException(name+": invalid zone ID");
                 foreach(var prop in row.EnumerateObject()) if(!keys.Contains(prop.Name)) throw new InvalidDataException(name+": unknown field "+prop.Name);
             }
             int last=sheet.LastRowUsed()?.RowNumber()??1;

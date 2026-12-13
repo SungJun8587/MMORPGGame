@@ -16,6 +16,7 @@ internal sealed class AssetInspector : Form
     readonly Label status = new() { Dock=DockStyle.Bottom, Height=55 };
     readonly TextBox filter = new() { Width=220 };
     readonly CheckBox candidates = new() { Text="미참조 후보만", AutoSize=true };
+    readonly CheckBox overview = new() { Text="전체 Atlas 영역", AutoSize=true };
     List<Entry> entries = new(); Bitmap? atlas;
     public AssetInspector(string data) {
         root=Path.GetFullPath(data); Text="GameTool | Atlas 검사"; Width=1050; Height=700;
@@ -23,12 +24,13 @@ internal sealed class AssetInspector : Form
         var scan=new Button { Text="검사", AutoSize=true }; var export=new Button { Text="CSV 저장", AutoSize=true };
         var projectAudit=new Button { Text="전체 프로젝트 검사", AutoSize=true };
         var repack=new Button { Text="PNG 등록/교체", AutoSize=true };
-        bar.Controls.AddRange(new Control[]{scan,filter,candidates,export,projectAudit,repack});
+        bar.Controls.AddRange(new Control[]{scan,filter,candidates,overview,export,projectAudit,repack});
         repack.Click+=async (_,_)=> { repack.Enabled=false; try { await Repack(); } catch(Exception ex) { if(!IsDisposed) MessageBox.Show(this,ex.Message); } finally { if(!IsDisposed) repack.Enabled=true; } };
         projectAudit.Click+=async (_,_)=> { projectAudit.Enabled=false; try { await AuditProject(); } catch(Exception ex) { if(!IsDisposed) status.Text=ex.Message; } finally { if(!IsDisposed) projectAudit.Enabled=true; } };
         Controls.Add(preview); Controls.Add(list); Controls.Add(status); Controls.Add(bar);
         scan.Click+=async (_,_)=> { scan.Enabled=false; try { await Scan(); } catch(Exception ex) { status.Text=ex.Message; } finally { if(!IsDisposed) scan.Enabled=true; } };
         filter.TextChanged+=(_,_)=>RefreshList(); candidates.CheckedChanged+=(_,_)=>RefreshList();
+        overview.CheckedChanged+=(_,_)=>ShowEntry();
         list.SelectedIndexChanged+=(_,_)=>ShowEntry(); export.Click+=(_,_)=>Export();
         Shown+=(_,_)=>scan.PerformClick();
     }
@@ -46,7 +48,7 @@ internal sealed class AssetInspector : Form
             return (Rows:rows,Image:new Bitmap(source),Files:files);
         });
         if(IsDisposed) { result.Image.Dispose(); return; }
-        preview.Image?.Dispose(); preview.Image=null; atlas?.Dispose(); atlas=result.Image; entries=result.Rows.OrderBy(e=>e.Key).ToList(); RefreshList();
+        preview.Image?.Dispose(); preview.Image=null; atlas?.Dispose(); atlas=result.Image; entries=result.Rows.OrderBy(e=>e.Key).ToList(); RefreshList(); ShowEntry();
         status.Text=$"맵 {result.Files}개 | Sprite {entries.Count}개 | 미참조 후보 {entries.Count(e=>e.References==0)}개 | 잘못된 영역 {entries.Count(e=>!e.Valid)}개 (삭제 금지: 동적 참조 미검사)";
     }
     async Task AuditProject() {
@@ -80,7 +82,7 @@ internal sealed class AssetInspector : Form
         if(!IsDisposed) status.Text="출력 완료: "+output+" (게임 종료 후 두 파일을 함께 교체)";
     }
     void RefreshList() { list.BeginUpdate(); list.Items.Clear(); foreach(var e in entries.Where(e=>(!candidates.Checked||e.References==0)&&e.Key.Contains(filter.Text,StringComparison.OrdinalIgnoreCase))) list.Items.Add(e.Key); list.EndUpdate(); }
-    void ShowEntry() { preview.Image?.Dispose(); preview.Image=null; if(atlas==null||list.SelectedItem is not string key) return; var e=entries.First(v=>v.Key==key); if(e.Valid) preview.Image=atlas.Clone(e.Rect,System.Drawing.Imaging.PixelFormat.Format32bppArgb); status.Text=$"{e.Key} | {e.Rect.Width}×{e.Rect.Height} | 맵 문자열 참조 {e.References} | 영역 {(e.Valid?"정상":"오류")}"; }
+    void ShowEntry() { preview.Image?.Dispose(); preview.Image=null; if(atlas==null) return; if(overview.Checked) { double k=Math.Min(1,2048.0/Math.Max(atlas.Width,atlas.Height)); var b=new Bitmap(atlas,Math.Max(1,(int)(atlas.Width*k)),Math.Max(1,(int)(atlas.Height*k))); using(var g=Graphics.FromImage(b)) { foreach(var row in entries.Where(v=>v.Valid)) g.DrawRectangle(row.Key==(list.SelectedItem as string)?Pens.Yellow:Pens.Cyan,(float)(row.Rect.X*k),(float)(row.Rect.Y*k),(float)(row.Rect.Width*k),(float)(row.Rect.Height*k)); } preview.Image=b; return; } if(list.SelectedItem is not string key) return; var e=entries.First(v=>v.Key==key); if(e.Valid) preview.Image=atlas.Clone(e.Rect,System.Drawing.Imaging.PixelFormat.Format32bppArgb); status.Text=$"{e.Key} | {e.Rect.Width}×{e.Rect.Height} | 맵 문자열 참조 {e.References} | 영역 {(e.Valid?"정상":"오류")}"; }
     void Export() { using var d=new SaveFileDialog { Filter="CSV|*.csv", FileName="AtlasAudit.csv" }; if(d.ShowDialog(this)!=DialogResult.OK) return; try { string Q(string s)=>"\""+s.Replace("\"","\"\"")+"\""; File.WriteAllLines(d.FileName,new[]{"Sprite,X,Y,W,H,MapStringReferences,Valid"}.Concat(entries.Select(e=>$"{Q(e.Key)},{e.Rect.X},{e.Rect.Y},{e.Rect.Width},{e.Rect.Height},{e.References},{e.Valid}")),new System.Text.UTF8Encoding(true)); } catch(Exception ex) { MessageBox.Show(this,ex.Message); } }
     protected override void Dispose(bool disposing) { if(disposing) { preview.Image?.Dispose(); preview.Image=null; atlas?.Dispose(); } base.Dispose(disposing); }
 }

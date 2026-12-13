@@ -14,6 +14,8 @@ internal sealed class ReleaseBuildDialog : Form
     readonly TextBox root = new() { Dock = DockStyle.Fill };
     readonly TextBox output = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both };
     readonly Button start = new() { Text = "Release 빌드", AutoSize = true };
+    readonly CheckBox toolOnly = new() { Text = "GameTool만 빌드", AutoSize = true, Checked = true };
+    readonly Button browse = new() { Text = "프로젝트 선택", AutoSize = true };
     readonly Button cancel = new() { Text = "취소", Enabled = false };
     CancellationTokenSource? running;
     static readonly string[] Projects = {
@@ -31,13 +33,12 @@ internal sealed class ReleaseBuildDialog : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill };
-        var browse = new Button { Text = "프로젝트 선택", AutoSize = true };
-        buttons.Controls.AddRange(new Control[] { browse, start, cancel });
+        buttons.Controls.AddRange(new Control[] { browse, start, cancel, toolOnly });
         layout.Controls.Add(root, 0, 0); layout.Controls.Add(buttons, 0, 1); layout.Controls.Add(output, 0, 2);
         Controls.Add(layout);
         if (Directory.Exists(data))
             for (DirectoryInfo? d = new DirectoryInfo(data); d != null; d = d.Parent)
-                if (File.Exists(Path.Combine(d.FullName, Projects[0]))) { root.Text = d.FullName; break; }
+                if (File.Exists(Path.Combine(d.FullName, Projects[4]))) { root.Text = d.FullName; break; }
         browse.Click += (_, _) => { using var picker = new FolderBrowserDialog(); if (picker.ShowDialog(this) == DialogResult.OK) root.Text = picker.SelectedPath; };
         start.Click += async (_, _) => await BuildAsync();
         cancel.Click += (_, _) => running?.Cancel();
@@ -51,6 +52,8 @@ internal sealed class ReleaseBuildDialog : Form
         using var picker = new FolderBrowserDialog { Description = "빌드 로그 저장 폴더" };
         if (picker.ShowDialog(this) != DialogResult.OK) return;
         using var cts = new CancellationTokenSource();
+        var projects = toolOnly.Checked ? new[] { Projects[4] } : Projects;
+        toolOnly.Enabled = false; browse.Enabled = false;
         running = cts; start.Enabled = false; cancel.Enabled = true; root.ReadOnly = true; output.Clear();
         string state = "Failed", error = "";
         var results = new List<object>();
@@ -60,11 +63,11 @@ internal sealed class ReleaseBuildDialog : Form
             string projectRoot = Path.GetFullPath(root.Text);
             logDir = Path.Combine(picker.SelectedPath, "ReleaseBuild_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(logDir);
-            foreach (string project in Projects)
+            foreach (string project in projects)
                 if (!File.Exists(Path.Combine(projectRoot, project))) throw new FileNotFoundException(project);
             int sdk = await RunAsync(projectRoot, new[] { "--info" }, Path.Combine(logDir, "sdk.log"), cts.Token);
             if (sdk != 0) throw new InvalidOperationException("SDK check failed: " + sdk);
-            foreach (string project in Projects)
+            foreach (string project in projects)
             {
                 cts.Token.ThrowIfCancellationRequested();
                 string name = Path.GetFileNameWithoutExtension(project);
@@ -87,7 +90,7 @@ internal sealed class ReleaseBuildDialog : Form
             }
             catch (Exception ex) { output.AppendText("Report error: " + ex.Message + Environment.NewLine); }
             output.AppendText(state + " " + error + Environment.NewLine);
-            running = null; start.Enabled = true; cancel.Enabled = false; root.ReadOnly = false;
+            running = null; toolOnly.Enabled = true; browse.Enabled = true; start.Enabled = true; cancel.Enabled = false; root.ReadOnly = false;
         }
     }
     async Task<int> RunAsync(string cwd, string[] args, string log, CancellationToken token)

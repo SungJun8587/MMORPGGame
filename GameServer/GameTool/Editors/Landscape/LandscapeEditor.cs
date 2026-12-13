@@ -24,7 +24,7 @@ internal sealed class LandscapeEditor : Form
         void Add(string title, Action action) { var b=new Button { Text=title, AutoSize=true }; b.Click+=(_,_)=>{try{action();}catch(Exception ex){MessageBox.Show(this,ex.Message,"경관 편집 오류");}}; bar.Controls.Add(b); }
         Add("PNG/JPEG 열기", Import); Add("배치 초기화",()=>{offset=PointF.Empty;zoom.Value=100;canvas.Invalidate();}); Add("청크 내보내기", Export);
         bar.Controls.Add(new Label {Text="이미지 확대 %",AutoSize=true}); bar.Controls.Add(zoom);
-        Add("월드 영역 설정", Configure); Add("레이어 관리", ManageLayers);
+        Add("월드 영역 설정", Configure); Add("레이어 관리", ManageLayers); Add("기존 청크 검사/교체", () => { using var dialog = new ChunkInspector(data); dialog.ShowDialog(this); });
         zoom.ValueChanged+=(_,_)=>{Clamp();canvas.Invalidate();};
         canvas.Paint+=(_,e)=>{var r=Viewport(); if(r.Width<=0||r.Height<=0)return; e.Graphics.FillRectangle(Brushes.Black,r); if(source!=null){var state=e.Graphics.Save();e.Graphics.SetClip(r);e.Graphics.TranslateTransform(r.X,r.Y);e.Graphics.ScaleTransform(r.Width/PixelWidth,r.Height/PixelHeight);DrawImage(e.Graphics);e.Graphics.Restore(state);} using var pen=new Pen(Color.Gold); for(int i=0;i<region.Count;i++){var b=region.Bounds(i);e.Graphics.DrawRectangle(pen,r.X+(b.X-region.X)*r.Width/region.Width,r.Y+(b.Y-region.Y)*r.Height/region.Height,b.Width*r.Width/region.Width,b.Height*r.Height/region.Height);} };
         canvas.MouseDown+=(_,e)=>{if(e.Button==MouseButtons.Left&&source!=null&&Viewport().Contains(e.Location)){dragging=true;last=e.Location;canvas.Capture=true;}};

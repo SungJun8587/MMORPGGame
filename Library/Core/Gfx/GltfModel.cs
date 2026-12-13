@@ -510,8 +510,9 @@ namespace Core.Gfx
         }
         private static string Uri_Unescape(string s) { return System.Uri.UnescapeDataString(s); }
 
-        private static float[] Floats(JsonElement a) { float[] f = new float[a.GetArrayLength()]; int i = 0; foreach (JsonElement e in a.EnumerateArray()) f[i++] = (float)e.GetDouble(); return f; }
-        private static void Copy(JsonElement a, float[] dst, int off, int n) { int i = 0; foreach (JsonElement e in a.EnumerateArray()) { if (i >= n) break; dst[off + i++] = (float)e.GetDouble(); } }
+        private static float[] Floats(JsonElement a) { float[] f = new float[a.GetArrayLength()]; int i = 0; foreach (JsonElement e in a.EnumerateArray()) f[i++] = Finite(e); return f; }
+        private static void Copy(JsonElement a, float[] dst, int off, int n) { int i = 0; foreach (JsonElement e in a.EnumerateArray()) { if (i >= n) break; dst[off + i++] = Finite(e); } }
+        private static float Finite(JsonElement e) { float v = (float)e.GetDouble(); Require(float.IsFinite(v), "Number is out of float range."); return v; }
 
         /// <summary>node.matrix(열 우선)를 이동/회전/확대로 푼다(전단 없는 행렬만).</summary>
         private static void Decompose(float[] mt, GltfModel m, int i)
@@ -554,7 +555,7 @@ namespace Core.Gfx
                 return b;
             }
 
-            /// <summary>접근자를 float 로 읽는다(정규화된 정수는 0..1 / -1..1 로). comps 는 기대하는 성분 수.</summary>
+            /// <summary>접근자를 float 로 읽는다(정규화된 정수는 0..1 / -1..1 로). comps 는 기대하는 성분 수. NaN/무한대는 거부한다.</summary>
             public float[] Floats(int acc, int comps)
             {
                 JsonElement a = G.GetProperty("accessors")[acc];
@@ -573,7 +574,10 @@ namespace Core.Gfx
                         float v;
                         switch (ct)
                         {
-                            case 5126: v = BitConverter.ToSingle(buf, o); break;
+                            case 5126:
+                                v = BitConverter.ToSingle(buf, o);
+                                if (!float.IsFinite(v)) throw new InvalidDataException("Accessor contains a non-finite value.");
+                                break;
                             case 5121: v = buf[o]; if (norm) v /= 255f; break;
                             case 5120: v = (sbyte)buf[o]; if (norm) v = Math.Max(v / 127f, -1f); break;
                             case 5123: v = BitConverter.ToUInt16(buf, o); if (norm) v /= 65535f; break;

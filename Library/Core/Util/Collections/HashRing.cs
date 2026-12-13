@@ -22,7 +22,8 @@ public sealed class HashRing<TNode> where TNode : notnull
     private readonly int _virtualNodes;
     private readonly Func<TNode, string> _nameOf;
     private readonly object _writeLock = new object();
-    private readonly Dictionary<TNode, ulong[]> _nodes = new Dictionary<TNode, ulong[]>();
+    private readonly Dictionary<TNode, (string Name, ulong[] Points)> _nodes = new Dictionary<TNode, (string Name, ulong[] Points)>();
+    private readonly HashSet<string> _names = new HashSet<string>(StringComparer.Ordinal);
     private volatile Ring _ring = new Ring(Array.Empty<ulong>(), Array.Empty<TNode>());
 
     /// <param name="virtualNodes">노드당 가상 노드 수(기본 160)</param>
@@ -60,16 +61,19 @@ public sealed class HashRing<TNode> where TNode : notnull
         return z ^ (z >> 31);
     }
 
+    /// <summary>노드를 더한다. 같은 노드나 같은 이름의 노드가 이미 있으면 false(이름이 같으면 가상 노드가 겹쳐 한쪽은 키를 받지 못한다).</summary>
     public bool AddNode(TNode node)
     {
         lock (_writeLock)
         {
             if (_nodes.ContainsKey(node)) return false;
             string name = _nameOf(node);
+            if (_names.Contains(name)) return false;
             ulong[] pts = new ulong[_virtualNodes];
             for (int i = 0; i < pts.Length; ++i)
                 pts[i] = HashKey(name + "#" + i);
-            _nodes.Add(node, pts);
+            _nodes.Add(node, (name, pts));
+            _names.Add(name);
             Rebuild();
             return true;
         }
@@ -79,7 +83,8 @@ public sealed class HashRing<TNode> where TNode : notnull
     {
         lock (_writeLock)
         {
-            if (!_nodes.Remove(node)) return false;
+            if (!_nodes.Remove(node, out (string Name, ulong[] Points) removed)) return false;
+            _names.Remove(removed.Name);
             Rebuild();
             return true;
         }
@@ -89,11 +94,10 @@ public sealed class HashRing<TNode> where TNode : notnull
     {
         int total = _nodes.Count * _virtualNodes;
         var entries = new List<(ulong Point, TNode Owner, string Name)>(total);
-        foreach (KeyValuePair<TNode, ulong[]> kv in _nodes)
+        foreach (KeyValuePair<TNode, (string Name, ulong[] Points)> kv in _nodes)
         {
-            string name = _nameOf(kv.Key);
-            foreach (ulong p in kv.Value)
-                entries.Add((p, kv.Key, name));
+            foreach (ulong p in kv.Value.Points)
+                entries.Add((p, kv.Key, kv.Value.Name));
         }
 
         // 같은 점이 겹치면 노드 이름으로 정한다: 추가 순서/정렬 구현과 무관하게 프로세스마다 같은 링이 나오게(일관 해싱의 전제).

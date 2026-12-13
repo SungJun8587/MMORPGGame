@@ -9,6 +9,7 @@ namespace Core.Util;
 
 /// <summary>
 /// 이름으로 지표를 모아 두는 저장소. 같은 이름을 다시 요청하면 같은 객체를 준다(핫패스에서는 한 번 받아 필드에 보관한다).
+/// 히스토그램은 이름 뒤에 _bucket, _sum, _count 를 붙인 줄을 내보내므로, 그 이름과 겹치는 지표는 등록할 수 없다(InvalidOperationException).
 /// <see cref="ExportPrometheus"/>로 Prometheus 텍스트 형식을 만들 수 있다.
 /// </summary>
 public sealed class MetricRegistry
@@ -24,6 +25,9 @@ public sealed class MetricRegistry
 
     private readonly ConcurrentDictionary<string, Item> _items = new ConcurrentDictionary<string, Item>(StringComparer.Ordinal);
 
+    private static readonly string[] s_histogramSuffixes = { "_bucket", "_sum", "_count" };
+    private readonly object _registerLock = new object();
+
     public static MetricRegistry Default { get; } = new MetricRegistry();
 
     public Counter Counter(string name, string help = "") => (Counter)Get(name, Kind.Counter, help, () => new Counter());
@@ -37,11 +41,31 @@ public sealed class MetricRegistry
         {
             if (!IsValidName(name!))
                 throw new ArgumentException("지표 이름은 [a-zA-Z_:][a-zA-Z0-9_:]* 이어야 한다: " + name, nameof(name));
-            item = _items.GetOrAdd(name!, _ => new Item { Kind = kind, Help = help, Metric = make() });
+            // 등록은 직렬화한다: 파생 이름 검사와 추가 사이에 다른 등록이 끼어들면 안 된다.
+            lock (_registerLock)
+            {
+                if (!_items.TryGetValue(name!, out item))
+                {
+                    CheckSeriesName(name!, kind);
+                    item = new Item { Kind = kind, Help = help, Metric = make() };
+                    _items.TryAdd(name!, item);
+                }
+            }
         }
         if (item.Kind != kind)
             throw new InvalidOperationException("지표 '" + name + "'은 이미 다른 종류로 등록돼 있다");
         return item.Metric;
+    }
+
+    private void CheckSeriesName(string name, Kind kind)
+    {
+        foreach (string suffix in s_histogramSuffixes)
+        {
+            bool takenByHistogram = name.EndsWith(suffix, StringComparison.Ordinal)
+                && _items.TryGetValue(name.Substring(0, name.Length - suffix.Length), out Item? owner) && owner.Kind == Kind.Histogram;
+            if (takenByHistogram || (kind == Kind.Histogram && _items.ContainsKey(name + suffix)))
+                throw new InvalidOperationException("지표 '" + name + "'의 출력 이름이 다른 지표와 겹친다(" + suffix + ")");
+        }
     }
 
     private static bool IsValidName(string name)

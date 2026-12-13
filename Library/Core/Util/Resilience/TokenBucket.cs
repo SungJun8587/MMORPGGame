@@ -17,8 +17,7 @@ public struct TokenBucket
 
     public TokenBucket(double capacity, double refillPerSec, long nowMs)
     {
-        if (capacity <= 0 || refillPerSec < 0)
-            throw new ArgumentOutOfRangeException(nameof(capacity));
+        Validate(capacity, refillPerSec);
         _capacity = capacity;
         _refillPerMs = refillPerSec / 1000.0;
         _tokens = capacity;
@@ -26,6 +25,15 @@ public struct TokenBucket
     }
 
     public readonly double Capacity => _capacity;
+
+    // NaN 은 크기 비교를 모두 통과해 제한이 풀리고, 무한대 refill 은 0ms 경과와 곱해져 NaN 이 된다.
+    internal static void Validate(double capacity, double refillPerSec)
+    {
+        if (!(capacity > 0 && double.IsFinite(capacity)))
+            throw new ArgumentOutOfRangeException(nameof(capacity), "0보다 큰 유한한 값이어야 한다");
+        if (!(refillPerSec >= 0 && double.IsFinite(refillPerSec)))
+            throw new ArgumentOutOfRangeException(nameof(refillPerSec), "0 이상의 유한한 값이어야 한다");
+    }
 
     /// <summary>지금 남은 토큰(채우기 반영).</summary>
     public readonly double Peek(long nowMs)
@@ -50,13 +58,16 @@ public struct TokenBucket
         return true;
     }
 
-    /// <summary>cost가 모일 때까지 걸리는 시간(ms). 지금 쓸 수 있으면 0, 영영 못 채우면(cost가 용량보다 크거나, 모자란데 refill이 0) -1.</summary>
+    /// <summary>cost가 모일 때까지 걸리는 시간(ms). 지금 쓸 수 있으면 0, 영영 못 채우면(cost가 용량보다 크거나, 모자란데 refill이 0) -1. long 범위를 넘는 대기는 long.MaxValue.</summary>
     public readonly long WaitMs(long nowMs, double cost = 1.0)
     {
+        if (!(cost >= 0))
+            throw new ArgumentOutOfRangeException(nameof(cost));
         double t = Peek(nowMs);
         if (t >= cost) return 0;
         if (cost > _capacity || _refillPerMs <= 0) return -1;
-        return (long)Math.Ceiling((cost - t) / _refillPerMs);
+        double ms = Math.Ceiling((cost - t) / _refillPerMs);
+        return ms >= long.MaxValue ? long.MaxValue : (long)ms;
     }
 }
 

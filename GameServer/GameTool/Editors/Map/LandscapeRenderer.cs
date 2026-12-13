@@ -17,6 +17,7 @@ internal sealed class LandscapeRenderer : IDisposable
     public int TotalCount => System.Linq.Enumerable.Sum(layers,l=>l.TotalCount);
     public int ReadyCount => System.Linq.Enumerable.Sum(layers,l=>l.ReadyCount);
     public int FailedCount => System.Linq.Enumerable.Sum(layers,l=>l.FailedCount);
+    public long CachedBytes => System.Linq.Enumerable.Sum(layers,l=>l.Bytes);
     private int cursor;
     private const long Budget=64L*1024*1024;
     public void Draw(Batch b,Camera c) {
@@ -24,7 +25,7 @@ internal sealed class LandscapeRenderer : IDisposable
         if(layers.Count>0 && !layers.Exists(l=>l.Busy)) { selected=cursor; cursor=(cursor+1)%layers.Count; }
         foreach(var l in layers) l.Draw(b,c);
         while(System.Linq.Enumerable.Sum(layers,l=>l.Bytes)>Budget) { LandscapeRendererRegion? oldest=null; foreach(var l in layers) if(l.Oldest<(oldest?.Oldest??long.MaxValue)) oldest=l; if(oldest==null)break; oldest.EvictOldest(); }
-        if(selected>=0 && System.Linq.Enumerable.Sum(layers,l=>l.Bytes)<Budget-4194304) layers[selected].Schedule(c);
+        if(selected>=0) layers[selected].Schedule(c);
     }
     public void Dispose() { foreach(var l in layers) l.Dispose(); layers.Clear(); }
 }
@@ -84,7 +85,7 @@ internal sealed class LandscapeRendererRegion : IDisposable
         {
             var r = region.Bounds(i);
             if (r.Right <= left-64 || r.Left >= right+64 || r.Bottom <= top-64 || r.Top >= bottom+64) {
-                if(_textures[i]!=0) { Remove(i); }
+                // Keep offscreen textures until the shared LRU budget requires eviction.
                 continue;
             }
             if (r.Right <= left || r.Left >= right || r.Bottom <= top || r.Top >= bottom) continue;

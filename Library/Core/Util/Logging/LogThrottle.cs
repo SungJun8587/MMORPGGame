@@ -9,11 +9,15 @@ namespace Core.Util;
 /// 키(로그의 종류를 가리키는 짧은 문자열)마다 intervalMs에 한 번만 통과시키고, 그 사이에 막힌 횟수를 다음 통과 때 알려 준다.
 /// <code>LogThrottle.Warning("zone-full", 5000, "zone full. zoneId={0}", id);   // 5초에 한 줄, 막힌 횟수 덧붙임</code>
 /// <para><b>키는 정적인 문자열이어야 한다</b>(세션 ID 같은 값을 넣지 않는다). 키가 <see cref="MaxKeys"/>개를 넘으면 새 키는 공용 키 하나로 합쳐진다.
+/// 정리할 때 창이 끝난 키를 지운다. 막힌 횟수가 남은 키는 다음 통과 때 알릴 수 있게 <see cref="SuppressedRetainMs"/> 동안 더 둔다.
 /// 인자가 1~2개인 오버로드는 <c>params object[]</c> 할당과 boxing을 로그가 실제로 남을 때까지 미룬다(폭주 중 억제되는 호출이 할당하지 않는다).</para>
 /// </summary>
 public static class LogThrottle
 {
     public const int MaxKeys = 1024;
+
+    /// <summary>막힌 횟수가 남은 키를 창이 끝난 뒤에도 보관하는 시간(ms).</summary>
+    public const int SuppressedRetainMs = 60_000;
 
     /// <summary>지금 추적 중인 키 수(진단용).</summary>
     public static int KeyCount => s_entries.Count;
@@ -74,8 +78,11 @@ public static class LogThrottle
         if (nowMs < next || Interlocked.CompareExchange(ref s_nextTrimMs, nowMs + 1000, next) != next)
             return;
         foreach (System.Collections.Generic.KeyValuePair<string, Entry> kv in s_entries)
-            if (kv.Value.NextMs != long.MinValue && nowMs >= kv.Value.NextMs && kv.Value.Suppressed == 0)
+        {
+            long until = kv.Value.NextMs;
+            if (until != long.MinValue && nowMs >= until && (kv.Value.Suppressed == 0 || nowMs - until >= SuppressedRetainMs))
                 s_entries.TryRemove(kv.Key, out _);
+        }
     }
 
     private static bool Gate(string key, int intervalMs, out string suffix)

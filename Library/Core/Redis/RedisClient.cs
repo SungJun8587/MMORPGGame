@@ -239,7 +239,7 @@ public sealed class RedisClient : IDisposable
                 ArrayPool<byte>.Shared.Return(queued.Buffer);
         }
 
-        pending?.Invoke(RedisHelper.MakeError(ReasonToString(reason)));
+        RedisHelper.InvokeSafely(pending, RedisHelper.MakeError(ReasonToString(reason)), nameof(RedisClient));
     }
 
     private static string ReasonToString(RedisDisconnectReason reason) => reason switch
@@ -313,7 +313,7 @@ public sealed class RedisClient : IDisposable
             if (buffer != null)
                 ArrayPool<byte>.Shared.Return(buffer);
 
-            callback?.Invoke(RedisHelper.MakeError(errorMsg));
+            RedisHelper.InvokeSafely(callback, RedisHelper.MakeError(errorMsg), nameof(RedisClient));
             return false;
         }
 

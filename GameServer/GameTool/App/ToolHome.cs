@@ -35,6 +35,7 @@ internal sealed class ToolHome : Form
         Add("이미지 인벤토리", () => { try { using var dialog = new ImageInventoryDialog(data.Text); dialog.ShowDialog(this); } catch(Exception ex) { MessageBox.Show(this,ex.Message); } });
         Add("Asset Audit Dashboard", () => { try { using var dialog = new AssetAuditDashboard(data.Text); dialog.ShowDialog(this); } catch(Exception ex) { MessageBox.Show(this,ex.Message); } });
         Add("GPU Water 시각 검토", () => { using var dialog = new WaterAlphaReviewDialog(); dialog.ShowDialog(this); });
+        Add("Zone1 돌길 편집", () => { try { using var dialog = new RoadDesignDialog(data.Text); dialog.ShowDialog(this); } catch(Exception ex) { MessageBox.Show(this, ex.Message); } });
         Add("Release 빌드 관리", () => { using var dialog = new ReleaseBuildDialog(data.Text); dialog.ShowDialog(this); });
         var content = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(16) };
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));

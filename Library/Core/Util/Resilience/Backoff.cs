@@ -56,6 +56,7 @@ public sealed class BackoffState
     /// <summary>
     /// failCount번째 실패 뒤의 대기 시간. 1회=baseMs, 이후 두 배씩(최대 maxShift번) 늘고 maxMs에서 멈춘다.
     /// jitterMs가 양수면 0~jitterMs를 더하되 maxMs를 넘기지 않는다.
+    /// 상한을 넘게 되면 [maxMs - min(jitterMs, maxMs/2), maxMs] 에 분산하므로, 지터가 커도 대기 시간이 0 으로 몰리지 않는다.
     /// </summary>
     public static long ComputeDelayMs(int failCount, long baseMs, long maxMs, int maxShift, int jitterMs = 0)
     {
@@ -64,10 +65,10 @@ public sealed class BackoffState
         long delay = baseMs > (long.MaxValue >> shift) ? maxMs : Math.Min(baseMs << shift, maxMs);
         if (jitterMs > 0)
         {
-            // 상한을 넘기지 않으면서 지터를 유지한다: 상한에 닿은 구간은 [max-jitter, max] 로 아래쪽에 분산한다.
+            // 상한을 넘기지 않으면서 지터를 유지한다: 상한에 닿은 구간은 아래쪽에 분산하되 폭은 상한의 절반까지다.
             // (더한 뒤 상한으로 자르면 상한 도달 후 지터가 사라져 모든 클라이언트가 같은 간격으로 동시에 재시도한다)
             long j = Random.Shared.NextInt64(0, (long)jitterMs + 1);
-            delay = j > maxMs - delay ? Math.Max(0, maxMs - j) : delay + j;
+            delay = j > maxMs - delay ? maxMs - j % (Math.Min(jitterMs, maxMs / 2) + 1) : delay + j;
         }
         return delay;
     }

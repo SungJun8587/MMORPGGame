@@ -13,6 +13,8 @@ namespace Game.MapEditor;
 internal sealed class WorldExplorer : Form
 {
     readonly MapFile map;
+    readonly string mapPath;
+    readonly string exportDataDir;
     readonly Bitmap ground;
     readonly AtlasFile? atlas;
     readonly List<Bitmap> pages = new();
@@ -36,13 +38,26 @@ internal sealed class WorldExplorer : Form
     readonly NumericUpDown jumpX = new() { DecimalPlaces = 1, Width = 75 };
     readonly NumericUpDown jumpY = new() { DecimalPlaces = 1, Width = 75 };
     readonly ComboBox exportSize = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
+    readonly Panel minimap = new BufferedPanel { Dock = DockStyle.Bottom, Height = 180, BackColor = Color.FromArgb(24,29,34) };
+    RectangleF MiniBounds() {
+        float scale=Math.Max(.00001f,Math.Min((minimap.Width-16f)/map.WorldWidth,(minimap.Height-16f)/map.WorldHeight));
+        float w=map.WorldWidth*scale,h=map.WorldHeight*scale;
+        return new RectangleF((minimap.Width-w)/2,(minimap.Height-h)/2,w,h);
+    }
+    void DrawMini(Graphics g) {
+        var r=MiniBounds(); g.InterpolationMode=InterpolationMode.NearestNeighbor; g.DrawImage(ground,r);
+        float sx=r.Width/map.WorldWidth,sy=r.Height/map.WorldHeight;
+        var view=new RectangleF(r.X+(cx-viewport.Width/(2*zoom))*sx,r.Y+(cy-viewport.Height/(2*zoom))*sy,viewport.Width/zoom*sx,viewport.Height/zoom*sy);
+        var state=g.Save();g.SetClip(r);using var pen=new Pen(Color.Cyan,2);g.DrawRectangle(pen,view.X,view.Y,view.Width,view.Height);g.Restore(state);
+    }
+    void NavigateMini(Point p) { var r=MiniBounds();cx=(p.X-r.X)/r.Width*map.WorldWidth;cy=(p.Y-r.Y)/r.Height*map.WorldHeight;RefreshView(); }
     Point last, down;
     bool dragging;
     public bool EditRequested { get; private set; }
     sealed class BufferedPanel : Panel { public BufferedPanel() { DoubleBuffered = true; ResizeRedraw = true; } }
     public WorldExplorer(MapFile map, string path, string? dataDir)
     {
-        this.map = map; Text = $"World Editor | Zone {map.ZoneId} | {map.WorldWidth} × {map.WorldHeight}";
+        this.map = map; mapPath = Path.GetFullPath(path); exportDataDir = Path.GetFullPath(dataDir ?? Path.GetDirectoryName(Path.GetDirectoryName(mapPath)!)!); Text = $"World Editor | Zone {map.ZoneId} | {map.WorldWidth} × {map.WorldHeight}";
         Width = 1440; Height = 900; MinimumSize = new Size(900,600); StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(35,40,47); ForeColor = Color.Gainsboro;
         ground = new Bitmap(map.Width,map.Height);
@@ -74,23 +89,37 @@ internal sealed class WorldExplorer : Form
         if(!File.Exists(spawnPath)) spawns.AddRange(map.Spawns);
         var tools=new ToolStrip { GripStyle=ToolStripGripStyle.Hidden, Dock=DockStyle.Top, BackColor=Color.FromArgb(42,49,58), ForeColor=Color.Gainsboro, Padding=new Padding(8,5,8,5), Renderer=new ToolStripProfessionalRenderer(new EditorColors()) };
         void Button(string name,Action action){var b=new ToolStripButton(name);b.Click+=(s,e)=>action();b.ForeColor=Color.Gainsboro; b.Padding=new Padding(5,2,5,2); tools.Items.Add(b);}
-        Button("전체 보기",Fit); Button("시작 광장",()=>Jump(240,250)); Button("확대",()=>Zoom(1.25f,viewport.Width/2,viewport.Height/2)); Button("축소",()=>Zoom(.8f,viewport.Width/2,viewport.Height/2)); Button("PNG 내보내기",Export); Button("OpenTK 편집기",()=>{EditRequested=true;Close();});
+        Button("전체 보기",Fit); Button("시작 광장",()=>Jump(240,250)); Button("확대",()=>Zoom(1.25f,viewport.Width/2,viewport.Height/2)); Button("축소",()=>Zoom(.8f,viewport.Width/2,viewport.Height/2)); var exportMenu=new ToolStripDropDownButton("내보내기") { ForeColor=Color.Gainsboro };
+        exportMenu.DropDownItems.Add("PNG 이미지 저장",null,(s,e)=>Export()); exportMenu.DropDownItems.Add("BAT 저장",null,(s,e)=>SaveBatch()); tools.Items.Add(exportMenu); Button("OpenTK 편집기",()=>{EditRequested=true;Close();});
+        Button("3D 미리보기", Preview3D);
         jumpX.Maximum=(decimal)map.WorldWidth; jumpY.Maximum=(decimal)map.WorldHeight;
         tools.Items.Add(new ToolStripSeparator()); tools.Items.Add(new ToolStripLabel("X") { ForeColor=Color.Gainsboro }); tools.Items.Add(new ToolStripControlHost(jumpX)); tools.Items.Add(new ToolStripLabel("Y") { ForeColor=Color.Gainsboro }); tools.Items.Add(new ToolStripControlHost(jumpY)); Button("좌표 이동",()=>Jump((float)jumpX.Value,(float)jumpY.Value));
         exportSize.Items.AddRange(new object[]{"2048","4096","8192"}); exportSize.SelectedIndex=1; tools.Items.Add(new ToolStripControlHost(exportSize));
         var left=new Panel{Dock=DockStyle.Left,Width=190}; var right=new Panel{Dock=DockStyle.Right,Width=260};
-        left.Controls.Add(new ListBox{Dock=DockStyle.Fill}); var places=(ListBox)left.Controls[0];
-        var points=map.Regions.Select(r=>(r.Name,r.X,r.Y)).Concat(npcs).ToList(); foreach(var p in points)places.Items.Add(p.Name); places.SelectedIndexChanged+=(s,e)=>{if(places.SelectedIndex>=0){var p=points[places.SelectedIndex];Jump(p.X,p.Y);}};
+        var places=new ListBox{Dock=DockStyle.Fill}; left.Controls.Add(places);
+        var points=map.Regions.Select(r=>(r.Name,r.X,r.Y)).Concat(npcs).ToList();
+        var filtered=points.ToList();
+        var search=new TextBox{Dock=DockStyle.Top,PlaceholderText="지역 / NPC 검색"};
+        void FilterPlaces(){filtered=points.Where(p=>p.Name.Contains(search.Text.Trim(),StringComparison.OrdinalIgnoreCase)).ToList();places.Items.Clear();foreach(var p in filtered)places.Items.Add(p.Name);}
+        search.TextChanged+=(s,e)=>FilterPlaces(); FilterPlaces();
+        places.SelectedIndexChanged+=(s,e)=>{if(places.SelectedIndex>=0){var p=filtered[places.SelectedIndex];Jump(p.X,p.Y);}};
+        left.Controls.Add(search);left.Controls.Add(minimap);
+        minimap.Paint+=(s,e)=>DrawMini(e.Graphics);minimap.MouseDown+=(s,e)=>{if(e.Button==MouseButtons.Left)NavigateMini(e.Location);};
+        minimap.MouseMove+=(s,e)=>{if(e.Button==MouseButtons.Left)NavigateMini(e.Location);};
+        var presets=new ComboBox{Dock=DockStyle.Top,DropDownStyle=ComboBoxStyle.DropDownList};
+        presets.Items.AddRange(new object[]{"레이어 프리셋","경관 / 오브젝트","NPC / 스폰","충돌 검토","전체 표시"});presets.SelectedIndex=0;
+        presets.SelectedIndexChanged+=(s,e)=>{int mask=presets.SelectedIndex switch{1=>7,2=>63,3=>455,4=>511,_=>-1};if(mask>=0)for(int i=0;i<layers.Items.Count;i++)layers.SetItemChecked(i,(mask&(1<<i))!=0);};
+        left.Controls.Add(presets);
         places.BackColor=Color.FromArgb(32,38,46); places.ForeColor=Color.Gainsboro; places.BorderStyle=BorderStyle.None; layers.BackColor=Color.FromArgb(42,49,58); layers.ForeColor=Color.Gainsboro; layers.BorderStyle=BorderStyle.None;
         left.Controls.Add(layers); foreach(string name in new[]{"논리 지면","비타일 경관","오브젝트","NPC","스폰 영역","지역","충돌","격자","서버 충돌 격자"})layers.Items.Add(name,layers.Items.Count<6);
-        layers.ItemCheck+=(s,e)=>BeginInvoke(new Action(()=>{if(On(8)) EnsureServerGrid(); RefreshView();})); inspector.ViewBackColor=Color.FromArgb(32,38,46); inspector.ViewForeColor=Color.Gainsboro; inspector.CategoryForeColor=Color.LightSteelBlue; inspector.LineColor=Color.FromArgb(55,64,74); right.Controls.Add(inspector); inspector.SelectedObject=new { map.ZoneId,map.WorldWidth,map.WorldHeight,Objects=map.Objects.Count,Collision=actualBlocks?.Count??blocks.Count,CollisionSource=collisionSource,LandscapeChunks=landscape.Count };
+        layers.ItemCheck+=(s,e)=>{if(IsHandleCreated) BeginInvoke(new Action(()=>{if(!IsDisposed){if(On(8)) EnsureServerGrid(); RefreshView();}}));}; inspector.ViewBackColor=Color.FromArgb(32,38,46); inspector.ViewForeColor=Color.Gainsboro; inspector.CategoryForeColor=Color.LightSteelBlue; inspector.LineColor=Color.FromArgb(55,64,74); right.Controls.Add(inspector); inspector.SelectedObject=new { map.ZoneId,map.WorldWidth,map.WorldHeight,Objects=map.Objects.Count,Collision=actualBlocks?.Count??blocks.Count,CollisionSource=collisionSource,LandscapeChunks=landscape.Count };
         var strip=new StatusStrip { BackColor=Color.FromArgb(42,49,58), ForeColor=Color.Gainsboro };strip.Items.Add(status); strip.Items.Add(cursorStatus); Controls.Add(viewport);Controls.Add(left);Controls.Add(right);Controls.Add(tools);Controls.Add(strip);
         viewport.Paint+=(s,e)=>Draw(e.Graphics,viewport.Width,viewport.Height);
         viewport.MouseDown+=(s,e)=>{if(e.Button==MouseButtons.Left||e.Button==MouseButtons.Right){last=down=e.Location;dragging=true;viewport.Capture=true;}};
         viewport.MouseMove+=(s,e)=>{cursorStatus.Text=$" | 포인터 {cx+(e.X-viewport.Width/2f)/zoom:F1}, {cy+(e.Y-viewport.Height/2f)/zoom:F1}";if(dragging){cx-=(e.X-last.X)/zoom;cy-=(e.Y-last.Y)/zoom;last=e.Location;RefreshView();}};
         viewport.MouseUp+=(s,e)=>{if(dragging&&e.Button==MouseButtons.Left&&Math.Abs(e.X-down.X)+Math.Abs(e.Y-down.Y)<5)Inspect(e.X,e.Y);dragging=false;viewport.Capture=false;};
         viewport.MouseCaptureChanged+=(s,e)=>{if(!viewport.Capture)dragging=false;}; viewport.MouseWheel+=(s,e)=>Zoom((float)Math.Pow(1.2,e.Delta/120.0),e.X,e.Y);
-        KeyPreview=true; KeyDown+=(s,e)=>{if(ActiveControl is NumericUpDown || ActiveControl is ComboBox)return; if(e.KeyCode==Keys.Home){Fit();e.Handled=true;} else if(e.KeyCode==Keys.F){Jump(240,250);e.Handled=true;}};
+        KeyPreview=true; KeyDown+=(s,e)=>{if(search.Focused || ActiveControl is NumericUpDown || ActiveControl is ComboBox)return; if(e.KeyCode==Keys.Home){Fit();e.Handled=true;} else if(e.KeyCode==Keys.F){Jump(240,250);e.Handled=true;}};
         Shown+=(s,e)=>Fit();
     }
     sealed class EditorColors : ProfessionalColorTable
@@ -108,7 +137,7 @@ internal sealed class WorldExplorer : Form
     void Fit(){zoom=Math.Max(.01f,Math.Min((viewport.Width-20)/map.WorldWidth,(viewport.Height-20)/map.WorldHeight));cx=map.WorldWidth/2;cy=map.WorldHeight/2;RefreshView();}
     void Jump(float x,float y){cx=x;cy=y;zoom=8;RefreshView();}
     void Zoom(float factor,int x,int y){float old=zoom;zoom=Math.Clamp(zoom*factor,.05f,40);cx+=(x-viewport.Width/2f)*(1/old-1/zoom);cy+=(y-viewport.Height/2f)*(1/old-1/zoom);RefreshView();}
-    void RefreshView(){cx=Math.Clamp(cx,0,map.WorldWidth);cy=Math.Clamp(cy,0,map.WorldHeight);status.Text=$"Zone {map.ZoneId} | X {cx:F1} Y {cy:F1} | {zoom:F2} px/unit | 경관 {landscape.Count}/{landscapeCount} | Atlas {pages.Count} pages | {collisionSource} | Server grid: {serverGridStatus}";viewport.Invalidate();}
+    void RefreshView(){cx=Math.Clamp(cx,0,map.WorldWidth);cy=Math.Clamp(cy,0,map.WorldHeight);status.Text=$"Zone {map.ZoneId} | X {cx:F1} Y {cy:F1} | {zoom:F2} px/unit | 경관 {landscape.Count}/{landscapeCount} | Atlas {pages.Count} pages | {collisionSource} | Server grid: {serverGridStatus}";viewport.Invalidate();minimap.Invalidate();}
     void EnsureServerGrid()
     {
         if(serverGridAttempted) return;
@@ -160,6 +189,59 @@ internal sealed class WorldExplorer : Form
         if(On(5))foreach(var r in map.Regions)Mark(r.Name,r.X,r.Y,Brushes.White);
     }
     void Inspect(int sx,int sy){float x=cx+(sx-viewport.Width/2f)/zoom,y=cy+(sy-viewport.Height/2f)/zoom;var hit=map.Objects.Where(o=>ObjectVisual.Bounds(map,o,true,out float x0,out float y0,out float x1,out float y1)&&x>=x0&&x<=x1&&y>=y0&&y<=y1).OrderByDescending(o=>o.Y).FirstOrDefault();inspector.SelectedObject=hit==null?new {X=x,Y=y}:new {hit.Template,hit.X,hit.Y,hit.Scale,hit.Rotation,hit.Flip};}
-    void Export(){using var d=new SaveFileDialog{Filter="PNG|*.png",FileName=$"zone{map.ZoneId}.png"};if(d.ShowDialog(this)!=DialogResult.OK)return;float z=zoom,x=cx,y=cy;try{zoom=int.Parse((string)exportSize.SelectedItem!)/Math.Max(map.WorldWidth,map.WorldHeight);cx=map.WorldWidth/2;cy=map.WorldHeight/2;using var b=new Bitmap((int)Math.Ceiling(map.WorldWidth*zoom),(int)Math.Ceiling(map.WorldHeight*zoom));using(var g=Graphics.FromImage(b))Draw(g,b.Width,b.Height);b.Save(d.FileName,System.Drawing.Imaging.ImageFormat.Png);}catch(Exception ex){MessageBox.Show(this,ex.Message);}finally{zoom=z;cx=x;cy=y;RefreshView();}}
+    void Preview3D()
+    {
+        string temp=Path.Combine(Path.GetTempPath(),"GameTool-preview-"+Guid.NewGuid().ToString("N")+".png");
+        try { ExportPng(temp,2048,7); using var source=new Bitmap(temp); using var image=new Bitmap(source.Width,source.Height,System.Drawing.Imaging.PixelFormat.Format32bppArgb); using(var g=Graphics.FromImage(image))g.DrawImageUnscaled(source,0,0); using var preview=new WorldPreview3D(image,map.WorldWidth,map.WorldHeight); preview.Run(); }
+        catch(Exception ex){MessageBox.Show(this,ex.Message);}
+        finally { try{File.Delete(temp);}catch(IOException){}catch(UnauthorizedAccessException){} }
+    }
+    internal void ExportPng(string output, int size, int mask)
+    {
+        if (size != 2048 && size != 4096 && size != 8192) throw new ArgumentOutOfRangeException(nameof(size));
+        if (mask < 0 || mask > 511) throw new ArgumentOutOfRangeException(nameof(mask));
+        float z=zoom,x=cx,y=cy;
+        int previous=LayerMask();
+        try
+        {
+            for(int i=0;i<layers.Items.Count;i++) layers.SetItemChecked(i,(mask & (1<<i))!=0);
+            if(On(8)) EnsureServerGrid();
+            zoom=size/Math.Max(map.WorldWidth,map.WorldHeight);
+            cx=map.WorldWidth/2; cy=map.WorldHeight/2;
+            using var bitmap=new Bitmap(Math.Max(1,(int)Math.Ceiling(map.WorldWidth*zoom)),Math.Max(1,(int)Math.Ceiling(map.WorldHeight*zoom)));
+            using(var g=Graphics.FromImage(bitmap)) Draw(g,bitmap.Width,bitmap.Height);
+            output=Path.GetFullPath(output);
+            Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+            string temp=output+"."+Guid.NewGuid().ToString("N")+".tmp";
+            try { bitmap.Save(temp,System.Drawing.Imaging.ImageFormat.Png); File.Move(temp,output,true); }
+            finally { if(File.Exists(temp)) File.Delete(temp); }
+        }
+        finally
+        {
+            for(int i=0;i<layers.Items.Count;i++) layers.SetItemChecked(i,(previous & (1<<i))!=0);
+            zoom=z;cx=x;cy=y;RefreshView();
+        }
+    }
+    int LayerMask(){int mask=0;for(int i=0;i<layers.Items.Count;i++)if(On(i))mask|=1<<i;return mask;}
+    int ExportResolution()=>int.Parse((string)exportSize.SelectedItem!);
+    void Export()
+    {
+        using var d=new SaveFileDialog{Filter="PNG|*.png",FileName=$"zone{map.ZoneId}.png"};
+        if(d.ShowDialog(this)!=DialogResult.OK)return;
+        try{ExportPng(d.FileName,ExportResolution(),LayerMask());}catch(Exception ex){MessageBox.Show(this,ex.Message);}
+    }
+    void SaveBatch()
+    {
+        using var d=new SaveFileDialog{Filter="Batch|*.bat",FileName=$"Export_Zone{map.ZoneId}.bat",DefaultExt="bat",AddExtension=true};
+        if(d.ShowDialog(this)!=DialogResult.OK)return;
+        try
+        {
+            string exe=Path.Combine(AppContext.BaseDirectory,"GameTool.exe");
+            if(!File.Exists(exe))throw new FileNotFoundException("GameTool.exe not found. Build GameTool first.",exe);
+            WorldMapBatch.Write(d.FileName,exe,mapPath,exportDataDir,ExportResolution(),LayerMask(),$"zone{map.ZoneId}.png");
+            MessageBox.Show(this,"BAT 저장 완료. 실행하면 BAT 폴더에 PNG가 저장됩니다.");
+        }
+        catch(Exception ex){MessageBox.Show(this,ex.Message);}
+    }
     protected override void Dispose(bool disposing){if(disposing){serverGrid?.Dispose();ground.Dispose();foreach(var p in pages)p.Dispose();foreach(var p in landscape)p.Image.Dispose();}base.Dispose(disposing);}
 }

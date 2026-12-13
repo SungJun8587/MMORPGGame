@@ -110,7 +110,7 @@ RESP 파서는 증분 방식이다. 응답이 여러 번에 나뉘어 도착해�
 
 | 위치 | 파일 | 용도 |
 |---|---|---|
-| Logging/ | `Log`, `LogManager`(Log.cs), `LogThrottle` | 로그 기록(기본 비동기: 호출 스레드는 큐에 넣기만 하고 쓰기 스레드가 씀 — 파일/디버그용과 콘솔용 스레드가 따로라 콘솔이 막혀도 파일 로그는 밀리지 않음, 큐 상한 10만 줄 초과분은 버리고 셈, `Flush`/`Shutdown`이 비움, `Async=false`로 동기 전환; `MinLevel` 미만은 서식 처리 전에 버림; 파일 열기 실패 시 5초간 파일 쓰기를 쉼), 같은 로그를 간격당 한 줄로 제한(막힌 횟수 표시) |
+| Logging/ | `Log`, `LogManager`(Log.cs), `LogThrottle`, `CrashLog` | 로그 기록(기본 비동기: 호출 스레드는 큐에 넣기만 하고 쓰기 스레드가 씀 — 파일/디버그용과 콘솔용 스레드가 따로라 콘솔이 막혀도 파일 로그는 밀리지 않음, 큐 상한 10만 줄 초과분은 버리고 셈, `Flush`/`Shutdown`이 비움, `Async=false`로 동기 전환; `MinLevel` 미만은 서식 처리 전에 버림; 파일 열기 실패 시 5초간 파일 쓰기를 쉼), 같은 로그를 간격당 한 줄로 제한(막힌 횟수 표시), 처리되지 않은 예외를 로그에 남기기 |
 | Text/ | `AsciiChar`, `TextUtil` | 로캘과 무관한 ASCII 처리, 문자열 다루기 |
 | Config/ | `JsonTableLoader`, `ConfigLoader`, `HotConfig<T>` | 엄격한 JSON 로드(기획 테이블/설정), 파일 변경 시 원자적 교체 |
 | Pooling/ | `ObjectPool<T>`, `ListPool<T>`, `StringBuilderPool` | 락 없는 객체 재사용, 임시 List/StringBuilder 할당 제거 |
@@ -120,7 +120,7 @@ RESP 파서는 증분 방식이다. 응답이 여러 번에 나뉘어 도착해�
 | Collections/ | `LruCache`, `TtlCache`, `SpatialHash<T>`, `HashRing<T>`, `MinHeap<T>`, `HandleTable<T>`, `RingBuffer<T>`, `BitSet`, `FlagSet64`, `HistoryBuffer<T>` | LRU/만료 캐시, 균일 격자 범위 질의(AOI), 일관 해싱, 핸들로 갱신·삭제하는 최소 힙, 세대 번호 ID 테이블, 고정 크기 원형 큐, 비트 집합/64플래그 값 |
 | Gameplay/ | `CooldownSet<T>`, `BuffTimerSet<T>`, `StatModifierSet`, `GridPathfinder` | 쿨다운+공용 쿨다운, 버프 지속시간·중첩(만료 힙), 능력치 보정 계산(출처별 제거·변경 목록), 격자 A*+경로 다듬기 |
 | Random/ | `FastRandom`, `WeightedTable` | xoshiro256** 난수, 셔플, 가중치 선택(alias O(1)) |
-| Binary/ | `BitUtil`, `BitWriter`, `BitReader`, `CompressionUtil`, `CompressionFrame` | 비트 연산/직렬화, Brotli·Deflate와 압축 프레임 |
+| Binary/ | `BitUtil`, `BitWriter`, `BitReader`, `SpanWriter`, `SpanReader`, `CompressionUtil`, `CompressionFrame` | 비트 연산/직렬화, 경계 검사 바이트 읽기/쓰기, Brotli·Deflate와 압축 프레임 |
 | Events/ | `EventBus`, `Signal<T>` | 타입 기반 이벤트, 발행 중 구독 변경 안전 |
 | Threading/ | 락, 큐, 워커 풀, `JobQueue`/`JobTimer` 등 | (아래 "스레드 유틸" 참고) |
 | (루트) | `FileUtil`, `TimeUtil`, `ITimeProvider`, `SnowflakeIdGenerator`, `CommandLine`, `StateMachine<T>`, `TimerWheel`, `NamedTimers<TKey>`, `WriteBehindQueue<K,V>`, `WriteBehindWorker<K,V>`, `ShutdownCoordinator`, `GameCalendar`, `DirectoryHash` | 파일 쓰기, 시간, 시계 추상화(시스템/수동), 노드별 64비트 ID, 명령줄 파서, 상태 기계, 타이머 휠, 같은 키를 합쳐 모아 내보내는 쓰기 지연 큐, 순서·시간 제한이 있는 종료 절차 |
@@ -134,6 +134,8 @@ RESP 파서는 증분 방식이다. 응답이 여러 번에 나뉘어 도착해�
   크거나 만드는 비용이 큰 객체에서 이득이 크다. 핫패스에 무조건 넣지 말고 측정한다.
 - **키 교체(`AuthTokenSigner`)**: 새 키를 검증용으로 먼저 모든 서버에 배포 → 발급 서버의 현재 키 변경 → 토큰 만료 시간이 지난 뒤 옛 키 제거.
 - **압축**: 네트워크/저장 경계에서는 `CompressionFrame.Pack/Unpack`을 쓴다(원본 길이를 할당 전에 검사해 압축 폭탄을 막는다).
+- **`SpanWriter`/`SpanReader`**: 패킷 본문용. 숫자는 리틀 엔디안, 문자열은 [바이트 수:ushort][UTF-8]. 한 번 실패하면 계속 실패하므로 마지막에 `Failed`만 확인해도 된다.
+- **`CrashLog.Install()`**: 프로세스 시작 때 `LogManager.Instance.Create` 뒤에 한 번 부른다.
 - **`LogThrottle` 키**는 정적 문자열만 쓴다. 동적 값을 키에 넣으면 상한(1024) 이후 공용 키로 합쳐진다.
 - **`SnowflakeIdGenerator` 주의**: 같은 ID 공간을 쓰는 프로세스는 `nodeId`가 서로 달라야 한다(설정으로 유일하게 관리). 프로세스를 재시작하면서 시계가 같은 ms 안에서 거꾸로 가면
   ID가 겹칠 수 있다(한 프로세스 안에서는 시계가 뒤로 가도 ID가 줄지 않는다).

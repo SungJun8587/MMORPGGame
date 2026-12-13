@@ -5,12 +5,13 @@ namespace Core.Util;
 
 /// <summary>
 /// 슬라이딩 윈도 카운터: 최근 windowMs 동안 최대 limit번. 윈도를 작은 칸으로 나눠 센다(오차는 칸 하나 크기). 락이 없고 단일 스레드용이다.
+/// 칸 수는 min(slots, windowMs)이며, 칸 경계를 비율로 계산해 windowMs 가 나누어떨어지지 않아도 윈도 길이가 유지된다.
 /// 토큰 버킷은 평균 속도를, 이쪽은 "1초에 N번을 넘으면 거부"처럼 창 단위 상한을 정확히 말할 때 쓴다.
 /// </summary>
 public sealed class SlidingWindowCounter
 {
     private readonly int _limit;
-    private readonly long _slotMs;
+    private readonly long _windowMs;
     private readonly int[] _counts;
     private long _currentSlot = long.MinValue;
     private int _total;
@@ -20,13 +21,17 @@ public sealed class SlidingWindowCounter
         if (limit < 1 || windowMs < 1 || slots < 1)
             throw new ArgumentOutOfRangeException(nameof(limit));
         _limit = limit;
-        _slotMs = Math.Max(1, windowMs / slots);
-        _counts = new int[slots];
+        _windowMs = windowMs;
+        int n = (int)Math.Min(slots, windowMs);             // 칸은 1ms 보다 작을 수 없다
+        if (windowMs > long.MaxValue / n)
+            throw new ArgumentOutOfRangeException(nameof(windowMs));
+        _counts = new int[n];
     }
 
     private void Roll(long nowMs)
     {
-        long slot = nowMs / _slotMs;
+        // floor(nowMs * 칸수 / windowMs) 를 오버플로 없이 계산한다.
+        long slot = nowMs / _windowMs * _counts.Length + nowMs % _windowMs * _counts.Length / _windowMs;
         if (_currentSlot == long.MinValue)
         {
             _currentSlot = slot;

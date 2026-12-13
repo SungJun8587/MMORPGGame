@@ -19,6 +19,9 @@ internal class AssetManagerDialog : Form
     readonly Button scan = new() { Text="검사", AutoSize=true };
     readonly Button export = new() { Text="JSON 저장", AutoSize=true };
     readonly Button rehearsal = new() { Text="제거 사전 검증", AutoSize=true };
+    readonly ComboBox kind = new() { Width=135, DropDownStyle=ComboBoxStyle.DropDownList };
+    readonly PictureBox imagePreview = new() { Dock=DockStyle.Fill, SizeMode=PictureBoxSizeMode.Zoom };
+    readonly Label imageInfo = new() { Dock=DockStyle.Bottom, Height=65 };
     List<Asset> rows = new();
     int skipped;
     bool busy;
@@ -31,8 +34,12 @@ internal class AssetManagerDialog : Form
         Text=imagesOnly?"MMORPG Studio | Image Inventory":dashboard?"MMORPG Studio | Asset Audit Dashboard":"MMORPG Studio | Asset Manager"; Width=1200; Height=760;
         var bar=new FlowLayoutPanel { Dock=DockStyle.Top, Height=76 };
         var atlas=new Button { Text="Atlas 검사 / 등록", AutoSize=true };
-        bar.Controls.AddRange(new Control[]{scan,filter,candidates,export,rehearsal,atlas});
-        Controls.Add(grid); Controls.Add(status); Controls.Add(bar);
+        kind.Items.AddRange(new object[]{"전체","Image","Sprite","AtlasError","MissingImageCandidate","Duplicate"}); kind.SelectedIndex=0;
+        bar.Controls.AddRange(new Control[]{scan,filter,kind,candidates,export,rehearsal,atlas});
+        var split=new SplitContainer { Dock=DockStyle.Fill, Width=1100, SplitterDistance=780 };
+        split.Panel1.Controls.Add(grid); split.Panel2.Controls.Add(imagePreview); split.Panel2.Controls.Add(imageInfo);
+        Controls.Add(split);
+        kind.SelectedIndexChanged+=(_,_)=>RefreshRows(); grid.SelectionChanged+=(_,_)=>PreviewImage(); Controls.Add(status); Controls.Add(bar);
         scan.Click+=async (_,_)=>await RunScan();
         filter.TextChanged+=(_,_)=>RefreshRows(); candidates.CheckedChanged+=(_,_)=>RefreshRows();
         export.Click+=(_,_)=>SaveReport();
@@ -90,7 +97,22 @@ internal class AssetManagerDialog : Form
         catch(Exception ex) { status.Text=ex.Message; }
         finally { SetBusy(false); }
     }
-    void RefreshRows() => grid.DataSource=rows.Where(r=>(!imagesOnly||r.Kind=="Image")&&(!candidates.Checked||r.Status.StartsWith("Review only"))&&r.Name.Contains(filter.Text,StringComparison.OrdinalIgnoreCase)).ToList();
+    void RefreshRows() => grid.DataSource=rows.Where(r=>(!imagesOnly||r.Kind=="Image")&&(!candidates.Checked||r.Status.StartsWith("Review only"))&&(kind.SelectedIndex<=0 || (kind.SelectedIndex==5?r.Status.Contains("Duplicate"):r.Kind==kind.Text))&&r.Name.Contains(filter.Text,StringComparison.OrdinalIgnoreCase)).ToList();
+    void PreviewImage()
+    {
+        var old=imagePreview.Image; imagePreview.Image=null; old?.Dispose(); imageInfo.Text="";
+        if(grid.CurrentRow?.DataBoundItem is not Asset a) return;
+        imageInfo.Text=a.Name+Environment.NewLine+a.Status;
+        if(a.Kind!="Image") return;
+        try {
+            using var stream=File.OpenRead(SafePath(root,a.Name));
+            using var source=System.Drawing.Image.FromStream(stream);
+            double ratio=Math.Min(1,1024.0/Math.Max(source.Width,source.Height));
+            imagePreview.Image=new System.Drawing.Bitmap(source,Math.Max(1,(int)(source.Width*ratio)),Math.Max(1,(int)(source.Height*ratio)));
+            imageInfo.Text+=$" | {source.Width} × {source.Height} | {a.Bytes:N0} bytes";
+        } catch(Exception ex) { imageInfo.Text+=" | 미리보기 불가: "+ex.Message; }
+    }
+    protected override void Dispose(bool disposing) { if(disposing) { imagePreview.Image?.Dispose(); imagePreview.Image=null; } base.Dispose(disposing); }
     void SaveReport()
     {
         using var d=new SaveFileDialog { Filter="JSON|*.json", FileName="asset.review.json" };

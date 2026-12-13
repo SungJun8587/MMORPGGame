@@ -37,6 +37,7 @@ public static class Program
 
     internal static int RunMap(string[] args)
     {
+        if (args.Length >= 1 && args[0] == "--export-worldmap") return WorldMapBatch.Run(args);
         if (args.Length >= 1 && args[0] == "--atlas") return AtlasTool.Run(args);
         if (args.Length >= 1 && args[0] == "--sample") return Sample(args);
         if (args.Length >= 1 && args[0] == "--zone1") { Console.WriteLine("Legacy Zone1 generator disabled; edit the installed compact map instead."); return 2; }

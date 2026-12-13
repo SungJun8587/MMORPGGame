@@ -12,6 +12,7 @@ internal sealed class MapPipelineDialog : Form
     readonly string root;
     readonly TextBox log = new() { Multiline=true, ReadOnly=true, Dock=DockStyle.Fill, ScrollBars=ScrollBars.Both };
     readonly Button run = new() { Text="Create staging / validate", Dock=DockStyle.Top, Height=40 };
+    readonly Button backupOnly = new() { Text="GameData 백업만 생성", Dock=DockStyle.Top, Height=40 };
     readonly Button recover = new() { Text="Verify backup / export recovery copy", Dock=DockStyle.Top, Height=40 };
     bool busy;
     public MapPipelineDialog(string data)
@@ -20,13 +21,14 @@ internal sealed class MapPipelineDialog : Form
         root=Path.GetFullPath(data);
         if(!Directory.Exists(Path.Combine(root,"Maps")) || !File.Exists(Path.Combine(root,"Block.json"))) throw new IOException("Invalid GameData directory");
         Text="Map Pipeline / Safety Review"; Width=1000; Height=700;
-        Controls.Add(log); Controls.Add(recover); Controls.Add(run);
+        Controls.Add(log); Controls.Add(backupOnly); Controls.Add(recover); Controls.Add(run);
         StudioTheme.Apply(this);
         run.Click += async (_,_) => await Execute(false);
+        backupOnly.Click += async (_,_) => await Execute(false, true);
         recover.Click += async (_,_) => await Execute(true);
         FormClosing += (_,e) => { if(busy) e.Cancel=true; };
     }
-    async Task Execute(bool recovery)
+    async Task Execute(bool recovery, bool onlyBackup = false)
     {
         if(busy)return;
         using var pick=new FolderBrowserDialog { Description=recovery?"Select backup folder containing manifest.json":"Select external staging destination" };
@@ -37,10 +39,10 @@ internal sealed class MapPipelineDialog : Form
             if(target.ShowDialog(this)!=DialogResult.OK)return;
             destination=target.SelectedPath;
         }
-        busy=true; run.Enabled=recover.Enabled=false;
-        try { log.Text=await Task.Run(()=>recovery?Export(selected,destination):Stage(destination)); }
+        busy=true; run.Enabled=recover.Enabled=backupOnly.Enabled=false;
+        try { log.Text=await Task.Run(()=>recovery?Export(selected,destination):onlyBackup?Backup(destination):Stage(destination)); }
         catch(Exception ex){log.Text="FAILED: "+ex.Message;}
-        finally {busy=false;run.Enabled=recover.Enabled=true;}
+        finally {busy=false;run.Enabled=recover.Enabled=backupOnly.Enabled=true;}
     }
     public sealed record Entry(string Path,long Size,string Sha256);
     static string Hash(string path) { using var s=File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(s)); }
@@ -94,6 +96,15 @@ internal sealed class MapPipelineDialog : Form
     static void Verify(string dir,Entry[] expected)
     {
         if(!Snapshot(dir).SequenceEqual(expected))throw new IOException("Snapshot mismatch: "+dir);
+    }
+    string Backup(string destination)
+    {
+        string job=NewFolder(destination,"GameData_Backup_");
+        string backup=Path.Combine(job,"Backup"); Directory.CreateDirectory(backup);
+        var entries=Snapshot(root); if(entries.Length==0)throw new IOException("Empty GameData snapshot");
+        Copy(root,backup,entries); Verify(root,entries); Verify(backup,entries);
+        File.WriteAllText(Path.Combine(job,"manifest.json"),JsonSerializer.Serialize(entries,new JsonSerializerOptions{WriteIndented=true}));
+        return "Verified backup: "+job+"\r\nNo live files modified.";
     }
     string Stage(string destination)
     {

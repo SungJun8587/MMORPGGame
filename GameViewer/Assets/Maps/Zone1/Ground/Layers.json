@@ -142,10 +142,6 @@
       "Kind": "Decoration"
     },
     {
-      "Folder": "StartingVillageConcept",
-      "Kind": "Decoration"
-    },
-    {
       "Folder": "LakeWestMeadow",
       "Kind": "Decoration"
     },
@@ -170,11 +166,15 @@
       "Kind": "Decoration"
     },
     {
-      "Folder": "SouthwestBambooVillage",
+      "Folder": "ZR20_SouthwestBambooVillage",
       "Kind": "Decoration"
     },
     {
       "Folder": "ZR02VisualRoad",
+      "Kind": "Decoration"
+    },
+    {
+      "Folder": "ZR20_StartingVillage",
       "Kind": "Decoration"
     }
   ]

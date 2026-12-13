@@ -17,10 +17,16 @@ public sealed class ChunkRenderer : IDisposable
     {
         public int Vao, Vbo, Quads;
         public bool Dirty = true;
+        public long Used;
     }
 
     private readonly Dictionary<int, Chunk> _chunks = new Dictionary<int, Chunk>();
     private readonly int _ebo;
+    private long frame;
+    public int VisibleChunks { get; private set; }
+    public int CachedChunks => _chunks.Count;
+    public long CachedBytes { get { long bytes=0; foreach(var c in _chunks.Values) bytes+=(long)Math.Max(1,c.Quads)*4*Batch.FloatsPerVertex*sizeof(float); return bytes; } }
+    private const long CacheBudget = 64L*1024*1024;
     private readonly float[] _scratch = new float[MaxQuads * 4 * Batch.FloatsPerVertex];
     private readonly Dictionary<ushort, TileDef> _defs = new Dictionary<ushort, TileDef>();
 
@@ -154,6 +160,7 @@ public sealed class ChunkRenderer : IDisposable
     /// <summary>카메라에 보이는 덩어리만 그린다. 셰이더 변환(월드)은 미리 정해 두어야 한다.</summary>
     public void Draw(MapFile map, AtlasInfo? atlas, Camera cam)
     {
+        ++frame; VisibleChunks=0;
         cam.Bounds(out float minX, out float minY, out float maxX, out float maxY);
         float cs = Size * map.TileSize;
         int cx0 = Math.Max(0, (int)MathF.Floor(minX / cs)), cx1 = Math.Min((map.Width - 1) / Size, (int)MathF.Floor(maxX / cs));
@@ -166,11 +173,19 @@ public sealed class ChunkRenderer : IDisposable
             {
                 int key = Key(cx, cy);
                 if (!_chunks.TryGetValue(key, out Chunk? c)) { c = new Chunk(); _chunks[key] = c; }
+                c.Used=frame; VisibleChunks++;
                 if (c.Dirty) Build(c, map, atlas, cx, cy);
                 if (c.Quads == 0) continue;
                 GL.BindVertexArray(c.Vao);
                 GL.DrawElements(PrimitiveType.Triangles, c.Quads * 6, DrawElementsType.UnsignedInt, 0);
             }
+        }
+        long bytes=CachedBytes;
+        if(bytes>CacheBudget) {
+            var candidates=new List<KeyValuePair<int,Chunk>>();
+            foreach(var pair in _chunks) if(pair.Value.Used!=frame) candidates.Add(pair);
+            candidates.Sort((a,b)=>a.Value.Used.CompareTo(b.Value.Used));
+            foreach(var pair in candidates) { if(bytes<=CacheBudget)break; var c=pair.Value; if(c.Vbo!=0)GL.DeleteBuffer(c.Vbo); if(c.Vao!=0)GL.DeleteVertexArray(c.Vao); bytes-=(long)Math.Max(1,c.Quads)*4*Batch.FloatsPerVertex*sizeof(float); _chunks.Remove(pair.Key); }
         }
     }
 

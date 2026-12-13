@@ -77,12 +77,16 @@ public sealed class RedisScript
     /// 기본 노드에서 실행하고 응답까지 기다리는 형태. 완료 통지가 JobQueue 를 거치지 않는다.
     /// NOSCRIPT 일 때 mayResend 가 false 를 돌려주면 EVAL 로 다시 보내지 않고 그 에러를 돌려준다.
     /// </summary>
-    public async Task<RedisValue> RunAsync(IRedisCommandSender sender, IReadOnlyList<string> keys, IReadOnlyList<string> argv, Func<bool> mayResend)
+    public Task<RedisValue> RunAsync(IRedisCommandSender sender, IReadOnlyList<string> keys, IReadOnlyList<string> argv, Func<bool> mayResend)
+        => RunAsync(sender, sender.DefaultNodeId, keys, argv, mayResend);
+
+    /// <summary>지정한 노드에서 실행하고 응답까지 기다린다. 그 외 규칙은 기본 노드 형태와 같다.</summary>
+    public async Task<RedisValue> RunAsync(IRedisCommandSender sender, short nodeId, IReadOnlyList<string> keys, IReadOnlyList<string> argv, Func<bool> mayResend)
     {
         string[] args = BuildEvalShaArgs(keys, argv);
-        RedisValue res = await sender.SendCommandAsync(args).ConfigureAwait(false);
+        RedisValue res = await sender.SendCommandAsync(nodeId, args).ConfigureAwait(false);
         if (IsNoScript(res) && mayResend())
-            res = await sender.SendCommandAsync(ToEvalArgs(args)).ConfigureAwait(false);
+            res = await sender.SendCommandAsync(nodeId, ToEvalArgs(args)).ConfigureAwait(false);
         return res;
     }
 
