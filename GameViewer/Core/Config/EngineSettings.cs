@@ -55,6 +55,11 @@
     }
     public sealed class GraphicsSettings
     {
+        public bool EnableGpuGroundProbe { get; set; } = false;
+        public bool EnableGpuGroundRendering { get; set; } = false;
+        public int GpuGroundCacheBudgetMiB { get; set; } = 256;
+        public int GpuGroundUploadBudgetMiB { get; set; } = 8;
+        public int GpuGroundMaxUploadsPerFrame { get; set; } = 2;
         public bool EnableAsyncMonsterReadback { get; set; } = false;
         public bool EnableSharedRenderContexts { get; set; } = false;
         public int TargetFrameRate { get; set; } = 60;

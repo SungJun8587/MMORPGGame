@@ -57,7 +57,7 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
     /// <param name="retryBackoffMs">실패 뒤 첫 대기 시간. 실패가 이어지면 두 배씩 늘어난다.</param>
     /// <param name="maxBackoffMs">대기 시간 상한.</param>
     /// <param name="compareVersion">Optional pure comparison under the worker lock. Older queued/inflight values are ignored; equal versions retain last-arrival semantics. No committed watermark is retained.</param>
-    /// <param name="isOutage">이 오류는 저장소 장애(예: 서킷 열림)라서 시도 횟수에 세지 않고 버리지도 않는다는 판정. 묶음이 이런 오류로 실패하면 건별로 나누지 않고 통째로 되돌린다. null 이면 모든 실패를 센다.</param>
+    /// <param name="isOutage">이 오류는 저장소 장애(예: 서킷 열림)라서 시도 횟수에 세지 않고 버리지도 않는다는 판정. 묶음이 이런 오류로 실패하면 건별로 나누지 않고 통째로 되돌리고, 건별 저장 중에 나면 남은 건을 되돌리고 멈춘다. null 이면 모든 실패를 센다.</param>
     /// <param name="maxPending">아직 내려 쓰지 못한 키 수의 상한. 기본은 제한 없음.</param>
     public WriteBehindWorker(string name, Action<IReadOnlyList<KeyValuePair<TKey, TValue>>, CancellationToken> saveBatch, Action<TKey, TValue, CancellationToken> saveOne,
         int flushIntervalMs = 1000, int batchSize = 100, int maxAttempts = 5, int shutdownTimeoutMs = 10000, int retryBackoffMs = 1000, int maxBackoffMs = 30000, Func<Exception, bool>? isOutage = null, Comparison<TValue>? compareVersion = null, int maxPending = int.MaxValue)
@@ -348,6 +348,11 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
             }
             catch (Exception e)
             {
+                if (IsOutage(e))
+                {
+                    Complete(batch, i, batch.Count - i, e, probe);   // 건별 저장 중에 장애: 남은 건은 두드리지 않고 되돌린 뒤 백오프한다
+                    return false;
+                }
                 Complete(batch, i, 1, e, probe);
             }
         }

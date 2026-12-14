@@ -21,7 +21,7 @@ using SkiaSharp;
 
 namespace GameViewer.App.Render
 {
-    public sealed class SkiaGfx : IGfx, IMapAtlasGfx, ISvImageCacheRelease
+    public sealed class SkiaGfx : IGfx, IMapAtlasGfx, ISvImageCacheRelease, IDisposable
     {
         private SKCanvas _c;
         private readonly SKPaint _paint = new SKPaint();
@@ -30,7 +30,46 @@ namespace GameViewer.App.Render
         private readonly Dictionary<string, SKTypeface> _faces = new Dictionary<string, SKTypeface>();
         private readonly ConditionalWeakTable<Image, ImgEntry> _images = new ConditionalWeakTable<Image, ImgEntry>();
 
-        private sealed class ImgEntry { public SKImage Image; public int Version = -1, W, H; }
+        private sealed class ImgEntry
+        {
+            public SKImage Image;
+            public int Version = -1, W, H;
+            public long Bytes;
+            public LinkedListNode<ImgEntry> Node;
+        }
+
+        // RQ04D: bounded native raster cache; entries do not retain source Bitmaps.
+        private const long ImageCacheLimit = 128L * 1024 * 1024;
+        private readonly LinkedList<ImgEntry> _imageLru = new LinkedList<ImgEntry>();
+        private long _imageBytes;
+
+        private void DropImage(ImgEntry e)
+        {
+            if (e.Node != null) { _imageLru.Remove(e.Node); e.Node = null; }
+            _imageBytes -= e.Bytes;
+            e.Bytes = 0;
+            e.Image?.Dispose();
+            e.Image = null;
+        }
+
+        private void TouchImage(ImgEntry e)
+        {
+            if (e.Node != null) _imageLru.Remove(e.Node);
+            e.Node = _imageLru.AddLast(e);
+            while (_imageBytes > ImageCacheLimit && _imageLru.Count > 1)
+                DropImage(_imageLru.First.Value);
+        }
+
+        private bool _disposed;
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            while (_imageLru.First != null) DropImage(_imageLru.First.Value);
+            Done();
+            _paint.Dispose();
+            _c = null;
+        }
 
         public SkiaGfx() { SmoothingMode = SmoothingMode.AntiAlias; InterpolationMode = InterpolationMode.Bilinear; }
 
@@ -417,8 +456,7 @@ namespace GameViewer.App.Render
         {
             if (image == null || !_images.TryGetValue(image, out ImgEntry entry)) return;
             _images.Remove(image);
-            entry.Image?.Dispose();
-            entry.Image = null;
+            DropImage(entry);
         }
 
         private SKImage ImageOf(Image image)
@@ -427,13 +465,23 @@ namespace GameViewer.App.Render
             if (bmp == null) return null;
             ImgEntry e = _images.GetOrCreateValue(image);
             int ver = GfxImages.Version(image);
-            if (e.Image != null && e.Version == ver && e.W == bmp.Width && e.H == bmp.Height) return e.Image;
-            if (e.Image != null) { e.Image.Dispose(); e.Image = null; }
+            if (e.Image != null && e.Version == ver && e.W == bmp.Width && e.H == bmp.Height)
+            {
+                TouchImage(e);
+                return e.Image;
+            }
+            DropImage(e);
             int w = bmp.Width, h = bmp.Height;
             BitmapData bd = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
             try { e.Image = SKImage.FromPixelCopy(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul), bd.Scan0, bd.Stride); }
             finally { bmp.UnlockBits(bd); }
             e.Version = ver; e.W = w; e.H = h;
+            if (e.Image != null)
+            {
+                e.Bytes = (long)w * h * 4;
+                _imageBytes += e.Bytes;
+                TouchImage(e);
+            }
             return e.Image;
         }
 

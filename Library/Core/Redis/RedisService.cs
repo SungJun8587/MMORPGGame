@@ -52,11 +52,8 @@ public sealed class RedisService : IRedisCommandSender, IDisposable
 
     public void Dispose()
     {
-        // 노드 목록을 먼저 비워, 이후(또는 진행 중)의 Subscribe 가 구독 연결을 새로 만들지 못하게 한다.
-        lock (_subscriberLock)
-            _nodes = new List<RedisNode>();
-
-        ShutdownSubscribers();
+        // 노드 목록도 함께 비워, 이후(또는 진행 중)의 Subscribe 가 구독 연결을 새로 만들지 못하게 한다.
+        ReplaceSubscribers(new List<RedisNode>());
 
         Dictionary<short, RedisConnectionPool> pools = Interlocked.Exchange(ref _poolMap, new Dictionary<short, RedisConnectionPool>());
         foreach (RedisConnectionPool pool in pools.Values)
@@ -125,9 +122,7 @@ public sealed class RedisService : IRedisCommandSender, IDisposable
 
         // 전부 연결 성공 — 이제 테이블을 교체한다. 이전 Init()에서 만든 구독 연결은 노드 정보가 바뀔 수 있으므로 닫고,
         // 구독 연결은 첫 Subscribe() 호출 때 새로 만들어진다.
-        ShutdownSubscribers();
-        lock (_subscriberLock)
-            _nodes = new List<RedisNode>(nodes);
+        ReplaceSubscribers(new List<RedisNode>(nodes));
 
         Dictionary<short, RedisConnectionPool> oldPools = Interlocked.Exchange(ref _poolMap, newPools);
         Volatile.Write(ref _defaultNodeId, nodes[0].Id);
@@ -240,11 +235,16 @@ public sealed class RedisService : IRedisCommandSender, IDisposable
     /// 모든 노드의 구독 연결을 닫고 구독 목록을 비운다. 서버 종료 시 JobQueue 소비를 멈추기 전에 호출하면 닫힌 뒤에는 메시지 콜백이
     /// 더 쌓이지 않는다. <see cref="Dispose"/>에서도 호출된다.
     /// </summary>
-    public void ShutdownSubscribers()
+    public void ShutdownSubscribers() => ReplaceSubscribers(null);
+
+    // 구독 연결을 모두 닫는다. nodes 가 있으면 같은 락 안에서 노드 목록도 바꿔, 옛 노드의 구독 연결이 새로 끼어들 틈이 없게 한다.
+    private void ReplaceSubscribers(List<RedisNode>? nodes)
     {
         Dictionary<short, RedisSubscriber> subscribers;
         lock (_subscriberLock)
         {
+            if (nodes != null)
+                _nodes = nodes;
             subscribers = _subscriberMap;
             _subscriberMap = new Dictionary<short, RedisSubscriber>();
         }

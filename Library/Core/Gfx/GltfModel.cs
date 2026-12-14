@@ -495,6 +495,7 @@ namespace Core.Gfx
         private static byte[] Uri(string uri, Func<string, byte[]> external)
         {
             byte[] data;
+            if (uri == null) throw new InvalidDataException("Asset uri is null.");
             if (uri.StartsWith("data:", StringComparison.Ordinal))
             {
                 int comma = uri.IndexOf(',');

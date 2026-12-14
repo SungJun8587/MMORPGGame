@@ -363,6 +363,7 @@ public abstract class TlsSession : INetSession
         SocketUtils.CloseSocket(_socket);
         try { _ssl?.Dispose(); } catch (Exception) { }
         _recvBuffer.Release();
+        _jobs.CloseIfOwned();
         _service?.RemoveSession(this);
     }
 
@@ -667,7 +668,7 @@ public abstract class TlsSession : INetSession
 }
 
 /// <summary>TLS 스트림에서 헤더 기반으로 패킷 경계를 잘라 OnRecvPacket 으로 넘겨주는 세션(PacketSession 과 같은 규약).</summary>
-public abstract class TlsPacketSession : TlsSession
+public abstract class TlsPacketSession : TlsSession, IPacketSink
 {
     protected TlsPacketSession(int recvBufferSize = NetConstants.BufferSizeDefault)
         : base(recvBufferSize)
@@ -681,29 +682,11 @@ public abstract class TlsPacketSession : TlsSession
     /// <summary>이 세션이 받아들이는 패킷 최대 크기(헤더 포함). 규약은 <see cref="PacketSession"/> 과 같다(재정의는 상수여야 한다).</summary>
     protected virtual int MaxRecvPacketSize => PacketHeader.MaxPacketSize;
 
-    protected sealed override int OnRecv(ReadOnlySpan<byte> buffer)
-    {
-        int processed = 0;
+    protected sealed override int OnRecv(ReadOnlySpan<byte> buffer) => PacketFraming.Dispatch(this, buffer);
 
-        while (true)
-        {
-            // 핸들러가 Disconnect 했다면 같은 버퍼에 남은 패킷은 처리하지 않는다.
-            if (!IsConnected)
-                break;
+    int IPacketSink.MaxPacket => MaxRecvPacketSize;
 
-            int packetSize = PacketFraming.NextPacketSize(buffer.Slice(processed), MaxRecvPacketSize);
-            if (packetSize < 0)
-                return -1; // 잘못된 헤더이거나 허용 크기 초과
-
-            if (packetSize == 0)
-                break; // 패킷이 아직 다 도착하지 않음
-
-            OnRecvPacket(buffer.Slice(processed, packetSize));
-            processed += packetSize;
-        }
-
-        return processed;
-    }
+    void IPacketSink.Deliver(ReadOnlySpan<byte> packet) => OnRecvPacket(packet);
 }
 
 /// <summary>TLS 서비스 공통 기반: 세션 관리, 슬롯 예약, 통계, 유휴 감시, 종료.</summary>

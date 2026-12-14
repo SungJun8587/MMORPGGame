@@ -27,6 +27,14 @@ public static class PacketHeader
     }
 }
 
+/// <summary>PacketFraming.Dispatch 가 패킷을 넘겨줄 세션.</summary>
+internal interface IPacketSink
+{
+    bool IsConnected { get; }
+    int MaxPacket { get; }
+    void Deliver(ReadOnlySpan<byte> packet);
+}
+
 /// <summary>PacketSession 과 TlsPacketSession 이 함께 쓰는 패킷 경계 규약.</summary>
 internal static class PacketFraming
 {
@@ -54,12 +62,34 @@ internal static class PacketFraming
 
         return buffer.Length < packetSize ? 0 : packetSize;
     }
+
+    /// <summary>buffer 에 완성돼 있는 패킷을 순서대로 sink 에 넘긴다. 처리한 바이트 수, 헤더가 잘못됐거나 최대 크기를 넘으면 -1.</summary>
+    public static int Dispatch(IPacketSink sink, ReadOnlySpan<byte> buffer)
+    {
+        int processed = 0;
+
+        // 핸들러가 Disconnect 했다면 같은 버퍼에 남은 패킷은 처리하지 않는다(끊긴 세션이 계속 명령을 실행하지 않게).
+        while (sink.IsConnected)
+        {
+            int packetSize = NextPacketSize(buffer.Slice(processed), sink.MaxPacket);
+            if (packetSize < 0)
+                return -1; // 잘못된 헤더이거나 허용 크기 초과
+
+            if (packetSize == 0)
+                break; // 패킷이 아직 다 도착하지 않음
+
+            sink.Deliver(buffer.Slice(processed, packetSize));
+            processed += packetSize;
+        }
+
+        return processed;
+    }
 }
 
 /// <summary>
 /// TCP 스트림에서 헤더 기반으로 패킷 경계를 잘라 OnRecvPacket 으로 넘겨주는 세션.
 /// </summary>
-public abstract class PacketSession : Session
+public abstract class PacketSession : Session, IPacketSink
 {
     protected PacketSession(int recvBufferSize = NetConstants.BufferSizeDefault)
         : base(recvBufferSize)
@@ -81,27 +111,9 @@ public abstract class PacketSession : Session
     /// </summary>
     protected virtual int MaxRecvPacketSize => PacketHeader.MaxPacketSize;
 
-    protected sealed override int OnRecv(ReadOnlySpan<byte> buffer)
-    {
-        int processed = 0;
+    protected sealed override int OnRecv(ReadOnlySpan<byte> buffer) => PacketFraming.Dispatch(this, buffer);
 
-        while (true)
-        {
-            // 핸들러가 Disconnect 했다면 같은 버퍼에 남은 패킷은 처리하지 않는다(끊긴 세션이 계속 명령을 실행하지 않게).
-            if (!IsConnected)
-                break;
+    int IPacketSink.MaxPacket => MaxRecvPacketSize;
 
-            int packetSize = PacketFraming.NextPacketSize(buffer.Slice(processed), MaxRecvPacketSize);
-            if (packetSize < 0)
-                return -1; // 잘못된 헤더이거나 허용 크기 초과
-
-            if (packetSize == 0)
-                break; // 패킷이 아직 다 도착하지 않음
-
-            OnRecvPacket(buffer.Slice(processed, packetSize));
-            processed += packetSize;
-        }
-
-        return processed;
-    }
+    void IPacketSink.Deliver(ReadOnlySpan<byte> packet) => OnRecvPacket(packet);
 }

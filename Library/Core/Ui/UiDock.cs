@@ -15,6 +15,7 @@ namespace Core.Ui
         public Action Click;
         public Func<bool> IsOpen;              // 열려 있으면 강조
         public Func<int> Badge;                // 0 보다 크면 우상단에 숫자(안 읽은 우편 등)
+        public bool Pending;                   // 아직 준비 중인 기능: 카드 배치에서 이름을 흐리게 하고 점을 찍는다
         public int Accent;                     // 단추의 포인트 색(ARGB). 0 이면 금색
         public int Row;                        // 격자 배치(UiDock.Columns > 0)일 때 놓일 줄(0부터). 같은 줄에서는 넣은 순서대로 왼쪽부터
     }
@@ -28,6 +29,16 @@ namespace Core.Ui
         // Opt-in: the game menu uses labeled cards; other consumers retain the legacy dock.
         public bool LabeledCards;
         public bool QuickMenu;
+
+        // 화면 문구와 그림 번호. 기본값은 한국어 게임 메뉴용이며 호스트가 바꿀 수 있다.
+        public Func<int, string> GroupNames = DefaultGroupName;       // 카드 배치의 줄(UiDockItem.Row) 제목
+        public string MenuTitle = "전체 메뉴  ·  우클릭으로 편집";
+        public string QuickHandleTip = "우클릭: 핵심 메뉴 설정";
+        public string MenuText = "메뉴", CloseText = "닫기";
+        public string ExpandTip = "창 버튼 펴기", CollapseTip = "창 버튼 접기";
+        public string PendingMarker = "(준비 중)";                     // Label 에 " " + 이 표시가 있어도 준비 중으로 보고 표시는 지운다(비우면 Pending 만 본다)
+        public uint MenuIconId = 0xD0F;                               // 접힌 메뉴 손잡이의 Gear 그림 번호
+        public uint BadgeFrameId = 25;                                // 빠른 메뉴 배지에 덧그리는 DockFrame 그림 번호
         public readonly List<int> QuickIndices = new List<int>();
         private bool QuickVisible(int i) { return (!_collapsed && _slide <= 0f) || QuickIndices.Contains(i); }
         public readonly List<int> MenuOrder = new List<int>();
@@ -56,7 +67,7 @@ namespace Core.Ui
         private UiRect QuickPanel(float sw) { return new UiRect(QuickX(sw)-QuickPad, Top+QuickH+QuickGap+QuickOffset(), GridWidth()+2*QuickPad, QuickHeader+ExtraRows()*(QuickH+Gap)-Gap+QuickPad); }
         public bool QuickContains(float x,float y,float sw) { return QuickMenu && (HandleRect(sw).Contains(x,y) || IndexAt(x,y,sw)>=0 || (!_collapsed && QuickPanel(sw).Contains(x,y))); }
         private float CardY(int row) { return Top + GroupH + row * (CardH + Gap + GroupH); }
-        private static string GroupName(int row) { switch (row) { case 0: return "캐릭터"; case 1: return "성장 및 콘텐츠"; case 2: return "편의 기능"; case 3: return "장비 및 월드"; default: return "기타"; } }
+        private static string DefaultGroupName(int row) { switch (row) { case 0: return "캐릭터"; case 1: return "성장 및 콘텐츠"; case 2: return "편의 기능"; case 3: return "장비 및 월드"; default: return "기타"; } }
         // ---- 격자 + 접기: Columns > 0 이면 단추를 UiDockItem.Row 줄마다 모아 한 장의 받침 판 위에 격자(줄마다 왼쪽부터, 최대 Columns 칸)로 놓는다.
         // Collapsible 이면 오른쪽 끝에 접기/펴기 손잡이가 생기고, Toggle 하면 격자 전체가 오른쪽으로 미끄러져 사라졌다 돌아온다. 둘 다 기본은 꺼짐이라 한 줄 배치 그대로다.
         public const float HandleW = 20, HandleGap = 8, TrayPad = 5, SlideMs = 260;
@@ -187,7 +198,7 @@ namespace Core.Ui
                     c.PushClip(new UiRect(panel.X, Top+QuickH+QuickGap, panel.W, Math.Max(0.01f, (panel.H+QuickOffset())*(1f-Eased()))));
                     QuickFrame(c, panel);
                     c.Fill(new UiRect(panel.X + QuickPad, y + QuickHeader - 5, panel.W - 2 * QuickPad, 1), unchecked((int)0xFF806A48));
-                    c.Text("전체 메뉴  ·  우클릭으로 편집", new UiRect(QuickX(screenWidth)+4,y+8,GridWidth()-8,22),UiTextStyle.Shared(12,UiTheme.TextTitle,UiAlign.Left,true));
+                    c.Text(MenuTitle, new UiRect(QuickX(screenWidth)+4,y+8,GridWidth()-8,22),UiTextStyle.Shared(12,UiTheme.TextTitle,UiAlign.Left,true));
                     c.PopClip();
                 }
                 return;
@@ -210,7 +221,7 @@ namespace Core.Ui
                 for (int row = 0; row < RowCount(); ++row)
                 {
                     float y = CardY(row) - GroupH;
-                    c.Text(GroupName(row), new UiRect(x + 5, y, RowWidth() - 10, GroupH), UiTextStyle.Shared(11, UiTheme.TextTitle, UiAlign.Left, true));
+                    c.Text(GroupNames != null ? GroupNames(row) : "", new UiRect(x + 5, y, RowWidth() - 10, GroupH), UiTextStyle.Shared(11, UiTheme.TextTitle, UiAlign.Left, true));
                     c.Line(x + 4, y + GroupH - 2, x + RowWidth() - 4, y + GroupH - 2, unchecked((int)0x807E6845), 1f);
                 }
                 return;
@@ -296,18 +307,18 @@ namespace Core.Ui
             if (QuickMenu) {
                 QuickFrame(c,r);
                 
-                if (_collapsed) c.Icon(UiIconKind.Gear, 0xD0Fu, new UiRect(r.CenterX-18,r.Y+3,36,36),0);
+                if (_collapsed) c.Icon(UiIconKind.Gear, MenuIconId, new UiRect(r.CenterX-18,r.Y+3,36,36),0);
                 else { c.Line(r.CenterX-10,r.Y+10,r.CenterX+10,r.Y+30,UiTheme.Gold,2.5f); c.Line(r.CenterX+10,r.Y+10,r.CenterX-10,r.Y+30,UiTheme.Gold,2.5f); }
-                c.Text(_collapsed ? "메뉴" : "닫기",new UiRect(r.X,r.Bottom-18,r.W,16),UiTextStyle.Shared(11,UiTheme.TextTitle,UiAlign.Center,true));
+                c.Text(_collapsed ? MenuText : CloseText,new UiRect(r.X,r.Bottom-18,r.W,16),UiTextStyle.Shared(11,UiTheme.TextTitle,UiAlign.Center,true));
                 int total=0; for(int j=0;j<Items.Count;j++) if(!QuickIndices.Contains(j)&&Items[j].Badge!=null) total=Math.Min(100,total+Math.Max(0,Math.Min(100,Items[j].Badge())));
-                if(total>0) { UiRect b=new UiRect(r.Right-19,r.Y,19,16); c.Fill(b,unchecked((int)0xFFD03C35),7); c.Icon(UiIconKind.DockFrame,25u,b,0); c.Text(total>99?"99+":UiNumberText.Of(total),b,UiTextStyle.Shared(9,unchecked((int)0xFFFFFFFF),UiAlign.Center,true)); }
+                if(total>0) { UiRect b=new UiRect(r.Right-19,r.Y,19,16); c.Fill(b,unchecked((int)0xFFD03C35),7); c.Icon(UiIconKind.DockFrame,BadgeFrameId,b,0); c.Text(total>99?"99+":UiNumberText.Of(total),b,UiTextStyle.Shared(9,unchecked((int)0xFFFFFFFF),UiAlign.Center,true)); }
                 float flash = 0f;
                 for (int j = 0; j < Items.Count; j++) if (!QuickIndices.Contains(j) && (_collapsed || _slide > 0f)) flash = Math.Max(flash, FlashLevel(j, nowMs));
                 if (flash > 0f) c.Stroke(r, UiTheme.WithAlpha(UiTheme.Gold, (int)(255 * flash)), 2f, 6);
                 if (HandleHover) {
                     UiRect tip = new UiRect(Math.Max(4, r.Right-204), r.Bottom+4, 204, 24);
                     c.Fill(tip, unchecked((int)0xF2182029), 5);
-                    c.Text("우클릭: 핵심 메뉴 설정", tip, UiTextStyle.Shared(12, UiTheme.Text, UiAlign.Center));
+                    c.Text(QuickHandleTip, tip, UiTextStyle.Shared(12, UiTheme.Text, UiAlign.Center));
                 }
                 return;
             }
@@ -337,7 +348,7 @@ namespace Core.Ui
             c.Line(cx + dir * aw + dir * 0.8f, cy, cx - dir * aw + dir * 0.8f, cy + ah, Fade(unchecked((int)0xFF2A1C06), fa), 2.2f);
             if (HandleHover)
             {
-                string label = _collapsed ? "창 버튼 펴기" : "창 버튼 접기", hk = HandleHotkey ?? "";
+                string label = _collapsed ? ExpandTip : CollapseTip, hk = HandleHotkey ?? "";
                 float lw = UiTextMetrics.Width(label, 12), kw = hk.Length > 0 ? KeycapWidth(hk) : 0f, w = lw + 18 + (kw > 0 ? kw + 6 : 0);
                 UiRect tr = new UiRect(Math.Max(4, r.X - w - 6f), r.Bottom + 5f, w, 24);          // 손잡이 왼쪽, 손잡이 높이의 가운데
                 DrawTip(c, tr, label, lw, hk, kw, UiTheme.Gold, false);
@@ -357,8 +368,9 @@ namespace Core.Ui
             UiRect ir = new UiRect(r.CenterX - 18, r.Y + 3 + (down ? 1 : 0), 36, 36);
             c.Icon(it.Icon, it.IconId, ir, 0);
             string label = it.Label ?? "";
-            bool pending = label.Contains("(준비 중)");
-            if (pending) label = label.Replace(" (준비 중)", "");
+            bool marked = !string.IsNullOrEmpty(PendingMarker) && label.Contains(PendingMarker);
+            bool pending = it.Pending || marked;
+            if (marked) label = label.Replace(" " + PendingMarker, "");
             UiRect lr = new UiRect(r.X + 2, r.Bottom - 17, r.W - 4, 15);
             c.Fill(lr, unchecked((int)0xD00A111A), 3);
             c.Text(label, lr, UiTextStyle.Shared(label.Length > 3 ? 11 : 12, pending ? UiTheme.TextDim : UiTheme.Text, UiAlign.Center, true));
@@ -372,7 +384,7 @@ namespace Core.Ui
                 UiRect br = new UiRect(r.Right - bw - 2, r.Y + 2, bw, 15);
                 c.Fill(br, unchecked((int)0xFFD03C35), 7);
                 c.Stroke(br, unchecked((int)0xFFFFD9A4), 1f, 7);
-                if (QuickMenu) c.Icon(UiIconKind.DockFrame, 25u, br, 0);
+                if (QuickMenu) c.Icon(UiIconKind.DockFrame, BadgeFrameId, br, 0);
                 c.Text(bs, br, UiTextStyle.Shared(10, unchecked((int)0xFFFFFFFF), UiAlign.Center, true));
             }
         }

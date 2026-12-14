@@ -55,6 +55,11 @@ public static class JsonTableLoader
             error = what + ": " + e.Message;
             return false;
         }
+        catch (ArgumentException e) when (e is not ArgumentNullException)     // 짝 없는 서로게이트가 있는 문자열(UTF-8 로 바꿀 수 없음)
+        {
+            error = what + ": " + e.Message;
+            return false;
+        }
         catch (NotSupportedException e)
         {
             error = what + ": " + e.Message;
@@ -71,7 +76,7 @@ public static class JsonTableLoader
         {
             text = File.ReadAllText(path);
         }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || (e is ArgumentException && e is not ArgumentNullException))     // ArgumentException: 빈 경로, NUL 문자
         {
             error = path + ": 읽을 수 없습니다 (" + e.Message + ")";
             return false;

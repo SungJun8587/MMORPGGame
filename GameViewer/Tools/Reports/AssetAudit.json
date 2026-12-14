@@ -1,0 +1,546 @@
+{
+  "assets": "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets",
+  "regions": [
+    {
+      "folder": "Maps/Zone1/Ground/BambooHuntRoute/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 869484
+    },
+    {
+      "folder": "Maps/Zone1/Ground/BambooTrail/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 5,
+      "bytes": 1889711
+    },
+    {
+      "folder": "Maps/Zone1/Ground/BambooTrailLeaves/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 9,
+      "bytes": 39063
+    },
+    {
+      "folder": "Maps/Zone1/Ground/EastBossGround/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 2444207
+    },
+    {
+      "folder": "Maps/Zone1/Ground/EastVillageEntrance/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 275062
+    },
+    {
+      "folder": "Maps/Zone1/Ground/FirstHuntMeadow/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 2909025
+    },
+    {
+      "folder": "Maps/Zone1/Ground/FirstHuntTrail/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 9,
+      "bytes": 4391711
+    },
+    {
+      "folder": "Maps/Zone1/Ground/H13Habitat_01/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 38942
+    },
+    {
+      "folder": "Maps/Zone1/Ground/H13Habitat_02/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 40769
+    },
+    {
+      "folder": "Maps/Zone1/Ground/H13Habitat_03/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 42441
+    },
+    {
+      "folder": "Maps/Zone1/Ground/H13Habitat_04/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 39319
+    },
+    {
+      "folder": "Maps/Zone1/Ground/H13Habitat_05/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 39718
+    },
+    {
+      "folder": "Maps/Zone1/Ground/H13Habitat_06/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 39254
+    },
+    {
+      "folder": "Maps/Zone1/Ground/H13Habitat_07/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 41790
+    },
+    {
+      "folder": "Maps/Zone1/Ground/H13Habitat_08/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 41811
+    },
+    {
+      "folder": "Maps/Zone1/Ground/H13Habitat_09/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 42434
+    },
+    {
+      "folder": "Maps/Zone1/Ground/H13Habitat_10/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 41204
+    },
+    {
+      "folder": "Maps/Zone1/Ground/H13Habitat_11/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 40827
+    },
+    {
+      "folder": "Maps/Zone1/Ground/H13Habitat_12/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 39986
+    },
+    {
+      "folder": "Maps/Zone1/Ground/H13Habitat_13/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 40859
+    },
+    {
+      "folder": "Maps/Zone1/Ground/H13Habitat_14/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 43724
+    },
+    {
+      "folder": "Maps/Zone1/Ground/H13Habitat_15/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 41856
+    },
+    {
+      "folder": "Maps/Zone1/Ground/H13Habitat_16/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 40771
+    },
+    {
+      "folder": "Maps/Zone1/Ground/H13Habitat_17/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 40977
+    },
+    {
+      "folder": "Maps/Zone1/Ground/HuntCherryPetals/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 9,
+      "bytes": 83115
+    },
+    {
+      "folder": "Maps/Zone1/Ground/HuntEntrance/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 251030
+    },
+    {
+      "folder": "Maps/Zone1/Ground/LakeEastMeadow/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 719748
+    },
+    {
+      "folder": "Maps/Zone1/Ground/LakeWestMeadow/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 785392
+    },
+    {
+      "folder": "Maps/Zone1/Ground/NWConnectedRoads/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 9,
+      "bytes": 192065
+    },
+    {
+      "folder": "Maps/Zone1/Ground/NorthwestSpringVillage/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:App/Render/MapScene.cs",
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 66,
+      "bytes": 9702380
+    },
+    {
+      "folder": "Maps/Zone1/Ground/RemasterWorld/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:App/Render/LandscapeGround.cs",
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Apply-CH06C.py",
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 33,
+      "bytes": 44883452
+    },
+    {
+      "folder": "Maps/Zone1/Ground/SouthwestBambooVillage/",
+      "status": "protected",
+      "catalogued": false,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 9,
+      "bytes": 6020614
+    },
+    {
+      "folder": "Maps/Zone1/Ground/SpringVillagePlaza/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 13,
+      "bytes": 9104859
+    },
+    {
+      "folder": "Maps/Zone1/Ground/StartingVillageConcept/",
+      "status": "protected",
+      "catalogued": false,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:App/Render/MapScene.cs",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 275,
+      "bytes": 94593009
+    },
+    {
+      "folder": "Maps/Zone1/Ground/StartingVillageForestUnderlay/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 19,
+      "bytes": 4474513
+    },
+    {
+      "folder": "Maps/Zone1/Ground/VillageBambooRoute/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 9,
+      "bytes": 4072934
+    },
+    {
+      "folder": "Maps/Zone1/Ground/VillageNaturalStoneTransition/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 19,
+      "bytes": 5304200
+    },
+    {
+      "folder": "Maps/Zone1/Ground/VillageSouthStoneV4/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 3,
+      "bytes": 736389
+    },
+    {
+      "folder": "Maps/Zone1/Ground/WaterfallSourceLake/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:App/Render/MapScene.cs",
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 30,
+      "bytes": 8286716
+    },
+    {
+      "folder": "Maps/Zone1/Ground/WaterfallUpperValley/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:App/Render/MapScene.cs",
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.pre-ZR02.json"
+      ],
+      "files": 20,
+      "bytes": 2524109
+    },
+    {
+      "folder": "Maps/Zone1/Ground/ZR02VisualRoad/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json",
+        "K:\\GitHub\\MMORPGGame\\Tools:Apply-ZR02-VisualRoad.py",
+        "K:\\GitHub\\MMORPGGame\\Tools:Zone1RoadDesign/DeployRoads.py",
+        "K:\\GitHub\\MMORPGGame\\Tools:Zone1RoadDesign/GenerateRoads.py",
+        "K:\\GitHub\\MMORPGGame\\Tools:Zone1RoadDesign/ZR21IJ_README.md",
+        "K:\\GitHub\\MMORPGGame\\Tools:Zone1RoadDesign/ZR21MN_README.md"
+      ],
+      "files": 33,
+      "bytes": 23195727
+    },
+    {
+      "folder": "Maps/Zone1/Ground/ZR06A_WatermillBamboo/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json"
+      ],
+      "files": 5,
+      "bytes": 667011
+    },
+    {
+      "folder": "Maps/Zone1/Ground/ZR20G8FG_LocalRepair/",
+      "status": "review_only",
+      "catalogued": false,
+      "references": [],
+      "files": 9,
+      "bytes": 414588
+    },
+    {
+      "folder": "Maps/Zone1/Ground/ZR20_SouthwestBambooVillage/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06D_BambooLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json"
+      ],
+      "files": 33,
+      "bytes": 17599372
+    },
+    {
+      "folder": "Maps/Zone1/Ground/ZR20_StartingVillage/",
+      "status": "protected",
+      "catalogued": true,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\GameViewer:Tools/Design/CH06B_ZoneLandscapePlan.json",
+        "K:\\GitHub\\MMORPGGame\\GameViewer\\Assets:Maps/Zone1/Ground/Layers.json"
+      ],
+      "files": 25,
+      "bytes": 20988406
+    }
+  ],
+  "limitations": "Literal references only; dynamic paths and binary references require manual verification. Review candidates are not proven unused."
+}

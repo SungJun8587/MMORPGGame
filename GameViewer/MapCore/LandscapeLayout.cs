@@ -36,6 +36,8 @@ public sealed class LandscapeRegion
     public int Width { get; set; } = LandscapeLayout.Width;
     public int Height { get; set; } = LandscapeLayout.Height;
     public int PixelsPerUnit { get; set; } = LandscapeLayout.PixelsPerUnit;
+    public int[] EmptyChunks { get; set; } = Array.Empty<int>();
+    public bool IsEmptyChunk(int index) => Array.IndexOf(EmptyChunks, index) >= 0;
     public int Columns => (Width*PixelsPerUnit+1023)/1024;
     public int Rows => (Height*PixelsPerUnit+1023)/1024;
     public int Count => Columns*Rows;
@@ -43,6 +45,10 @@ public sealed class LandscapeRegion
     {
         if(X<0 || Y<0 || Width<1 || Height<1 || Width>500 || Height>500 || X>500-Width || Y>500-Height || (PixelsPerUnit!=4 && PixelsPerUnit!=8 && PixelsPerUnit!=16))
             throw new InvalidDataException("Landscape region outside Zone1 or invalid resolution");
+        if (EmptyChunks == null) throw new InvalidDataException("Null EmptyChunks");
+        var seen = new System.Collections.Generic.HashSet<int>();
+        foreach (int i in EmptyChunks)
+            if (i < 0 || i >= Count || !seen.Add(i)) throw new InvalidDataException("Invalid EmptyChunks index");
     }
     public RectangleF Bounds(int i)
     {
@@ -66,6 +72,10 @@ public sealed class LandscapeLayer
 {
     public string Folder { get; set; } = "";
     public string Kind { get; set; } = "Ground";
+    // Semantic role only: authored compositing order remains authoritative.
+    public string Role { get; set; } = "Legacy";
+    // Editor grouping only; does not change compositing order.
+    public string Group { get; set; } = "General";
 }
 public sealed class LandscapeCatalog
 {
@@ -83,6 +93,12 @@ public sealed class LandscapeCatalog
         foreach(var l in c.Layers) {
             if(l==null || l.Folder==null || l.Folder.Length>64 || (l.Folder.Length!=0 && !System.Text.RegularExpressions.Regex.IsMatch(l.Folder,"^[a-zA-Z0-9_-]+$")) || !seen.Add(l.Folder) || (l.Kind!="Ground" && l.Kind!="Water" && l.Kind!="Decoration")) throw new InvalidDataException("Invalid landscape layer");
         }
+        foreach (var l in c.Layers)
+            if (l.Role != "Legacy" && l.Role != "Terrain" && l.Role != "Road" && l.Role != "Water" && l.Role != "Scenery" && l.Role != "Mixed")
+                throw new InvalidDataException("Invalid landscape role");
+        foreach (var l in c.Layers)
+            if (string.IsNullOrEmpty(l.Group) || l.Group.Length > 64 || !System.Text.RegularExpressions.Regex.IsMatch(l.Group,"^[a-zA-Z0-9_-]+$"))
+                throw new InvalidDataException("Invalid landscape group");
         return c;
     }
     public static string DirectoryFor(string root,LandscapeLayer layer)=>Path.Combine(root,layer.Folder);

@@ -1,0 +1,686 @@
+{
+  "tables": {
+    "ZoneRule": {
+      "rows": 1,
+      "by_zone": {
+        "1": 1
+      }
+    },
+    "ZoneLink": {
+      "rows": 0,
+      "by_zone": {}
+    },
+    "Spawn": {
+      "rows": 64,
+      "by_zone": {
+        "1": 64
+      }
+    },
+    "Block": {
+      "rows": 1229,
+      "by_zone": {
+        "1": 1229
+      }
+    },
+    "Npc": {
+      "rows": 4,
+      "by_zone": {
+        "1": 4
+      }
+    }
+  },
+  "zones": [
+    {
+      "id": 1,
+      "world": [
+        500,
+        500
+      ],
+      "layers": [
+        {
+          "folder": "RemasterWorld",
+          "kind": "Ground",
+          "bounds": [
+            0,
+            0,
+            500,
+            500
+          ],
+          "ppu": 8,
+          "expected": 16,
+          "full": 16,
+          "lod": 16,
+          "full_rgba_bytes": 64000000
+        },
+        {
+          "folder": "StartingVillageForestUnderlay",
+          "kind": "Ground",
+          "bounds": [
+            156,
+            166,
+            188,
+            182
+          ],
+          "ppu": 16,
+          "expected": 9,
+          "full": 9,
+          "lod": 9,
+          "full_rgba_bytes": 35037184
+        },
+        {
+          "folder": "SpringVillagePlaza",
+          "kind": "Ground",
+          "bounds": [
+            180,
+            190,
+            140,
+            110
+          ],
+          "ppu": 16,
+          "expected": 6,
+          "full": 6,
+          "lod": 6,
+          "full_rgba_bytes": 15769600
+        },
+        {
+          "folder": "H13Habitat_17",
+          "kind": "Decoration",
+          "bounds": [
+            445,
+            165,
+            32,
+            32
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1048576
+        },
+        {
+          "folder": "H13Habitat_16",
+          "kind": "Decoration",
+          "bounds": [
+            133,
+            143,
+            32,
+            32
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1048576
+        },
+        {
+          "folder": "H13Habitat_15",
+          "kind": "Decoration",
+          "bounds": [
+            43,
+            333,
+            32,
+            32
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1048576
+        },
+        {
+          "folder": "H13Habitat_14",
+          "kind": "Decoration",
+          "bounds": [
+            163,
+            433,
+            32,
+            32
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1048576
+        },
+        {
+          "folder": "H13Habitat_13",
+          "kind": "Decoration",
+          "bounds": [
+            83,
+            443,
+            32,
+            32
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1048576
+        },
+        {
+          "folder": "H13Habitat_12",
+          "kind": "Decoration",
+          "bounds": [
+            133,
+            83,
+            32,
+            32
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1048576
+        },
+        {
+          "folder": "H13Habitat_11",
+          "kind": "Decoration",
+          "bounds": [
+            321,
+            123,
+            32,
+            32
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1048576
+        },
+        {
+          "folder": "H13Habitat_10",
+          "kind": "Decoration",
+          "bounds": [
+            433,
+            139,
+            32,
+            32
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1048576
+        },
+        {
+          "folder": "H13Habitat_09",
+          "kind": "Decoration",
+          "bounds": [
+            443,
+            433,
+            32,
+            32
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1048576
+        },
+        {
+          "folder": "H13Habitat_08",
+          "kind": "Decoration",
+          "bounds": [
+            303,
+            423,
+            32,
+            32
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1048576
+        },
+        {
+          "folder": "H13Habitat_07",
+          "kind": "Decoration",
+          "bounds": [
+            433,
+            343,
+            32,
+            32
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1048576
+        },
+        {
+          "folder": "H13Habitat_06",
+          "kind": "Decoration",
+          "bounds": [
+            393,
+            403,
+            32,
+            32
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1048576
+        },
+        {
+          "folder": "H13Habitat_05",
+          "kind": "Decoration",
+          "bounds": [
+            353,
+            363,
+            32,
+            32
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1048576
+        },
+        {
+          "folder": "H13Habitat_04",
+          "kind": "Decoration",
+          "bounds": [
+            313,
+            333,
+            32,
+            32
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1048576
+        },
+        {
+          "folder": "H13Habitat_03",
+          "kind": "Decoration",
+          "bounds": [
+            63,
+            393,
+            32,
+            32
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1048576
+        },
+        {
+          "folder": "H13Habitat_02",
+          "kind": "Decoration",
+          "bounds": [
+            119,
+            363,
+            32,
+            32
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1048576
+        },
+        {
+          "folder": "H13Habitat_01",
+          "kind": "Decoration",
+          "bounds": [
+            89,
+            313,
+            32,
+            32
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1048576
+        },
+        {
+          "folder": "BambooTrail",
+          "kind": "Decoration",
+          "bounds": [
+            286,
+            30,
+            200,
+            114
+          ],
+          "ppu": 8,
+          "expected": 2,
+          "full": 2,
+          "lod": 2,
+          "full_rgba_bytes": 5836800
+        },
+        {
+          "folder": "FirstHuntTrail",
+          "kind": "Decoration",
+          "bounds": [
+            80,
+            180,
+            160,
+            180
+          ],
+          "ppu": 8,
+          "expected": 4,
+          "full": 4,
+          "lod": 4,
+          "full_rgba_bytes": 7372800
+        },
+        {
+          "folder": "HuntEntrance",
+          "kind": "Decoration",
+          "bounds": [
+            160,
+            226,
+            20,
+            34
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 696320
+        },
+        {
+          "folder": "HuntCherryPetals",
+          "kind": "Decoration",
+          "bounds": [
+            105,
+            240,
+            80,
+            85
+          ],
+          "ppu": 16,
+          "expected": 4,
+          "full": 4,
+          "lod": 4,
+          "full_rgba_bytes": 6963200
+        },
+        {
+          "folder": "FirstHuntMeadow",
+          "kind": "Decoration",
+          "bounds": [
+            73,
+            297,
+            64,
+            64
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 4194304
+        },
+        {
+          "folder": "VillageBambooRoute",
+          "kind": "Decoration",
+          "bounds": [
+            230,
+            98,
+            171,
+            166
+          ],
+          "ppu": 8,
+          "expected": 4,
+          "full": 4,
+          "lod": 4,
+          "full_rgba_bytes": 7266816
+        },
+        {
+          "folder": "BambooHuntRoute",
+          "kind": "Decoration",
+          "bounds": [
+            374,
+            98,
+            86,
+            68
+          ],
+          "ppu": 8,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1497088
+        },
+        {
+          "folder": "EastVillageEntrance",
+          "kind": "Decoration",
+          "bounds": [
+            302,
+            228,
+            36,
+            28
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1032192
+        },
+        {
+          "folder": "BambooTrailLeaves",
+          "kind": "Decoration",
+          "bounds": [
+            335,
+            100,
+            70,
+            120
+          ],
+          "ppu": 16,
+          "expected": 4,
+          "full": 4,
+          "lod": 4,
+          "full_rgba_bytes": 8601600
+        },
+        {
+          "folder": "VillageNaturalStoneTransition",
+          "kind": "Decoration",
+          "bounds": [
+            180,
+            174,
+            140,
+            138
+          ],
+          "ppu": 16,
+          "expected": 9,
+          "full": 9,
+          "lod": 9,
+          "full_rgba_bytes": 19783680
+        },
+        {
+          "folder": "VillageSouthStoneV4",
+          "kind": "Decoration",
+          "bounds": [
+            238,
+            294,
+            24,
+            52
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1277952
+        },
+        {
+          "folder": "NorthwestSpringVillage",
+          "kind": "Decoration",
+          "bounds": [
+            0,
+            0,
+            192,
+            160
+          ],
+          "ppu": 8,
+          "expected": 4,
+          "full": 4,
+          "lod": 4,
+          "full_rgba_bytes": 7864320
+        },
+        {
+          "folder": "EastBossGround",
+          "kind": "Decoration",
+          "bounds": [
+            366,
+            194,
+            124,
+            108
+          ],
+          "ppu": 8,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 3428352
+        },
+        {
+          "folder": "NWConnectedRoads",
+          "kind": "Decoration",
+          "bounds": [
+            0,
+            0,
+            500,
+            500
+          ],
+          "ppu": 8,
+          "expected": 4,
+          "full": 4,
+          "lod": 4,
+          "full_rgba_bytes": 16777216
+        },
+        {
+          "folder": "ZR06A_WatermillBamboo",
+          "kind": "Decoration",
+          "bounds": [
+            357,
+            156,
+            38,
+            66
+          ],
+          "ppu": 16,
+          "expected": 2,
+          "full": 2,
+          "lod": 2,
+          "full_rgba_bytes": 2568192
+        },
+        {
+          "folder": "LakeWestMeadow",
+          "kind": "Decoration",
+          "bounds": [
+            274,
+            105,
+            25,
+            43
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1100800
+        },
+        {
+          "folder": "LakeEastMeadow",
+          "kind": "Decoration",
+          "bounds": [
+            414,
+            180,
+            43,
+            23
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 1012736
+        },
+        {
+          "folder": "WaterfallSourceLake",
+          "kind": "Decoration",
+          "bounds": [
+            261,
+            44,
+            157,
+            98
+          ],
+          "ppu": 16,
+          "expected": 6,
+          "full": 6,
+          "lod": 6,
+          "full_rgba_bytes": 15755264
+        },
+        {
+          "folder": "WaterfallUpperValley",
+          "kind": "Decoration",
+          "bounds": [
+            286,
+            138,
+            60,
+            42
+          ],
+          "ppu": 16,
+          "expected": 1,
+          "full": 1,
+          "lod": 1,
+          "full_rgba_bytes": 2580480
+        },
+        {
+          "folder": "ZR20_SouthwestBambooVillage",
+          "kind": "Decoration",
+          "bounds": [
+            0,
+            280,
+            256,
+            220
+          ],
+          "ppu": 16,
+          "expected": 16,
+          "full": 16,
+          "lod": 16,
+          "full_rgba_bytes": 57671680
+        },
+        {
+          "folder": "ZR02VisualRoad",
+          "kind": "Decoration",
+          "bounds": [
+            0,
+            0,
+            500,
+            500
+          ],
+          "ppu": 8,
+          "expected": 16,
+          "full": 16,
+          "lod": 16,
+          "full_rgba_bytes": 64000000
+        },
+        {
+          "folder": "ZR20_StartingVillage",
+          "kind": "Decoration",
+          "bounds": [
+            134,
+            168,
+            232,
+            154
+          ],
+          "ppu": 16,
+          "expected": 12,
+          "full": 12,
+          "lod": 12,
+          "full_rgba_bytes": 36585472
+        }
+      ],
+      "uncatalogued_manifests": [
+        "Assets/Maps/Zone1/Ground/BambooEntrancesCombined/Landscape.json",
+        "Assets/Maps/Zone1/Ground/BambooPlazaUnderlay/Landscape.json",
+        "Assets/Maps/Zone1/Ground/BambooWaterGarden/Landscape.json",
+        "Assets/Maps/Zone1/Ground/SouthBambooExpansion/Landscape.json",
+        "Assets/Maps/Zone1/Ground/SouthwestBambooGarden/Landscape.json",
+        "Assets/Maps/Zone1/Ground/SouthwestBambooVillage/Landscape.json",
+        "Assets/Maps/Zone1/Ground/StartingVillageConcept/Landscape.json",
+        "Assets/Maps/Zone1/Ground/WaterfallNorthTransition/Landscape.json",
+        "Assets/Maps/Zone1/Ground/WestBambooExpansion/Landscape.json",
+        "Assets/Maps/Zone1/Ground/ZR20G8FG_LocalRepair/Landscape.json"
+      ]
+    }
+  ],
+  "issues": []
+}

@@ -62,11 +62,13 @@ void main()
 }";
         private const string OverlayFs = @"#version 330 core
 uniform sampler2D uTex;
+uniform int uBottomLeft;
 in vec2 vUv;
 out vec4 oColor;
 void main()
 {
-    oColor = texture(uTex, vUv);
+    vec2 uv = uBottomLeft != 0 ? vec2(vUv.x, 1.0 - vUv.y) : vUv;
+    oColor = texture(uTex, uv);
 }";
 
         /// <summary>존 화면을 3D 지면(GL 직접 출력)으로 그릴지. 기본은 2D 지면이고, 환경변수 GAMEVIEWER_3DZONE 을 주면 켠다(GAMEVIEWER_NO3DZONE / GAMEVIEWER_NO3D 가 있으면 항상 끈다).
@@ -112,7 +114,7 @@ void main() {
         public long GroundStorageAllocations { get; private set; }
         public long GroundStorageUpdates { get; private set; }
         public long GroundUploadBytes { get; private set; }
-        private int _locVP, _locRect, _locGroundTex, _locOverlayTex, _locTarget, _locFogColor, _locFogRange;
+        private int _locVP, _locRect, _locGroundTex, _locOverlayTex, _locOverlayOrigin, _locTarget, _locFogColor, _locFogRange;
         private int _locHqLight;
         private readonly bool _hqLight = GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableHqLight;
         private int _errors;
@@ -237,6 +239,7 @@ void main() {
                 z._locTarget = Gl.GetUniformLocation(z._progGround, "uTarget"); z._locFogColor = Gl.GetUniformLocation(z._progGround, "uFogColor"); z._locFogRange = Gl.GetUniformLocation(z._progGround, "uFogRange");
                 z._locHqLight = Gl.GetUniformLocation(z._progGround, "uHqLight");
                 z._locOverlayTex = Gl.GetUniformLocation(z._progOverlay, "uTex");
+                z._locOverlayOrigin = Gl.GetUniformLocation(z._progOverlay, "uBottomLeft");
                 z._vao = Gl.GenVao();
                 z._texGround = Gl.GenTexture(); z._texOverlay = Gl.GenTexture();
                 Gl.BindTexture(Gl.TEXTURE_2D, z._texOverlay);
@@ -413,7 +416,8 @@ void main() {
         /// 한 프레임을 창에 올린다. cam/ground 가 있으면 지면을 원근으로 그리고(없으면 검은 바탕), 그 위에 overlay(PArgb 프레임)를 합성한다.
         /// 이미 그린 프레임이 있고 clear 색은 지면 밖(멀리)이 비칠 때의 색이다.
         /// </summary>
-        public bool Present(int w, int h, ZoneCamera cam, ZoneGroundTex ground, Bitmap overlay, float clearR, float clearG, float clearB, Action<IUiCanvas> uiDraw = null, int quality = 2, Action<string> diagnostic = null)
+        public bool Present(int w, int h, ZoneCamera cam, ZoneGroundTex ground, Bitmap overlay, float clearR, float clearG, float clearB, Action<IUiCanvas> uiDraw = null, int quality = 2, Action<string> diagnostic = null,
+            GpuTextureHandle gpuGround = null, Bitmap transparentOverlay = null)
         {
             if (w <= 0 || h <= 0 || _ctx == null || !_ctx.BeginDisplay()) return false;
             try
@@ -440,15 +444,50 @@ void main() {
                     Gl.Uniform2f(_locFogRange, ZoneCamera.GroundRange * 0.45f, ZoneCamera.GroundRange);          // 멀어질수록 지면 밖 색으로 풀려 먼 가장자리가 보이지 않게 한다
                     Gl.BindVertexArray(_vao); Gl.DrawArrays(Gl.TRIANGLE_STRIP, 0, 4);
                 }
-                if (overlay != null)
+                // RQ04E3C: opt-in flat ground composition. The original overlay is
+                // the complete CPU fallback; never substitute a partial CPU frame.
+                bool requireHybrid = gpuGround != null && overlay == null;
+                uint groundName = 0;
+                bool hybrid = cam == null && ground == null && (overlay != null || requireHybrid) &&
+                    transparentOverlay != null && !ReferenceEquals(overlay, transparentOverlay) &&
+                    transparentOverlay.Width == w && transparentOverlay.Height == h &&
+                    gpuGround != null && gpuGround.Width == w && gpuGround.Height == h &&
+                    gpuGround.PremultipliedAlpha && gpuGround.TryGetCurrentName(out groundName);
+                if (hybrid)
                 {
-                    UploadOverlay(overlay);
+                    Gl.ActiveTexture(Gl.TEXTURE0);
+                    Gl.BindTexture(Gl.TEXTURE_2D, groundName);
+                    Gl.Enable(Gl.BLEND);
+                    Gl.BlendFunc(Gl.ONE, Gl.ONE_MINUS_SRC_ALPHA);
+                    Gl.UseProgram(_progOverlay);
+                    Gl.Uniform1i(_locOverlayTex, 0);
+                    Gl.Uniform1i(_locOverlayOrigin, gpuGround.BottomLeftOrigin ? 1 : 0);
+                    Gl.BindVertexArray(_vao);
+                    Gl.DrawArrays(Gl.TRIANGLES, 0, 3);
+                    Gl.Uniform1i(_locOverlayOrigin, 0);
+                    Gl.BindTexture(Gl.TEXTURE_2D, 0);
+                    Gl.Disable(Gl.BLEND);
+                    if (Gl.GetError() != 0)
+                    {
+                        // Discard any partial ground before drawing the full CPU fallback.
+                        Gl.ClearColor(clearR, clearG, clearB, 1f);
+                        Gl.Clear(Gl.COLOR_BUFFER_BIT);
+                        hybrid = false;
+                    }
+                }
+                if (requireHybrid && !hybrid) return false;
+                Bitmap selectedOverlay = hybrid ? transparentOverlay : overlay;
+                if (selectedOverlay != null)
+                {
+                    UploadOverlay(selectedOverlay);
                     if (diagnostic != null) diagnostic($"GL-UPLOAD size={_overlayW}x{_overlayH} error=0x{Gl.GetError():X}");
                     Gl.Enable(Gl.BLEND); Gl.BlendFunc(Gl.ONE, Gl.ONE_MINUS_SRC_ALPHA);          // 곱해진 알파(PArgb)
                     Gl.UseProgram(_progOverlay); Gl.Uniform1i(_locOverlayTex, 0);
+                    Gl.Uniform1i(_locOverlayOrigin, 0);
                     Gl.BindVertexArray(_vao); Gl.DrawArrays(Gl.TRIANGLES, 0, 3);
                     Gl.Disable(Gl.BLEND);
                 }
+                if (requireHybrid && Gl.GetError() != 0) return false;
                 if (scene)
                 {
                     if (uiDraw == null || UiFailed || !TryPost(w, h, quality)) PresentScene(w, h);
@@ -486,6 +525,49 @@ void main() {
             return true;
         }
 
+        private GpuGroundRenderer _groundProbe;
+        private MapScene _groundProbeOwner;
+
+        // Diagnostic only: never present this texture or suppress CPU ground.
+        internal string ProbeGround(MapScene map, ViewState view, bool first, float dx, float dy)
+        {
+            TryGround(map, view, first, dx, dy, out _, out string report);
+            return report;
+        }
+
+        internal bool TryGround(MapScene map, ViewState view, bool first, float dx, float dy, out GpuTextureHandle texture, out string report)
+        {
+            texture = null;
+            report = "no-context";
+            if (_ctx == null) return false;
+            _ctx.EnsureCurrent();
+            if (!ReferenceEquals(_groundProbeOwner, map))
+            {
+                _groundProbe?.Dispose();
+                _groundProbe = null;
+                _groundProbeOwner = null;
+            }
+            if (_groundProbe == null)
+            {
+                var settings = GameViewer.Core.Config.EngineConfig.Current.Graphics;
+                _groundProbe = new GpuGroundRenderer(
+                    Math.Clamp(settings.GpuGroundCacheBudgetMiB, 64, 512) * 1048576L,
+                    Math.Clamp(settings.GpuGroundUploadBudgetMiB, 4, 64) * 1048576L,
+                    Math.Clamp(settings.GpuGroundMaxUploadsPerFrame, 1, 16));
+            }
+            _groundProbeOwner = map;
+            string rejection = null;
+            bool ok = _groundProbe.TryRender(view.Width, view.Height, target =>
+            {
+                using var adapter = new GpuGroundGfxAdapter(target, dx, dy);
+                map.DrawGround(adapter, view, first);
+                rejection = adapter.Rejection;
+                return adapter.Accepted;
+            }, out texture);
+            report = $"accepted={ok} drawn={_groundProbe.Drawn} deferred={_groundProbe.Deferred} reason={rejection ?? "-"} {_groundProbe.CacheReport}";
+            return ok;
+        }
+
         public void Dispose()
         {
             if (_ctx == null) return;
@@ -493,6 +575,7 @@ void main() {
             try
             {
                 _ctx.EnsureCurrent();
+                try { _groundProbe?.Dispose(); } catch (Exception ex) { Console.Error.WriteLine(ex); } finally { _groundProbe = null; _groundProbeOwner = null; }
                 if (_ui != null) { _ui.Dispose(); _ui = null; }
                 ReleaseScene();
                 if (_postProgram != 0) { Gl.DeleteProgram(_postProgram); _postProgram = 0; }

@@ -11,7 +11,10 @@ namespace Core.Util;
 
 public static class GameDataManifest
 {
-    public static string Verify(string root, string scope)
+    /// <param name="root">데이터 폴더.</param>
+    /// <param name="scope">포함할 파일 범위.</param>
+    /// <param name="requiredFile">목록에 반드시 있어야 하는 파일(root 기준 '/' 경로). null 이나 빈 문자열이면 검사하지 않는다.</param>
+    public static string Verify(string root, string scope, string? requiredFile = "Hero.json")
     {
         if (scope != "server" && scope != "client") throw new InvalidDataException("Invalid scope");
         root = Path.GetFullPath(root);
@@ -36,7 +39,7 @@ public static class GameDataManifest
             }
         }
         Scan(root);
-        if (!seen.Contains("Hero.json")) throw new InvalidDataException("Missing Hero.json");
+        if (!string.IsNullOrEmpty(requiredFile) && !seen.Contains(requiredFile)) throw new InvalidDataException("Missing " + requiredFile);
         using var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "Manifest.json")));
         var m = doc.RootElement;
         static void Keys(JsonElement e, params string[] keys)

@@ -1,4 +1,5 @@
 ﻿// ConfigLoader.cs : 엄격한 JSON 설정 로더.
+using System;
 using System.IO;
 using System.Text.Json;
 
@@ -31,7 +32,7 @@ public static class ConfigLoader
             T? v = JsonSerializer.Deserialize<T>(json, s_options);
             return v ?? throw new InvalidDataException(sourceName + ": 비어 있는 설정");
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException || (ex is ArgumentException && ex is not ArgumentNullException))     // ArgumentException: 짝 없는 서로게이트가 있는 문자열
         {
             throw new InvalidDataException(sourceName + ": " + ex.Message, ex);
         }

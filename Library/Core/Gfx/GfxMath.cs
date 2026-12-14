@@ -2,6 +2,7 @@
 // GfxMath.cs : 렌더링용 작은 수학 도구. 3차원 벡터와 OpenGL 규격(열 우선) 4x4 행렬. 외부 패키지를 쓰지 않는다.
 //***************************************************************************
 using System;
+using System.Globalization;
 
 namespace Core.Gfx
 {
@@ -17,7 +18,8 @@ namespace Core.Gfx
         public float Length { get { return (float)Math.Sqrt(X * X + Y * Y + Z * Z); } }
         public V3 Normalized() { float l = Length; return l < 1e-9f ? new V3(0, 1, 0) : new V3(X / l, Y / l, Z / l); }
         public static V3 Lerp(V3 a, V3 b, float t) { return a + (b - a) * t; }
-        public override string ToString() { return X.ToString("0.###") + "," + Y.ToString("0.###") + "," + Z.ToString("0.###"); }
+        /// <summary>"x,y,z". 소수점은 로캘과 무관하게 점이다(쉼표 로캘에서 구분자와 겹치지 않는다).</summary>
+        public override string ToString() { return X.ToString("0.###", CultureInfo.InvariantCulture) + "," + Y.ToString("0.###", CultureInfo.InvariantCulture) + "," + Z.ToString("0.###", CultureInfo.InvariantCulture); }
     }
 
     /// <summary>OpenGL 규격 행렬(float[16], 열 우선: m[열*4+행]). 점은 열 벡터로 곱한다. Multiply(a, b) = a * b (b 를 먼저 적용).</summary>

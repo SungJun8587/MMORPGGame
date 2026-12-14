@@ -1,0 +1,52 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.14.36717.8
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GameTool", "GameTool.csproj", "{20A28424-623A-43FA-AF0F-88FECB8289C0}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.ZoneCore", "..\GameServer\GameCommon\ZoneCore\Game.ZoneCore.csproj", "{A09A9412-F407-4F50-992C-536F0260FD1C}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.Generated", "..\GameServer\GameCommon\Generated\Game.Generated.csproj", "{DE6419CB-AA52-473E-B2A9-4B696039A6CE}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XlsxConverter", "..\GameServer\XlsxConverter\XlsxConverter.csproj", "{0DEA2B8C-6A83-4B22-AB88-67A5B3BEAC0D}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.MapCore", "..\GameViewer\MapCore\Game.MapCore.csproj", "{BB7DD8C1-9472-40B9-BC6B-A36844EB1640}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Util", "..\Library\Core\Util\Core.Util.csproj", "{67E8C858-E666-43B7-A996-AB30259634C4}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{20A28424-623A-43FA-AF0F-88FECB8289C0}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{20A28424-623A-43FA-AF0F-88FECB8289C0}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{20A28424-623A-43FA-AF0F-88FECB8289C0}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{20A28424-623A-43FA-AF0F-88FECB8289C0}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A09A9412-F407-4F50-992C-536F0260FD1C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A09A9412-F407-4F50-992C-536F0260FD1C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A09A9412-F407-4F50-992C-536F0260FD1C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A09A9412-F407-4F50-992C-536F0260FD1C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DE6419CB-AA52-473E-B2A9-4B696039A6CE}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DE6419CB-AA52-473E-B2A9-4B696039A6CE}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DE6419CB-AA52-473E-B2A9-4B696039A6CE}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DE6419CB-AA52-473E-B2A9-4B696039A6CE}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0DEA2B8C-6A83-4B22-AB88-67A5B3BEAC0D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0DEA2B8C-6A83-4B22-AB88-67A5B3BEAC0D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0DEA2B8C-6A83-4B22-AB88-67A5B3BEAC0D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0DEA2B8C-6A83-4B22-AB88-67A5B3BEAC0D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{BB7DD8C1-9472-40B9-BC6B-A36844EB1640}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{BB7DD8C1-9472-40B9-BC6B-A36844EB1640}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{BB7DD8C1-9472-40B9-BC6B-A36844EB1640}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{BB7DD8C1-9472-40B9-BC6B-A36844EB1640}.Release|Any CPU.Build.0 = Release|Any CPU
+		{67E8C858-E666-43B7-A996-AB30259634C4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{67E8C858-E666-43B7-A996-AB30259634C4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{67E8C858-E666-43B7-A996-AB30259634C4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{67E8C858-E666-43B7-A996-AB30259634C4}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+EndGlobal

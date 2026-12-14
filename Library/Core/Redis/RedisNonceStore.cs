@@ -13,7 +13,7 @@ public sealed class RedisNonceStore : INonceStore
     public RedisNonceStore(IRedisCommandSender sender, string prefix = "auth:nonce:", int timeoutMs = 3000)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
-        _prefix = string.IsNullOrWhiteSpace(prefix) ? throw new ArgumentException(nameof(prefix)) : prefix;
+        _prefix = string.IsNullOrWhiteSpace(prefix) ? throw new ArgumentException("nonce 키 접두어가 비어 있습니다.", nameof(prefix)) : prefix;
         _timeout = TimeSpan.FromMilliseconds(Math.Max(1, timeoutMs));
     }
     public async ValueTask<NonceUseResult> TryUseAsync(string nonce, long expireAtMs, long nowMs, CancellationToken ct)

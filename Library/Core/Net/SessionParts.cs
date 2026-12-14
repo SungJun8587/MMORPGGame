@@ -29,6 +29,7 @@ internal struct SessionJobs
             return queue;
 
         _owned = true;
+        Interlocked.MemoryBarrier();    // 쓰기가 아래 읽기보다 늦게 보이면 종료 정리와 서로를 놓쳐 큐가 닫히지 않는다
 
         if (Volatile.Read(ref finalized) != 0)
             created.Close();

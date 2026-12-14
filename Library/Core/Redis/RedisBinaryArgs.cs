@@ -36,6 +36,28 @@ public sealed class RedisBinaryArgs : IReadOnlyList<string>
         return this;
     }
 
+    /// <summary>source 의 항목을 뒤에 붙인다. source 가 RedisBinaryArgs 면 바이너리 항목을 원본 그대로 옮긴다.</summary>
+    internal void AddRange(IReadOnlyList<string> source)
+    {
+        if (source is RedisBinaryArgs binary)
+        {
+            _items.AddRange(binary._items);
+            return;
+        }
+
+        for (int i = 0; i < source.Count; ++i)
+            Add(source[i]);
+    }
+
+    /// <summary>앞의 두 인자(명령, 스크립트 식별자)만 바꾼 사본.</summary>
+    internal RedisBinaryArgs WithHead(string command, string script)
+    {
+        RedisBinaryArgs copy = Copy();
+        copy._items[0] = command;
+        copy._items[1] = script;
+        return copy;
+    }
+
     public int Count => _items.Count;
 
     public string this[int index] => _items[index] is string s ? s : Encoding.UTF8.GetString((byte[])_items[index]);

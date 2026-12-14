@@ -90,6 +90,14 @@ namespace GameViewer.App.Render
 
         public void Draw(IGfx g, ViewerSession s, AutoPilot pilot, ViewState v, long now)
         {
+            DrawCore(g, s, pilot, v, now, null);
+        }
+
+        // The caller must own the matching GPU texture and present it with this
+        // transparent overlay. A false return from the callback keeps CPU ground.
+        internal bool DrawCore(IGfx g, ViewerSession s, AutoPilot pilot, ViewState v, long now,
+            Func<MapScene, ViewState, bool, Color, float, float, bool> tryGpuGround)
+        {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
@@ -108,14 +116,19 @@ namespace GameViewer.App.Render
             float shk = v.Settings.ShakeScale;
             float landA, flashA; int flashR, flashG, flashB; BossStage(s, now, out landA, out flashA, out flashR, out flashG, out flashB);
             if (landA > 0f) { shx += (float)Math.Sin(now * 0.11) * landA; shy += (float)Math.Cos(now * 0.17) * landA * 0.7f; }
-            g.TranslateTransform(Math.Max(-12f, Math.Min(12f, shx * shk)), Math.Max(-12f, Math.Min(12f, shy * shk)));
+            float groundShakeX = Math.Max(-12f, Math.Min(12f, shx * shk));
+            float groundShakeY = Math.Max(-12f, Math.Min(12f, shy * shk));
+            bool gpuGround = _mapScene != null && tryGpuGround != null &&
+                tryGpuGround(_mapScene, v, _mapFirstFrame, LastClear, groundShakeX, groundShakeY);
+            if (gpuGround) g.Clear(Color.Transparent);
+            g.TranslateTransform(groundShakeX, groundShakeY);
             Res.TextFrame();
             _sw.Restart();
             WeatherState frameWeather = v.Settings.WeatherOn ? WeatherRules.At(ZoneTheme.Current, s.ZoneId, now) : default;
             ShadowStyle.Light = v.Settings.WeatherOn ? LightRules.Shadow(frameWeather) : LightRules.Day;
             ShadowStyle.UpdateSun(now, v.Settings.WeatherOn && s.ZoneId == 1);
             ShadowStyle.Dark = v.Settings.WeatherOn ? WeatherRules.LightNeed(ZoneTheme.Current, frameWeather) : 0f;
-            if (_mapScene != null) { _mapScene.DrawGround(g, v, _mapFirstFrame); _mapScene.DrawEnvironmentGround(g, v, now, frameWeather, s.World.Self, s.World.PetEnabled && s.World.Pet.Active && PetView.ShownIn(s.ZoneId) ? s.World.Pet : null); _mapFirstFrame = false; Lap(0); Lap(1); }
+            if (_mapScene != null) { if (!gpuGround) _mapScene.DrawGround(g, v, _mapFirstFrame); _mapScene.DrawEnvironmentGround(g, v, now, frameWeather, s.World.Self, s.World.PetEnabled && s.World.Pet.Active && PetView.ShownIn(s.ZoneId) ? s.World.Pet : null); _mapFirstFrame = false; Lap(0); Lap(1); }
             else
             {
                 if (d3) _groundTex.Update(_ground, v, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY);
@@ -145,6 +158,7 @@ namespace GameViewer.App.Render
                 using (SolidBrush fb = new SolidBrush(Color.FromArgb((int)(120 * flashA), flashR, flashG, flashB))) g.FillRectangle(fb, 0, 0, v.Width, v.Height);
             Lap(6);
             _hud.Draw(g, s, pilot, v, now); Lap(7);
+            return gpuGround;
         }
 
         /// <summary>보스 등장 착지(화면 흔들림 + 번쩍임)와 페이즈 변신(번쩍임)의 합. 보스는 보통 한 마리라 전체를 훑어도 싸다.</summary>

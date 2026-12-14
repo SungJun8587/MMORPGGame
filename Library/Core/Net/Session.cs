@@ -239,7 +239,7 @@ public abstract class Session : INetSession
 
     /// <summary>
     /// 이 세션 전용 직렬 잡 큐(처음 접근할 때 생성). I/O 콜백에서 콘텐츠 처리를 분리할 때 쓴다.
-    /// 세션이 끝나면(OnDisconnected 호출 뒤) 큐가 닫혀 새 잡은 거부되고, 이미 들어 있는 잡은 끝까지 실행된다.
+    /// 세션이 끝나면(OnDisconnected 또는 OnConnectFailed 호출 뒤) 큐가 닫혀 새 잡은 거부되고, 이미 들어 있는 잡은 끝까지 실행된다.
     /// 방(Room)처럼 여러 세션이 큐 하나를 공유하려면 AttachJobQueue 로 공유 큐를 지정한다.
     /// </summary>
     public JobQueue Jobs
@@ -334,6 +334,8 @@ public abstract class Session : INetSession
             try { OnConnectFailed(error); }
             catch (Exception e) { SafeOnException(e); }
         }
+
+        _jobs.CloseIfOwned();
 
         SocketUtils.CloseSocket(_socket);
         _recvArgs.Dispose();

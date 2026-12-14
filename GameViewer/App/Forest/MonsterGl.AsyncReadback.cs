@@ -51,6 +51,32 @@ namespace GameViewer.App.Forest
         }
         private static void ClearSlot(AsyncSlot s) { if (s.Fence != IntPtr.Zero) _deleteFence(s.Fence); s.Fence = IntPtr.Zero; s.Owner = null; }
         private static void DisableAsync(Exception ex) { ++AsyncReadbackFallbacks; _asyncAvailable = false; Log("Async readback fallback: " + ex.Message); ReleaseAsync(); _asyncChecked = true; }
+        // RQ03B: avoid rendering an idle pose when all PBO slots are occupied.
+        // Active actors and expired cached poses still use the normal render path.
+        private static bool DeferIdleReadback()
+        {
+            if (!GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableAsyncMonsterReadback) return false;
+            try
+            {
+                _ctx.EnsureCurrent();
+                if (!AsyncReady()) return false;
+                foreach (var s in AsyncSlots)
+                {
+                    if (s.Fence == IntPtr.Zero) return false;
+                    if (s.Owner != null) continue;
+                    uint r = _wait(s.Fence, 1, 0);
+                    if (r == 0x911A || r == 0x911C)
+                    {
+                        ClearSlot(s);
+                        return false;
+                    }
+                    if (r != 0x911B) throw new InvalidOperationException("Fence wait failed");
+                }
+                ++AsyncPboBusy;
+                return true;
+            }
+            catch (Exception ex) { DisableAsync(ex); return false; }
+        }
         private static bool SubmitAsync(Inst owner, int cell, long stamp)
         {
             if (!AsyncReady()) return false;

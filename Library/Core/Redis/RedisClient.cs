@@ -61,6 +61,7 @@ public sealed class RedisClient : IDisposable
     private readonly object _commandLock = new object();    // 현재 연결의 Pending/SendQueue/Sending 동기화
     private Conn? _conn;                                    // Interlocked/Volatile로만 접근
     private int _connecting;                                // ConnectAsync 동시 진입 방지
+    private long _disconnectEpoch;                          // Disconnect() 호출 횟수(_commandLock). 접속 중에 끊기가 요청됐는지 판별한다
     private RedisPushCallback? _pushCallback;
 
     /// <summary>소켓 연결 여부.</summary>
@@ -125,6 +126,10 @@ public sealed class RedisClient : IDisposable
             if (Volatile.Read(ref _conn) != null)
                 return false;
 
+            long epoch;
+            lock (_commandLock)
+                epoch = _disconnectEpoch;
+
             long deadlineMs = TimeUtil.MonotonicNowMillis() + connectTimeoutMs;
             Socket? socket = await ConnectSocketAsync(host, port, deadlineMs, connectTimeoutMs).ConfigureAwait(false);
             if (socket == null)
@@ -141,7 +146,15 @@ public sealed class RedisClient : IDisposable
                 LogManager.Error("RedisClient.Connect: keepalive 설정 실패 — keepalive 없이 계속 진행");
 
             var conn = new Conn(socket);
-            Volatile.Write(ref _conn, conn);
+            lock (_commandLock)
+            {
+                if (_disconnectEpoch != epoch)      // 접속하는 사이 Disconnect()/Dispose()가 불렸다: 연결을 등록하지 않는다
+                {
+                    SocketUtils.CloseSocket(socket);
+                    return false;
+                }
+                Volatile.Write(ref _conn, conn);
+            }
             _ = ReceiveLoopAsync(conn);
 
             // 비밀번호가 있으면 SELECT보다 먼저 인증한다(인증 전에는 다른 명령이 거부된다).
@@ -157,7 +170,7 @@ public sealed class RedisClient : IDisposable
                 return false;
             }
 
-            return true;
+            return ReferenceEquals(Volatile.Read(ref _conn), conn);
         }
         finally
         {
@@ -201,10 +214,16 @@ public sealed class RedisClient : IDisposable
     /// <summary>
     /// 소켓 연결을 종료하고 대기 중인 콜백을 에러 값으로 완료시킨다. 여러 스레드에서 동시에 호출되어도(예: 수신 루프와 송신 루프가
     /// 거의 동시에 끊김을 발견한 경우) 연결은 한 번만 정리되며, 먼저 정리에 성공한 쪽의 사유가 채택된다.
+    /// 접속이 진행 중일 때 호출하면 그 접속은 연결을 남기지 않고 false 로 끝난다.
     /// </summary>
     public bool Disconnect(RedisDisconnectReason reason = RedisDisconnectReason.Generic)
     {
-        Conn? conn = Interlocked.Exchange(ref _conn, null);
+        Conn? conn;
+        lock (_commandLock)
+        {
+            ++_disconnectEpoch;
+            conn = Interlocked.Exchange(ref _conn, null);
+        }
         if (conn == null)
             return true;
 

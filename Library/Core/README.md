@@ -1,6 +1,6 @@
 ﻿# Core
 
-C# 공용 라이브러리. 어셈블리 여럿으로 나뉘며 `Core.Net`, `Core.Redis` 모두 `Core.Util`을 참조하고 `Core.Redis`는 `Core.Net`(SocketUtils)도 참조한다.
+C# 공용 라이브러리. 어셈블리 여럿으로 나뉘며 `Core.Net`, `Core.Redis`, `Core.Data` 모두 `Core.Util`을 참조하고 `Core.Redis`는 `Core.Net`(SocketUtils)도 참조한다.
 
 | 프로젝트 | 네임스페이스 | 내용 |
 |---|---|---|
@@ -8,7 +8,8 @@ C# 공용 라이브러리. 어셈블리 여럿으로 나뉘며 `Core.Net`, `Core
 | `Net/Core.Net.csproj`   | `Core.Net`  | 네트워크: 세션, 리스너, 송수신 버퍼, TCP/UDP/TLS 서비스(TCP·TLS 서비스는 슬롯·통계·유휴 검사·종료 대기를 공통부로 공유하고, TLS 송신은 작은 패킷을 TLS 레코드 크기까지 합쳐 쓴다), 패킷 디스패처(`PacketDispatcher<TContext>`: 직접 등록 또는 `[PacketHandler]` 자동 등록), 소켓 유틸(`SocketUtils.ConfigureTcp`로 TCP/TLS 서비스가 같은 소켓 옵션·KeepAlive 적용, `NetAddress.TryCreate`/`TryCreateAsync`는 잘못된 호스트/포트에 예외 없이 false, `HostResolver`는 IP 문자열은 DNS 없이·이름은 제한 시간과 동시 해석 수 상한(4)을 두고 해석하며 Redis 클라이언트도 이를 쓴다), 사용할 만한 로컬 IPv4 주소 고르기(`LocalAddress`), 요청 id 로 응답을 짝짓는 타임아웃 대기 테이블(`PendingRequests<TResponse>`), `INetLogger`와 `LogManagerNetLogger`(LogManager에 연결), 왕복 지연 측정(`PingMeter`: 주기 핑/손실 판정/최근 표본 평균·최대). TCP 세션(`Session`)과 TLS 세션(`TlsSession`)은 송신 큐(`SendQueue`: 소유권·종료 예약·상한)와 세션 레지스트리/방송/통계(`SessionTable<T>`)를 공유한다 |
 | `Ui/Core.Ui.csproj` | `Core.Ui` | 렌더러를 모르는 UI 툴킷: 값 형식(`UiRect`, `UiTextStyle`, `UiTheme`, `UiTextMetrics`), 그리기 인터페이스 `IUiCanvas`(구현만 바꾸면 GDI+/OpenGL/Unity 어디서든 같은 창), 위젯(`UiButton`, `UiTabBar`, `UiCheckbox`, `UiSlider`, `UiStepper`, `UiLabel`, `UiPanel`), 칸 격자/스크롤 목록(`UiSlotGrid`, `UiScrollList`), 창과 관리자(`UiWindow`, `UiManager`: 끌기/모달/툴팁/토스트/끌어 놓기), 도크(`UiDock`), 확인 대화상자(`UiDialog`), 공통 그리기 도우미(`UiDraw`). 외부 의존 없음. 게임 모델과 구체적인 창은 포함하지 않는다 |
 | `Gfx/Core.Gfx.csproj` | `Core.Gfx` | 렌더링 기반: 필요한 함수만 직접 불러 쓰는 OpenGL 바인딩(`Gl`), WGL 컨텍스트(`GlContext`: 숨은 창 3.3 core 컨텍스트, 창에 연결/교환/수직동기), 작은 수학(`V3`, OpenGL 규격 열 우선 `Mat4`, 같은 입력이면 같은 값을 주는 `FNoise`, 보간/이징/색 섞기 `Mx`), 스킨 메시 glTF 2.0 읽기(`GltfModel`)와 뼈대 자세 계산(`Skeleton`, `Pose`: GL 과 무관). 외부 패키지 없음. GL 호출은 Windows 에서만 동작하지만 어느 OS 에서나 컴파일된다 |
-| `Redis/Core.Redis.csproj` | `Core.Redis` | Redis 클라이언트: 연결(`RedisClient`), 커넥션 풀(`RedisConnectionPool`), Pub/Sub(`RedisSubscriber`), 다중 노드 진입점(`RedisService`), Lua 스크립트(`RedisScript`), 연결 오류 재시도(`RedisRetry`), 서버 하트비트(`RedisServerHeartbeat`) |
+| `Redis/Core.Redis.csproj` | `Core.Redis` | Redis 클라이언트: 연결(`RedisClient`), 커넥션 풀(`RedisConnectionPool`), Pub/Sub(`RedisSubscriber`), 다중 노드 진입점(`RedisService`), Lua 스크립트(`RedisScript`), 연결 오류 재시도(`RedisRetry`), 서버 하트비트(`RedisServerHeartbeat`), 바이너리 인자(`RedisBinaryArgs`), 분산 임대(`RedisDistributedLease`), 재사용 방지 nonce 저장소(`RedisNonceStore`), 존 입장 예약/확정(`RedisZoneAdmissionManager`) |
+| `Data/Core.Data.csproj` | `Core.Data` | MySQL 접근(패키지 `MySqlConnector`): 연결·재시도·서킷 브레이커(`MySqlDb`), 오류 분류(`DbErrors`), 작업 지표(`DbMetrics`), SQL 생성과 일괄 실행(`SqlBuilder`, `SqlBatch`), 스크립트 분해(`SqlScript`), 스키마 마이그레이션(`MigrationScripts`, `MigrationRunner`), 작업 ID 중복 적용 방지(`OperationLedger`) |
 
 네트워크가 필요 없는 도구는 `Core.Util`만 참조한다.
 
@@ -115,7 +116,7 @@ RESP 파서는 증분 방식이다. 응답이 여러 번에 나뉘어 도착해�
 | Config/ | `JsonTableLoader`, `ConfigLoader`, `HotConfig<T>` | 엄격한 JSON 로드(기획 테이블/설정), 파일 변경 시 원자적 교체 |
 | Pooling/ | `ObjectPool<T>`, `ListPool<T>`, `StringBuilderPool` | 락 없는 객체 재사용, 임시 List/StringBuilder 할당 제거 |
 | Resilience/ | `TokenBucket`, `SlidingWindowCounter`, `KeyedRateLimiter<T>`, `RetryPolicy`, `BackoffState`, `CircuitBreaker` | 과부하·장애 대응: 평균 속도/창 단위 상한/키별 제한, 지수 백오프+지터 재시도, 대상별 재연결 백오프 상태, 서킷 브레이커 |
-| Metrics/ | `Counter`, `Gauge`, `Histogram`, `MetricRegistry` | 지표 수집과 Prometheus 텍스트 출력 |
+| Metrics/ | `Counter`, `Gauge`, `Histogram`, `MetricRegistry`, `ProcessStatsCollector` | 지표 수집과 Prometheus 텍스트 출력, 프로세스 CPU/메모리/GC/스레드풀 수치 수집(`Start(주기)` 또는 `Collect()`) |
 | Security/ | `AuthTokenSigner`, `NonceCache` | HMAC-SHA256 서명 토큰(키 교체, 만료), 재사용 방지 |
 | Collections/ | `LruCache`, `TtlCache`, `SpatialHash<T>`, `HashRing<T>`, `MinHeap<T>`, `HandleTable<T>`, `RingBuffer<T>`, `BitSet`, `FlagSet64`, `HistoryBuffer<T>` | LRU/만료 캐시, 균일 격자 범위 질의(AOI), 일관 해싱, 핸들로 갱신·삭제하는 최소 힙, 세대 번호 ID 테이블, 고정 크기 원형 큐, 비트 집합/64플래그 값 |
 | Gameplay/ | `CooldownSet<T>`, `BuffTimerSet<T>`, `StatModifierSet`, `GridPathfinder` | 쿨다운+공용 쿨다운, 버프 지속시간·중첩(만료 힙), 능력치 보정 계산(출처별 제거·변경 목록), 격자 A*+경로 다듬기 |

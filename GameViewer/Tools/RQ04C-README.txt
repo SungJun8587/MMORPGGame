@@ -1,0 +1,1 @@
+RQ04C on top of RQ04AB. GDI only. Full chunk post-fade alpha proof on decode worker; weak bitmap keys; single chunk interior with guard, no retained preview. Skip base draw only; baking/readiness unchanged. coveredBase in RQ04 log is per sampled frame. Windows build and visual tests required. Roll back both files to RQ04AB if artifacts appear.

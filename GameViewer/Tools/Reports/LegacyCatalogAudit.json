@@ -1,0 +1,45 @@
+{
+  "catalogs": [
+    {
+      "catalog": "Maps/Zone1/Ground/Layers.pre-ZR02.json",
+      "bytes": 3203,
+      "references": [
+        "K:\\GitHub\\MMORPGGame\\Tools:Apply-ZR02-VisualRoad.py"
+      ],
+      "wildcard_review": [],
+      "legacy_only_regions": [
+        {
+          "folder": "Maps/Zone1/Ground/NorthMeadowEast/",
+          "files": 0,
+          "bytes": 0,
+          "other_references": [],
+          "status": "review_only"
+        },
+        {
+          "folder": "Maps/Zone1/Ground/NorthMeadowWest/",
+          "files": 0,
+          "bytes": 0,
+          "other_references": [],
+          "status": "review_only"
+        },
+        {
+          "folder": "Maps/Zone1/Ground/SouthwestBambooVillage/",
+          "files": 9,
+          "bytes": 6020614,
+          "other_references": [],
+          "status": "review_only"
+        },
+        {
+          "folder": "Maps/Zone1/Ground/StartingVillageConcept/",
+          "files": 275,
+          "bytes": 94593009,
+          "other_references": [
+            "K:\\GitHub\\MMORPGGame\\GameViewer:App/Render/MapScene.cs"
+          ],
+          "status": "protected"
+        }
+      ]
+    }
+  ],
+  "limitations": "Literal and selected wildcard checks only; no files moved or deleted."
+}

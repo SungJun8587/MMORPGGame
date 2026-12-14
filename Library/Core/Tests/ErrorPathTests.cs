@@ -22,7 +22,7 @@ public class ErrorPathTests
         public readonly ManualResetEventSlim Release = new ManualResetEventSlim(false);
         public readonly ManualResetEventSlim Entered = new ManualResetEventSlim(false);
         public override Encoding Encoding => Encoding.UTF8;
-        public override void WriteLine(string value)
+        public override void WriteLine(string? value)
         {
             Entered.Set();
             Release.Wait();

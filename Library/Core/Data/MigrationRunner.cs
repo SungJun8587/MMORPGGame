@@ -7,6 +7,7 @@
 //  - 한 데이터베이스에 모듈이 여럿이면 versionTable 을 모듈마다 다르게 준다.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Core.Util;
@@ -17,6 +18,8 @@ namespace Core.Data;
 public static class MigrationRunner
 {
     public const string DefaultVersionTable = "schema_version";
+    /// <summary>스크립트 이름의 최대 글자 수(버전 표의 name 컬럼 길이). 넘으면 아무것도 적용하기 전에 예외를 던진다.</summary>
+    public const int MaxNameLength = 128;
 
     /// <summary>폴더의 스크립트를 적용한다. 새로 적용한 개수를 돌려준다.</summary>
     public static Task<int> MigrateAsync(MySqlDb db, string dir, CancellationToken ct, int lockTimeoutSec = 60, string versionTable = DefaultVersionTable, int statementTimeoutSec = 300)
@@ -54,7 +57,7 @@ public static class MigrationRunner
         try
         {
             await Exec(conn, "CREATE TABLE IF NOT EXISTS " + table + " (" +
-                "version INT NOT NULL, name VARCHAR(128) NOT NULL, checksum CHAR(64) NOT NULL, " +
+                "version INT NOT NULL, name VARCHAR(" + MaxNameLength + ") NOT NULL, checksum CHAR(64) NOT NULL, " +
                 "applied_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), PRIMARY KEY (version)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4", ct, statementTimeoutSec).ConfigureAwait(false);
 
             Dictionary<int, string> applied = new Dictionary<int, string>();
@@ -62,6 +65,11 @@ public static class MigrationRunner
             await using (MySqlDataReader rd = await q.ExecuteReaderAsync(ct).ConfigureAwait(false))
                 while (await rd.ReadAsync(ct).ConfigureAwait(false))
                     applied[rd.GetInt32(0)] = rd.GetString(1);
+
+            // DDL 은 되돌릴 수 없으므로, 기록할 수 없는 이름은 어떤 스크립트도 실행하기 전에 걸러낸다.
+            foreach (MigrationScript s in scripts)
+                if (!applied.ContainsKey(s.Version) && s.Name.EnumerateRunes().Count() > MaxNameLength)
+                    throw new InvalidOperationException("migration " + s.Version + " name is longer than " + MaxNameLength + " characters: " + s.Name);
 
             int count = 0;
             foreach (MigrationScript s in scripts)

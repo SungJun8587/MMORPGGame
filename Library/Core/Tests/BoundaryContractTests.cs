@@ -57,7 +57,7 @@ public class BoundaryContractTests
         using var cert = SelfSigned();
         using var server = new TlsServerService(new IPEndPoint(IPAddress.Loopback, 0), () => new KickSession(), new TlsServiceOptions { ServerCertificate = cert });
         server.Start();
-        using var client = new TlsClientService(server.LocalEndPoint, () => new TlsSink(),
+        using var client = new TlsClientService(server.LocalEndPoint!, () => new TlsSink(),
             new TlsServiceOptions { TargetHost = "localhost", RemoteCertificateValidation = (_, _, _, _) => true });
         TlsSession peer = await client.ConnectAsync();
 

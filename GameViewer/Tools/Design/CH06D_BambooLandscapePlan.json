@@ -1,0 +1,409 @@
+{
+  "schemaVersion": 1,
+  "status": "design-only",
+  "zones": [
+    {
+      "zoneId": 1,
+      "status": "preserve",
+      "existingLayer": {
+        "folder": "ZR20_SouthwestBambooVillage",
+        "kind": "Decoration",
+        "bounds": [
+          0,
+          280,
+          256,
+          220
+        ],
+        "ppu": 16,
+        "expected": 16,
+        "full": 16,
+        "lod": 16,
+        "full_rgba_bytes": 57671680
+      }
+    },
+    {
+      "zoneId": 2,
+      "theme": "summer",
+      "status": "design-only",
+      "bounds": [
+        20,
+        320,
+        160,
+        150
+      ],
+      "ppu": 16,
+      "chunkPixels": 1024,
+      "features": [
+        {
+          "id": "westGrove",
+          "bounds": [
+            24,
+            326,
+            48,
+            136
+          ],
+          "type": "grove"
+        },
+        {
+          "id": "eastGrove",
+          "bounds": [
+            126,
+            326,
+            48,
+            136
+          ],
+          "type": "grove"
+        },
+        {
+          "id": "southGrove",
+          "bounds": [
+            72,
+            432,
+            54,
+            30
+          ],
+          "type": "grove"
+        },
+        {
+          "id": "pavilion",
+          "bounds": [
+            84,
+            350,
+            24,
+            20
+          ],
+          "type": "building"
+        },
+        {
+          "id": "canal",
+          "bounds": [
+            76,
+            374,
+            48,
+            10
+          ],
+          "type": "water"
+        },
+        {
+          "id": "bridge",
+          "bounds": [
+            86,
+            374,
+            8,
+            10
+          ],
+          "type": "bridge"
+        },
+        {
+          "id": "plaza",
+          "bounds": [
+            76,
+            396,
+            48,
+            28
+          ],
+          "type": "plaza"
+        }
+      ],
+      "paths": [
+        [
+          [
+            90,
+            320
+          ],
+          [
+            90,
+            350
+          ]
+        ],
+        [
+          [
+            90,
+            370
+          ],
+          [
+            90,
+            410
+          ],
+          [
+            180,
+            410
+          ]
+        ]
+      ],
+      "npcCandidates": [
+        [
+          96,
+          410
+        ]
+      ],
+      "spawnCandidates": [
+        [
+          48,
+          344
+        ],
+        [
+          150,
+          440
+        ]
+      ],
+      "artDirection": "dense emerald bamboo, wet stone, flowing canal, watermill"
+    },
+    {
+      "zoneId": 3,
+      "theme": "autumn",
+      "status": "design-only",
+      "bounds": [
+        20,
+        320,
+        160,
+        150
+      ],
+      "ppu": 16,
+      "chunkPixels": 1024,
+      "features": [
+        {
+          "id": "westGrove",
+          "bounds": [
+            24,
+            326,
+            48,
+            136
+          ],
+          "type": "grove"
+        },
+        {
+          "id": "eastGrove",
+          "bounds": [
+            126,
+            326,
+            48,
+            136
+          ],
+          "type": "grove"
+        },
+        {
+          "id": "southGrove",
+          "bounds": [
+            72,
+            432,
+            54,
+            30
+          ],
+          "type": "grove"
+        },
+        {
+          "id": "pavilion",
+          "bounds": [
+            84,
+            350,
+            24,
+            20
+          ],
+          "type": "building"
+        },
+        {
+          "id": "canal",
+          "bounds": [
+            76,
+            374,
+            48,
+            10
+          ],
+          "type": "water"
+        },
+        {
+          "id": "bridge",
+          "bounds": [
+            86,
+            374,
+            8,
+            10
+          ],
+          "type": "bridge"
+        },
+        {
+          "id": "plaza",
+          "bounds": [
+            76,
+            396,
+            48,
+            28
+          ],
+          "type": "plaza"
+        }
+      ],
+      "paths": [
+        [
+          [
+            90,
+            320
+          ],
+          [
+            90,
+            350
+          ]
+        ],
+        [
+          [
+            90,
+            370
+          ],
+          [
+            90,
+            410
+          ],
+          [
+            180,
+            410
+          ]
+        ]
+      ],
+      "npcCandidates": [
+        [
+          96,
+          410
+        ]
+      ],
+      "spawnCandidates": [
+        [
+          48,
+          344
+        ],
+        [
+          150,
+          440
+        ]
+      ],
+      "artDirection": "golden bamboo, maple accents, stone garden, temple pavilion"
+    },
+    {
+      "zoneId": 4,
+      "theme": "winter",
+      "status": "design-only",
+      "bounds": [
+        20,
+        320,
+        160,
+        150
+      ],
+      "ppu": 16,
+      "chunkPixels": 1024,
+      "features": [
+        {
+          "id": "westGrove",
+          "bounds": [
+            24,
+            326,
+            48,
+            136
+          ],
+          "type": "grove"
+        },
+        {
+          "id": "eastGrove",
+          "bounds": [
+            126,
+            326,
+            48,
+            136
+          ],
+          "type": "grove"
+        },
+        {
+          "id": "southGrove",
+          "bounds": [
+            72,
+            432,
+            54,
+            30
+          ],
+          "type": "grove"
+        },
+        {
+          "id": "pavilion",
+          "bounds": [
+            84,
+            350,
+            24,
+            20
+          ],
+          "type": "building"
+        },
+        {
+          "id": "canal",
+          "bounds": [
+            76,
+            374,
+            48,
+            10
+          ],
+          "type": "water"
+        },
+        {
+          "id": "bridge",
+          "bounds": [
+            86,
+            374,
+            8,
+            10
+          ],
+          "type": "bridge"
+        },
+        {
+          "id": "plaza",
+          "bounds": [
+            76,
+            396,
+            48,
+            28
+          ],
+          "type": "plaza"
+        }
+      ],
+      "paths": [
+        [
+          [
+            90,
+            320
+          ],
+          [
+            90,
+            350
+          ]
+        ],
+        [
+          [
+            90,
+            370
+          ],
+          [
+            90,
+            410
+          ],
+          [
+            180,
+            410
+          ]
+        ]
+      ],
+      "npcCandidates": [
+        [
+          96,
+          410
+        ]
+      ],
+      "spawnCandidates": [
+        [
+          48,
+          344
+        ],
+        [
+          150,
+          440
+        ]
+      ],
+      "artDirection": "snow laden bamboo, dark timber, icy canal, cleared bridge"
+    }
+  ]
+}

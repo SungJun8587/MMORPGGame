@@ -1,0 +1,1 @@
+RQ04D: Skia CPU raster cache, not GPU textures. Optional UseSkia=true build only. 128 MiB estimated pixel budget; a single oversized image may exceed it. Existing GDI path unchanged. Test optional build, repeated movement, cache eviction, resize and shutdown. No Windows build or runtime validation.

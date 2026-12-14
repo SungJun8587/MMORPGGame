@@ -58,6 +58,7 @@ public static class FileUtil
 
     /// <summary>
     /// 내용을 임시 파일에 쓴 뒤 같은 폴더에서 교체합니다. (읽는 쪽이 반쯤 쓰인 파일을 보지 않게 한다)
+    /// Unix 에서는 기존 파일의 권한 비트를 새 파일에 그대로 옮긴다.
     /// 교체 대상이 잠겨 있으면 FileReplace.Move가 몇 번 다시 시도한다. 실패하면 임시 파일을 지우고 예외를 다시 던진다.
     /// </summary>
     public static void WriteAtomically(string path, byte[] content)
@@ -65,11 +66,20 @@ public static class FileUtil
         string tmp = path + ".tmp" + TmpSuffixId();
         try
         {
-            using (var f = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write, Share = FileShare.None };
+            UnixFileMode? mode = null;
+            if (!OperatingSystem.IsWindows() && File.Exists(path))
+            {
+                mode = File.GetUnixFileMode(path);
+                options.UnixCreateMode = mode;              // 내용을 쓰는 동안에도 원본보다 넓은 권한이 되지 않게 한다
+            }
+            using (var f = new FileStream(tmp, options))
             {
                 f.Write(content, 0, content.Length);
                 f.Flush(true);      // OS 캐시가 아니라 디스크까지 내려야 rename 뒤 정전에도 빈/잘린 파일이 최종 경로가 되지 않는다
             }
+            if (!OperatingSystem.IsWindows() && mode != null)
+                File.SetUnixFileMode(tmp, mode.Value);      // 생성 때 umask 로 빠진 비트를 맞춘다
             FileReplace.Move(tmp, path);
         }
         catch

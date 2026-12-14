@@ -1,8 +1,8 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-set "PROJECT=%~dp0GameServer\GameTool\GameTool.csproj"
-set "EXE=%~dp0GameServer\Bin\Release\GameTool.exe"
+set "PROJECT=%~dp0GameTool\GameTool.csproj"
+set "EXE=%~dp0GameTool\Bin\Release\GameTool.exe"
 if not exist "%PROJECT%" (
     echo [ERROR] GameTool project not found.
     pause
@@ -21,5 +21,5 @@ if not exist "%EXE%" (
     exit /b 1
 )
 echo [2/2] Starting GameTool...
-start "" /D "%~dp0GameServer\Bin\Release" "%EXE%"
+start "" /D "%~dp0GameTool\Bin\Release" "%EXE%"
 exit /b 0

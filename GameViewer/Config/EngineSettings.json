@@ -22,7 +22,8 @@
     "EnableHqDiskCache": false,
     "EnableHqLight": false,
     "EnableHqShadows": false,
-    "HqAnisotropy": 8
+    "HqAnisotropy": 8,
+    "EnableAsyncMonsterReadback": true
   },
   "Camera": {
     "Pitch": null,

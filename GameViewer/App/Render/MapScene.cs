@@ -223,6 +223,7 @@ namespace GameViewer.App.Render
         private readonly PointF[] _forestRay = new PointF[4];
         private WaterGpuOverlay _gpuWater;
         private Bitmap _waterReflection;
+        private readonly int[][] _waterRowTiles;
         private readonly byte[] _summerWater; // bit 4: water; bits 0..3: shoreline N,S,W,E
         private WeatherState _environmentWeather;
         internal WeatherState EnvironmentWeather => _environmentWeather;
@@ -652,18 +653,20 @@ namespace GameViewer.App.Render
             }
         }
 
-        private void TestCandidate(int i, float x0, float y0, float x1, float y1, List<int> into)
+        private void TestCandidate(int i, float x0, float y0, float x1, float y1, List<int> into, bool deduplicate = true)
         {
-            if (_seen[i] == _queryStamp) return;
-            _seen[i] = _queryStamp;
-            LastCandidateCount++;
-            if (HideNorthMeadowProp(_map.Objects[i])) return;
-            if (_svEnabled && _map.ZoneId == 1)
+            if (deduplicate)
             {
-                var obj = _map.Objects[i];
-                if (SvBakedVegetation.Contains((obj.Template, obj.X, obj.Y))) return;
+                if (_seen[i] == _queryStamp) return;
+                _seen[i] = _queryStamp;
             }
+            LastCandidateCount++;
+            // CH05G: reject offscreen bounds before template and vegetation lookups.
             if (float.IsNaN(_bx0[i]) || _bx1[i] < x0 || _bx0[i] > x1 || _by1[i] < y0 || _by0[i] > y1) return;
+            var obj = _map.Objects[i];
+            if (HideNorthMeadowProp(obj)) return;
+            if (_svEnabled && _map.ZoneId == 1 &&
+                SvBakedVegetation.Contains((obj.Template, obj.X, obj.Y))) return;
             into.Add(i);
         }
 
@@ -689,6 +692,18 @@ namespace GameViewer.App.Render
             if (map.ZoneId == 1 && map.Width * map.TileSize == 500 && map.Height * map.TileSize == 500)
                 _landscape = new LandscapeGround(Path.Combine(dir, "Zone1", "Ground"));
             if (map.ZoneId == 1 || map.ZoneId == 2) _summerWater = BuildSummerWaterMask();
+            if (_summerWater != null)
+            {
+                _waterRowTiles = new int[map.Height][];
+                var wet = new System.Collections.Generic.List<int>();
+                for (int y = 0; y < map.Height; y++)
+                {
+                    wet.Clear();
+                    for (int x = 0; x < map.Width; x++)
+                        if ((_summerWater[y * map.Width + x] & 16) != 0) wet.Add(x);
+                    _waterRowTiles[y] = wet.ToArray();
+                }
+            }
             if (map.ZoneId == 1 && map.TileSize == 2f && _summerWater != null)
                 foreach (var obj in map.Objects)
                     if (map.Templates.TryGetValue(obj.Template, out var gardenTemplate) &&
@@ -1600,50 +1615,71 @@ namespace GameViewer.App.Render
         private Bitmap[] _svMaskedFallFrames;
         private Task<Bitmap[]> _svMaskedFallLoad;
         private bool _svMaskedFallAttempted;
-        private static Bitmap[] LoadSvMaskedFall(string directory)
+        private bool _svMaskedFallFallbackAttempted;
+        private Task<Bitmap[]> _svMaskedFallFallbackLoad;
+        private Bitmap[] _svMaskedFallFallbackFrames;
+        private static Bitmap LoadSvWaterImage(string path, int width, int height)
+        {
+            try {
+                using var src = new Bitmap(path);
+                if (src.Width != width || src.Height != height) throw new InvalidDataException("Invalid water image size");
+                return src.Clone(new Rectangle(0,0,width,height), PixelFormat.Format32bppArgb);
+            } catch (Exception ex) { LandscapeDiagnostics.Write("SV water image: " + path + ": " + ex.Message); return null; }
+        }
+        private static Bitmap FindSvWaterFrame(Bitmap[] frames, int index)
+        {
+            for (int i=0;i<16;i++) { var frame=frames[(index+i)%16]; if (frame!=null) return frame; }
+            return null;
+        }
+        private static Bitmap[] LoadSvMaskedFall(string directory, bool gpuOnly)
         {
             var frames = new Bitmap[18];
-            try {
-                for (int i=0;i<16;i++) {
-                    using var src = new Bitmap(Path.Combine(directory, "MaskedFallFrames", $"{i:D2}.png"));
-                    if (src.Width != 600 || src.Height != 560) throw new InvalidDataException("Invalid masked waterfall frame");
-                    frames[i] = src.Clone(new Rectangle(0,0,src.Width,src.Height), PixelFormat.Format32bppArgb);
-                }
-                try {
-                    using var water = new Bitmap(Path.Combine(directory, "GpuLowerPool.png"));
-                    using var fall = new Bitmap(Path.Combine(directory, "GpuMainFall.png"));
-                    frames[16] = water.Clone(new Rectangle(0,0,water.Width,water.Height), PixelFormat.Format32bppArgb);
-                    frames[17] = fall.Clone(new Rectangle(0,0,fall.Width,fall.Height), PixelFormat.Format32bppArgb);
-                } catch (Exception ex) { LandscapeDiagnostics.Write("SV lower water GPU fallback: " + ex.Message); }
-                return frames;
-            } catch { foreach (var frame in frames) frame?.Dispose(); throw; }
+            if (gpuOnly) {
+                frames[16] = LoadSvWaterImage(Path.Combine(directory, "GpuLowerPool.png"), 600, 560);
+                frames[17] = LoadSvWaterImage(Path.Combine(directory, "GpuMainFall.png"), 600, 560);
+            } else {
+                for (int i=0;i<16;i++) frames[i]=LoadSvWaterImage(Path.Combine(directory,"MaskedFallFrames",$"{i:D2}.png"),600,560);
+            }
+            return frames;
         }
         private void DrawSvMaskedFall(IGfx g, ViewState v, long now)
         {
             const float x=290f, y=168f, w=37.5f, h=35f;
             float l=v.ToScreenX(x), t=v.ToScreenY(y), r=v.ToScreenX(x+w), b=v.ToScreenY(y+h);
-            if (!_svMaskedFallAttempted && r>=-320 && b>=-320 && l<=v.Width+320 && t<=v.Height+320) {
+            if (WaterGpuOverlay.Enabled && v.Settings.Quality != GfxQuality.Low && !_svMaskedFallAttempted && r>=-320 && b>=-320 && l<=v.Width+320 && t<=v.Height+320) {
                 _svMaskedFallAttempted=true;
                 string directory=_svDir;
-                _svMaskedFallLoad=Task.Run(() => LoadSvMaskedFall(directory));
+                _svMaskedFallLoad=Task.Run(() => LoadSvMaskedFall(directory, true));
             }
             if (_svMaskedFallLoad != null && _svMaskedFallLoad.IsCompleted) {
                 if (_svMaskedFallLoad.Status == TaskStatus.RanToCompletion) _svMaskedFallFrames=_svMaskedFallLoad.Result;
                 else LandscapeDiagnostics.Write("SV masked waterfall load failed: " + _svMaskedFallLoad.Exception?.GetBaseException().Message);
                 _svMaskedFallLoad=null;
             }
-            if (_svMaskedFallFrames==null || r<0 || b<0 || l>v.Width || t>v.Height) return;
+            if (r<0 || b<0 || l>v.Width || t>v.Height) return;
             int index=(int)((Environment.TickCount64/65)%16);
             var mode=g.CompositingMode;
             try {
                 g.CompositingMode=CompositingMode.SourceOver;
                 if (WaterGpuOverlay.Enabled && v.Settings.Quality != GfxQuality.Low &&
-                    _svMaskedFallFrames[16] != null && _svMaskedFallFrames[17] != null) {
+                    _svMaskedFallFrames != null && _svMaskedFallFrames[16] != null && _svMaskedFallFrames[17] != null) {
                     _svMaskedFallGpu ??= new LotusGpuMotion();
                     if (_svMaskedFallGpu.TryDraw(g, _svMaskedFallFrames[16], _svMaskedFallFrames[17], l,t,r-l,b-t,
                         Environment.TickCount64, v.Settings.Quality == GfxQuality.High, preserveAspect: true, fitScreen: true)) return;
                 }
-                g.DrawImage(_svMaskedFallFrames[index],l,t,r-l,b-t);
+                if (WaterGpuOverlay.Enabled && v.Settings.Quality != GfxQuality.Low && _svMaskedFallLoad != null) return;
+                if (!_svMaskedFallFallbackAttempted) {
+                    _svMaskedFallFallbackAttempted=true;
+                    string directory=_svDir;
+                    _svMaskedFallFallbackLoad=Task.Run(() => LoadSvMaskedFall(directory, false));
+                }
+                if (_svMaskedFallFallbackLoad != null && _svMaskedFallFallbackLoad.IsCompleted) {
+                    if (_svMaskedFallFallbackLoad.Status == TaskStatus.RanToCompletion) _svMaskedFallFallbackFrames=_svMaskedFallFallbackLoad.Result;
+                    else LandscapeDiagnostics.Write("SV fallback load failed: " + _svMaskedFallFallbackLoad.Exception?.GetBaseException().Message);
+                    _svMaskedFallFallbackLoad=null;
+                }
+                var frame = _svMaskedFallFallbackFrames == null ? null : FindSvWaterFrame(_svMaskedFallFallbackFrames,index);
+                if (frame != null) g.DrawImage(frame,l,t,r-l,b-t);
             }
             finally { g.CompositingMode=mode; }
         }
@@ -1651,48 +1687,56 @@ namespace GameViewer.App.Render
         private Bitmap[] _svUpperValleyFrames;
         private Task<Bitmap[]> _svUpperValleyLoad;
         private bool _svUpperValleyAttempted;
-        private static Bitmap[] LoadSvUpperValley(string directory)
+        private bool _svUpperValleyFallbackAttempted;
+        private Task<Bitmap[]> _svUpperValleyFallbackLoad;
+        private Bitmap[] _svUpperValleyFallbackFrames;
+        private static Bitmap[] LoadSvUpperValley(string directory, bool gpuOnly)
         {
             var frames = new Bitmap[17];
-            try {
-                for (int i=0;i<16;i++) {
-                    using var src = new Bitmap(Path.Combine(directory, "FlowFrames", $"{i:D2}.png"));
-                    if (src.Width != 480 || src.Height != 336) throw new InvalidDataException("Invalid upper valley frame");
-                    frames[i] = src.Clone(new Rectangle(0,0,src.Width,src.Height), PixelFormat.Format32bppArgb);
-                }
-                string gpuPath = Path.Combine(directory, "GpuWater.png");
-                if (File.Exists(gpuPath)) {
-                    try { using var gpu = new Bitmap(gpuPath); frames[16] = gpu.Clone(new Rectangle(0,0,gpu.Width,gpu.Height), PixelFormat.Format32bppArgb); }
-                    catch (Exception ex) { LandscapeDiagnostics.Write("SV GPU texture fallback: " + ex.Message); }
-                }
-                return frames;
-            } catch { foreach (var frame in frames) frame?.Dispose(); throw; }
+            if (gpuOnly) {
+                frames[16] = LoadSvWaterImage(Path.Combine(directory, "GpuWater.png"), 480, 336);
+            } else {
+                for (int i=0;i<16;i++) frames[i]=LoadSvWaterImage(Path.Combine(directory,"FlowFrames",$"{i:D2}.png"),480,336);
+            }
+            return frames;
         }
         private void DrawSvUpperValley(IGfx g, ViewState v, long now)
         {
             const float x=286f, y=138f, w=60f, h=42f;
             float l=v.ToScreenX(x), t=v.ToScreenY(y), r=v.ToScreenX(x+w), b=v.ToScreenY(y+h);
-            if (!_svUpperValleyAttempted && r>=-320 && b>=-320 && l<=v.Width+320 && t<=v.Height+320) {
+            if (WaterGpuOverlay.Enabled && v.Settings.Quality != GfxQuality.Low && !_svUpperValleyAttempted && r>=-320 && b>=-320 && l<=v.Width+320 && t<=v.Height+320) {
                 _svUpperValleyAttempted=true;
                 string directory=Path.Combine(Path.GetDirectoryName(_svDir), "WaterfallUpperValley");
-                _svUpperValleyLoad=Task.Run(() => LoadSvUpperValley(directory));
+                _svUpperValleyLoad=Task.Run(() => LoadSvUpperValley(directory, true));
             }
             if (_svUpperValleyLoad != null && _svUpperValleyLoad.IsCompleted) {
                 if (_svUpperValleyLoad.Status == TaskStatus.RanToCompletion) _svUpperValleyFrames=_svUpperValleyLoad.Result;
                 else LandscapeDiagnostics.Write("SV upper valley load failed: " + _svUpperValleyLoad.Exception?.GetBaseException().Message);
                 _svUpperValleyLoad=null;
             }
-            if (_svUpperValleyFrames==null || r<0 || b<0 || l>v.Width || t>v.Height) return;
+            if (r<0 || b<0 || l>v.Width || t>v.Height) return;
             int index=(int)((Environment.TickCount64/65)%16);
             var mode=g.CompositingMode;
             try {
                 g.CompositingMode=CompositingMode.SourceOver;
-                if (WaterGpuOverlay.Enabled && v.Settings.Quality != GfxQuality.Low && _svUpperValleyFrames[16] != null) {
+                if (WaterGpuOverlay.Enabled && v.Settings.Quality != GfxQuality.Low && _svUpperValleyFrames != null && _svUpperValleyFrames[16] != null) {
                     _svUpperValleyGpu ??= new LotusGpuMotion();
                     _svGpuEmpty ??= new Bitmap(1,1,PixelFormat.Format32bppArgb);
                     if (_svUpperValleyGpu.TryDraw(g, _svGpuEmpty, _svUpperValleyFrames[16], l,t,r-l,b-t, Environment.TickCount64, v.Settings.Quality == GfxQuality.High, preserveAspect: true, fitScreen: true)) return;
                 }
-                g.DrawImage(_svUpperValleyFrames[index],l,t,r-l,b-t);
+                if (WaterGpuOverlay.Enabled && v.Settings.Quality != GfxQuality.Low && _svUpperValleyLoad != null) return;
+                if (!_svUpperValleyFallbackAttempted) {
+                    _svUpperValleyFallbackAttempted=true;
+                    string directory=Path.Combine(Path.GetDirectoryName(_svDir), "WaterfallUpperValley");
+                    _svUpperValleyFallbackLoad=Task.Run(() => LoadSvUpperValley(directory, false));
+                }
+                if (_svUpperValleyFallbackLoad != null && _svUpperValleyFallbackLoad.IsCompleted) {
+                    if (_svUpperValleyFallbackLoad.Status == TaskStatus.RanToCompletion) _svUpperValleyFallbackFrames=_svUpperValleyFallbackLoad.Result;
+                    else LandscapeDiagnostics.Write("SV fallback load failed: " + _svUpperValleyFallbackLoad.Exception?.GetBaseException().Message);
+                    _svUpperValleyFallbackLoad=null;
+                }
+                var frame = _svUpperValleyFallbackFrames == null ? null : FindSvWaterFrame(_svUpperValleyFallbackFrames,index);
+                if (frame != null) g.DrawImage(frame,l,t,r-l,b-t);
             }
             finally { g.CompositingMode=mode; }
         }
@@ -2172,11 +2216,18 @@ namespace GameViewer.App.Render
                 // Crop the offscreen pass to visible water, with a two-pixel filter margin.
                 int minX=x1+1, minY=y1+1, maxX=-1, maxY=-1;
                 for (int y=y0; y<=y1; y++)
-                    for (int x=x0; x<=x1; x++)
-                        if ((_summerWater[y*_map.Width+x] & 16) != 0) {
-                            minX=Math.Min(minX,x); minY=Math.Min(minY,y);
-                            maxX=Math.Max(maxX,x); maxY=Math.Max(maxY,y);
-                        }
+                {
+                    int[] wet = _waterRowTiles[y];
+                    if (wet.Length == 0) continue;
+                    int lo = Array.BinarySearch(wet, x0);
+                    if (lo < 0) lo = ~lo;
+                    int hi = Array.BinarySearch(wet, x1);
+                    if (hi < 0) hi = ~hi - 1;
+                    if (lo > hi) continue;
+                    int first = wet[lo], last = wet[hi];
+                    minX=Math.Min(minX,first); minY=Math.Min(minY,y);
+                    maxX=Math.Max(maxX,last); maxY=Math.Max(maxY,y);
+                }
                 if (maxX<minX) return;
                 int left=Math.Clamp((int)Math.Floor(v.ToScreenX(minX*s))-2,0,v.Width);
                 int top=Math.Clamp((int)Math.Floor(v.ToScreenY(minY*s))-2,0,v.Height);
@@ -2346,6 +2397,7 @@ namespace GameViewer.App.Render
             return (_visibleBaseReady + landscape.Ready, _visibleBaseTotal + landscape.Total);
         }
 
+        private long _rqGroundNextReport;
         public void DrawGround(IGfx g, ViewState v, bool firstFrame)
         {
             float cw = MapBaker.ChunkTiles * _map.TileSize;
@@ -2358,8 +2410,10 @@ namespace GameViewer.App.Render
             if (g is ISvImageCacheRelease imageCache &&
                 (_sceneImageCache == null || !_sceneImageCache.TryGetTarget(out var previousCache) || !ReferenceEquals(previousCache, imageCache)))
                 _sceneImageCache = new WeakReference<ISvImageCacheRelease>(imageCache);
+            long rqStart = System.Diagnostics.Stopwatch.GetTimestamp();
             TrimSvPages(g);
             _landscape?.Update(v, firstFrame);
+            long rqUpdated = System.Diagnostics.Stopwatch.GetTimestamp();
             int visible = Math.Max(0, x1 - x0 + 1) * Math.Max(0, y1 - y0 + 1);
             CollectTerrain(x0, y0, x1, y1);
             if (visible == 0) { VisibleGroundReady = true; Trim(_terrainKeepChunks); return; }
@@ -2416,6 +2470,9 @@ namespace GameViewer.App.Render
             VisibleGroundReady = (!holes || spring || previewOnly || _terrainFailed) && (_landscape == null || _landscape.VisibleReady);
             if (holes && !spring) MapOverview.DrawRegion(g, _map, v);                       // 못 구운 청크가 있으면 바탕 그림 위에 구운 청크를 덮는다
 
+            long rqBaseStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            long rqLandscapeStart = rqBaseStart, rqLandscapeEnd = rqBaseStart;
+            int rqCoveredBase = 0;
             InterpolationMode oldMode = g.InterpolationMode;
             // Cubic reconstruction only when enlarging HQ ground; retain the existing
             // minification filter and preview path to avoid unnecessary sampling cost.
@@ -2434,6 +2491,13 @@ namespace GameViewer.App.Render
                 {
                     Baked b;
                     long key = ((long)cy << 32) | (uint)cx;
+                    // RQ04C: retain the baked cache and readiness policy; skip only drawing.
+                    if (g is GdiGfx && _landscape != null && _landscape.Covers(cx*cw,cy*cw,cw,v))
+                    {
+                        if (_chunks.TryGetValue(key, out var covered)) covered.Used = _tick;
+                        ++rqCoveredBase;
+                        continue;
+                    }
                     if (previewOnly || !_chunks.TryGetValue(key, out b))
                     {
                         if (!spring) continue;
@@ -2443,13 +2507,17 @@ namespace GameViewer.App.Render
                     float sx0 = (float)Math.Round(v.ToScreenX(cx * cw)), sy0 = (float)Math.Round(v.ToScreenY(cy * cw));
                     float sx1 = (float)Math.Round(v.ToScreenX((cx + 1) * cw)), sy1 = (float)Math.Round(v.ToScreenY((cy + 1) * cw));
                     if (sx1 <= sx0 || sy1 <= sy0) continue;
-                    g.DrawImage(b.Bmp, new RectangleF(sx0, sy0, sx1 - sx0, sy1 - sy0), new RectangleF(0, 0, b.Bmp.Width, b.Bmp.Height), GraphicsUnit.Pixel, _wrapAttr);
+                    if (g is GpuGroundGfxAdapter adapter)
+                        adapter.DrawBaseChunk(b.Bmp, new RectangleF(sx0, sy0, sx1 - sx0, sy1 - sy0));
+                    else g.DrawImage(b.Bmp, new RectangleF(sx0, sy0, sx1 - sx0, sy1 - sy0), new RectangleF(0, 0, b.Bmp.Width, b.Bmp.Height), GraphicsUnit.Pixel, _wrapAttr);
                 }
             }
             // Authored layers can contain transparency; never draw them with SourceCopy.
             g.CompositingMode = oldComposite;
             g.SmoothingMode = oldSmoothing;
+            rqLandscapeStart = System.Diagnostics.Stopwatch.GetTimestamp();
             DrawLandscape(g,v);
+            rqLandscapeEnd = System.Diagnostics.Stopwatch.GetTimestamp();
             }
             finally
             {
@@ -2489,6 +2557,14 @@ namespace GameViewer.App.Render
             }
             Trim(keep);
             TrimPreviews(64);
+            long rqEnd = System.Diagnostics.Stopwatch.GetTimestamp();
+            long rqNow = Environment.TickCount64;
+            if (GameViewer.Core.Config.EngineConfig.Current.Diagnostics.EnablePerformanceLog && rqNow >= _rqGroundNextReport) {
+                _rqGroundNextReport = rqNow + 5000;
+                double f = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                LandscapeDiagnostics.Write(FormattableString.Invariant(
+                    $"RQ04 ground backend={g.GetType().Name} coveredBase={rqCoveredBase} updateMs={(rqUpdated-rqStart)*f:F2} prepareMs={(rqBaseStart-rqUpdated)*f:F2} baseMs={(rqLandscapeStart-rqBaseStart)*f:F2} landscapeMs={(rqLandscapeEnd-rqLandscapeStart)*f:F2} tailMs={(rqEnd-rqLandscapeEnd)*f:F2}"));
+            }
         }
 
         // WV04A: visual surface projection only; collision remains unchanged.
@@ -2794,17 +2870,36 @@ namespace GameViewer.App.Render
             if (_queryStamp == int.MaxValue) { Array.Clear(_seen, 0, _seen.Length); _queryStamp = 0; }
             ++_queryStamp;
             int x0 = Cell(wx0), x1 = Cell(wx1), y0 = Cell(wy0), y1 = Cell(wy1);
-            // Wide views use the original linear path to avoid excessive empty-cell traversal.
-            if ((long)x1-x0 > 64 || (long)y1-y0 > 64 || ((long)x1-x0+1)*((long)y1-y0+1) > _objectCells.Count)
+            // CH05G: choose between grid probes, occupied-cell traversal and linear scan.
+            long columns = (long)x1 - x0 + 1, rows = (long)y1 - y0 + 1;
+            bool validGrid = columns > 0 && rows > 0;
+            bool probeGrid = validGrid && columns <= 65 && rows <= 65 &&
+                columns * rows <= _objectCells.Count;
+            bool scanOccupied = validGrid && !probeGrid &&
+                _objectCells.Count < _bx0.Length / 4;
+            if (!probeGrid && !scanOccupied)
             {
-                for (int i = 0; i < _bx0.Length; i++) TestCandidate(i, wx0, wy0, wx1, wy1, into);
+                for (int i = 0; i < _bx0.Length; i++)
+                    TestCandidate(i, wx0, wy0, wx1, wy1, into, false);
             }
             else
             {
-                for (int y = y0; y <= y1; y++)
-                for (int x = x0; x <= x1; x++)
-                    if (_objectCells.TryGetValue(CellKey(x,y), out var list))
-                        foreach (int i in list) TestCandidate(i, wx0, wy0, wx1, wy1, into);
+                if (probeGrid)
+                {
+                    for (long y = y0; y <= y1; y++)
+                    for (long x = x0; x <= x1; x++)
+                        if (_objectCells.TryGetValue(CellKey((int)x, (int)y), out var list))
+                            foreach (int i in list) TestCandidate(i, wx0, wy0, wx1, wy1, into);
+                }
+                else
+                {
+                    foreach (var cell in _objectCells)
+                    {
+                        int x = unchecked((int)cell.Key), y = (int)(cell.Key >> 32);
+                        if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+                        foreach (int i in cell.Value) TestCandidate(i, wx0, wy0, wx1, wy1, into);
+                    }
+                }
                 foreach (int i in _largeObjects) TestCandidate(i, wx0, wy0, wx1, wy1, into);
                 // Preserve original index order, including equal-Y draw ties.
                 into.Sort(offset, into.Count-offset, Comparer<int>.Default);
@@ -4240,6 +4335,15 @@ namespace GameViewer.App.Render
             _svMaskedFallGpu?.Dispose(); _svMaskedFallGpu=null;
             if (_svMaskedFallFrames != null) foreach (var img in _svMaskedFallFrames) if (img != null) ReleaseSceneImage(img);
             _svMaskedFallFrames=null; _svMaskedFallAttempted=false;
+            if (_svMaskedFallFallbackFrames != null) foreach (var img in _svMaskedFallFallbackFrames) if (img != null) ReleaseSceneImage(img);
+            _svMaskedFallFallbackFrames=null; _svMaskedFallFallbackAttempted=false;
+            if (_svMaskedFallFallbackLoad != null) {
+                _ = _svMaskedFallFallbackLoad.ContinueWith(task => {
+                    if (task.Status == TaskStatus.RanToCompletion) foreach (var frame in task.Result) frame?.Dispose();
+                    else { var ignored=task.Exception; }
+                }, TaskScheduler.Default);
+                _svMaskedFallFallbackLoad=null;
+            }
             if (_svMaskedFallLoad != null) {
                 _ = _svMaskedFallLoad.ContinueWith(task => {
                     if (task.Status == TaskStatus.RanToCompletion) foreach (var frame in task.Result) frame?.Dispose();
@@ -4250,6 +4354,15 @@ namespace GameViewer.App.Render
             _svUpperValleyGpu?.Dispose(); _svUpperValleyGpu=null;
             if (_svUpperValleyFrames != null) foreach (var img in _svUpperValleyFrames) ReleaseSceneImage(img);
             _svUpperValleyFrames=null; _svUpperValleyAttempted=false;
+            if (_svUpperValleyFallbackFrames != null) foreach (var img in _svUpperValleyFallbackFrames) if (img != null) ReleaseSceneImage(img);
+            _svUpperValleyFallbackFrames=null; _svUpperValleyFallbackAttempted=false;
+            if (_svUpperValleyFallbackLoad != null) {
+                _ = _svUpperValleyFallbackLoad.ContinueWith(task => {
+                    if (task.Status == TaskStatus.RanToCompletion) foreach (var frame in task.Result) frame?.Dispose();
+                    else { var ignored=task.Exception; }
+                }, TaskScheduler.Default);
+                _svUpperValleyFallbackLoad=null;
+            }
             if (_svUpperValleyLoad != null) {
                 _ = _svUpperValleyLoad.ContinueWith(task => {
                     if (task.Status == TaskStatus.RanToCompletion) foreach (var frame in task.Result) frame?.Dispose();

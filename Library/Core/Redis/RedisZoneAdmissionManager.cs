@@ -151,12 +151,13 @@ public sealed class RedisZoneAdmissionManager
         catch (Exception) { return ZoneReservationObservation.Unavailable; }
     }
 
-    public RedisZoneAdmissionManager(IRedisCommandSender sender, uint worldId, uint zoneId, Guid generation)
+    public RedisZoneAdmissionManager(IRedisCommandSender sender, uint worldId, uint zoneId, Guid generation, string keyPrefix = "mmorpg:admission:")
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
+        if (keyPrefix == null) throw new ArgumentNullException(nameof(keyPrefix));
         if (worldId == 0 || zoneId == 0 || generation == Guid.Empty) throw new ArgumentException("Invalid zone identity.");
         _generation = generation.ToString("N");
-        string prefix = FormattableString.Invariant($"mmorpg:admission:{{{worldId}:{zoneId}}}:");
+        string prefix = keyPrefix + FormattableString.Invariant($"{{{worldId}:{zoneId}}}:");
         _keys = new[] { prefix + "meta", prefix + "pending", prefix + "active", prefix + "seen" };
     }
 

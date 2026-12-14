@@ -14,6 +14,7 @@ namespace GameViewer.App.Render
     {
         private SKSurface _surface;
         private int _w, _h;
+        private byte[] _copyRow;
         private readonly SkiaGfx _gfx = new SkiaGfx();
 
         /// <summary>크기가 바뀌었으면 표면을 새로 만들고, 그리기 객체를 돌려 준다.</summary>
@@ -38,7 +39,8 @@ namespace GameViewer.App.Render
                 BitmapData bd = target.LockBits(new Rectangle(0, 0, _w, _h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
                 try
                 {
-                    byte[] row = new byte[_w * 4];
+                    if (_copyRow == null || _copyRow.Length != _w * 4) _copyRow = new byte[_w * 4];
+                    byte[] row = _copyRow;
                     IntPtr src = pm.GetPixels();
                     for (int y = 0; y < _h; ++y)
                     {
@@ -50,6 +52,11 @@ namespace GameViewer.App.Render
             }
         }
 
-        public void Dispose() { if (_surface != null) { _surface.Dispose(); _surface = null; } }
+        public void Dispose()
+        {
+            if (_surface != null) { _surface.Dispose(); _surface = null; }
+            _gfx.Dispose();
+            _copyRow = null;
+        }
     }
 }

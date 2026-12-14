@@ -44,7 +44,7 @@ public sealed class RedisScript
 
     /// <summary>기본 노드에서 스크립트를 실행한다.</summary>
     /// <param name="keys">KEYS 배열</param>
-    /// <param name="argv">ARGV 배열</param>
+    /// <param name="argv">ARGV 배열. keys/argv 에 <see cref="RedisBinaryArgs"/>를 넘기면 바이너리를 원본 바이트 그대로 보낸다(RunAsync 도 같다).</param>
     /// <param name="callback">결과 콜백(생략 가능)</param>
     /// <returns>전송 접수 여부(false면 콜백은 호출되지 않는다 — <see cref="IRedisCommandSender.SendCommand(IReadOnlyList{string}, RedisCallback)"/>와 같음)</returns>
     public bool Run(IRedisCommandSender sender, IReadOnlyList<string> keys, IReadOnlyList<string> argv, RedisCallback? callback = null)
@@ -53,14 +53,14 @@ public sealed class RedisScript
     /// <summary>지정한 노드에서 EVALSHA로 실행하고, NOSCRIPT이면 EVAL로 한 번 다시 보낸다.</summary>
     public bool Run(IRedisCommandSender sender, short nodeId, IReadOnlyList<string> keys, IReadOnlyList<string> argv, RedisCallback? callback = null)
     {
-        // 보낸 EVALSHA 인자 배열을 콜백이 공유한다 — 폴백 때 키/인자를 다시 모으지 않는다.
-        string[] args = BuildEvalShaArgs(keys, argv);
+        // 보낸 EVALSHA 인자 목록을 콜백이 공유한다 — 폴백 때 키/인자를 다시 모으지 않는다.
+        IReadOnlyList<string> args = BuildEvalShaArgs(keys, argv);
 
         return sender.SendCommand(nodeId, args, res =>
         {
             if (IsNoScript(res))
             {
-                string[] evalArgs = ToEvalArgs(args);
+                IReadOnlyList<string> evalArgs = ToEvalArgs(args);
 
                 // SendCommand가 false면 콜백이 호출되지 않으므로, 실패 시 원래 콜백으로 직접 알린다.
                 if (!sender.SendCommand(nodeId, evalArgs, callback))
@@ -83,15 +83,25 @@ public sealed class RedisScript
     /// <summary>지정한 노드에서 실행하고 응답까지 기다린다. 그 외 규칙은 기본 노드 형태와 같다.</summary>
     public async Task<RedisValue> RunAsync(IRedisCommandSender sender, short nodeId, IReadOnlyList<string> keys, IReadOnlyList<string> argv, Func<bool> mayResend)
     {
-        string[] args = BuildEvalShaArgs(keys, argv);
+        IReadOnlyList<string> args = BuildEvalShaArgs(keys, argv);
         RedisValue res = await sender.SendCommandAsync(nodeId, args).ConfigureAwait(false);
         if (IsNoScript(res) && mayResend())
             res = await sender.SendCommandAsync(nodeId, ToEvalArgs(args)).ConfigureAwait(false);
         return res;
     }
 
-    private string[] BuildEvalShaArgs(IReadOnlyList<string> keys, IReadOnlyList<string> argv)
+    private IReadOnlyList<string> BuildEvalShaArgs(IReadOnlyList<string> keys, IReadOnlyList<string> argv)
     {
+        // 문자열 배열로 옮기면 바이너리 인자가 UTF-8 해석을 거쳐 깨지므로 바이너리가 있으면 RedisBinaryArgs 로 모은다.
+        if (keys is RedisBinaryArgs || argv is RedisBinaryArgs)
+        {
+            var binary = new RedisBinaryArgs(3 + keys.Count + argv.Count)
+                .Add("EVALSHA").Add(Sha).Add(keys.Count.ToString());
+            binary.AddRange(keys);
+            binary.AddRange(argv);
+            return binary;
+        }
+
         var args = new string[3 + keys.Count + argv.Count];
         args[0] = "EVALSHA";
         args[1] = Sha;
@@ -107,9 +117,12 @@ public sealed class RedisScript
         => res.Type == RedisType.Error && res.StrVal.StartsWith("NOSCRIPT", StringComparison.Ordinal);
 
     // 서버에 스크립트가 없다 — EVAL로 보내면 서버가 스크립트를 캐시에 적재하므로 다음부터는 EVALSHA가 통한다.
-    private string[] ToEvalArgs(string[] evalShaArgs)
+    private IReadOnlyList<string> ToEvalArgs(IReadOnlyList<string> evalShaArgs)
     {
-        var args = (string[])evalShaArgs.Clone();
+        if (evalShaArgs is RedisBinaryArgs binary)
+            return binary.WithHead("EVAL", Body);
+
+        var args = (string[])((string[])evalShaArgs).Clone();
         args[0] = "EVAL";
         args[1] = Body;
         return args;

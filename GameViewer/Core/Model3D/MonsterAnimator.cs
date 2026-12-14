@@ -62,6 +62,9 @@ namespace GameViewer.Core.Model3D
         private long _changedMs = -100000;
         private bool _started;
         private bool _previousPoseSampled;
+        private float[] _cachedPalette;
+        private AnimRole _cachedRole;
+        private float _cachedTime;
 
         public MonsterAnimState(GltfModel m)
         {
@@ -116,10 +119,19 @@ namespace GameViewer.Core.Model3D
                 _previousPoseSampled = false;
             }
             _time = t;
-            Skeleton.Sample(_m, _clips[(int)role], t, _a);
             int blend = role == AnimRole.Death ? 90 : (role == AnimRole.Attack || role == AnimRole.Hit || role == AnimRole.Cast) ? BlendMs / 2 : BlendMs;
             long since = s.NowMs - _changedMs;
-            if (since >= 0 && since < blend && _prevRole != role)
+            bool blending = since >= 0 && since < blend && _prevRole != role;
+            // Reuse exact poses, including frozen walking phases during packet gaps.
+            // Never reuse a blended pose or quantize animation time.
+            bool cacheable = !blending && (role == AnimRole.Death || role == AnimRole.Walk || _clips[(int)role] == null);
+            if (cacheable && _cachedPalette != null && _cachedPalette.Length == palette.Length && _cachedRole == role && _cachedTime == t)
+            {
+                Array.Copy(_cachedPalette, palette, palette.Length);
+                return role;
+            }
+            Skeleton.Sample(_m, _clips[(int)role], t, _a);
+            if (blending)
             {
                 // The outgoing clip and time are frozen until the next transition.
                 if (!_previousPoseSampled)
@@ -131,6 +143,12 @@ namespace GameViewer.Core.Model3D
                 Skeleton.Blend(_b, _a, u * u * (3f - 2f * u), _a);
             }
             Skeleton.Palette(_m, _a, palette);
+            if (cacheable)
+            {
+                if (_cachedPalette == null || _cachedPalette.Length != palette.Length) _cachedPalette = new float[palette.Length];
+                Array.Copy(palette, _cachedPalette, palette.Length);
+                _cachedRole = role; _cachedTime = t;
+            }
             return role;
         }
     }

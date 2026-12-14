@@ -32,7 +32,7 @@ uniform vec4 uWorldRect;
 out vec2 vWorld;
 void main(){
  vec2 c=vec2(float(gl_VertexID & 1),float((gl_VertexID >> 1)&1));
- vWorld=uWorldRect.xy+vec2(c.x,1.0-c.y)*uWorldRect.zw;
+ vWorld=uWorldRect.xy+c*uWorldRect.zw;
  gl_Position=vec4(c*2.0-1.0,0.0,1.0);
 }";
         private const string Fs = @"#version 330 core
@@ -196,6 +196,12 @@ void main() {
         internal bool TryDraw(IGfx g,byte[] mask,int mw,int mh,float tile,int sw,int sh,float wx,float wy,float ww,float wh,long now,bool high,float rain,float storm, Bitmap reflection,float mx,float my,float pxActor,float pyActor,int left,int top,float night,float dusk)
         {
             if(_failed || sw<=0 || sh<=0 || ww<=0 || wh<=0) return false;
+            // Actor waves have a six-world-unit support radius. Canonicalize
+            // distant actors so their movement cannot invalidate this crop.
+            if (mx < wx - 6f || mx > wx + ww + 6f || my < wy - 6f || my > wy + wh + 6f)
+                mx = my = -1000f;
+            if (pxActor < wx - 6f || pxActor > wx + ww + 6f || pyActor < wy - 6f || pyActor > wy + wh + 6f)
+                pxActor = pyActor = -1000f;
             // Reuse only an exactly aligned frame; camera movement invalidates it.
             long interval = high ? 33 : 50;
             float sunX=ShadowStyle.CastX, sunY=ShadowStyle.CastY;
@@ -212,7 +218,7 @@ void main() {
             try {
                 if(_ctx==null) Init(mask,mw,mh,reflection); else _ctx.EnsureCurrent();
                 float scale=Math.Min(high ? 0.75f : 0.5f,(high ? 1024f : 768f)/Math.Max(sw,sh)); int w=Math.Max(1,(int)(sw*scale)),h=Math.Max(1,(int)(sh*scale));
-                if(_bitmap==null || w!=_w || h!=_h){ _bitmap?.Dispose(); _bitmap=new Bitmap(w,h,PixelFormat.Format32bppPArgb); _pixels=GC.AllocateUninitializedArray<byte>(checked(w*h*4), pinned: true); _w=w;_h=h;
+                if(_bitmap==null || w!=_w || h!=_h){ _bitmap?.Dispose(); _bitmap=new Bitmap(w,h,PixelFormat.Format32bppPArgb); _pixels=null; _w=w;_h=h;
                     Gl.BindTexture(Gl.TEXTURE_2D,_color); Filter(); Gl.TexImage2D(Gl.TEXTURE_2D,0,(int)Gl.RGBA8,w,h,0,Gl.RGBA,Gl.UNSIGNED_BYTE,IntPtr.Zero);
                     Gl.BindFramebuffer(Gl.FRAMEBUFFER,_fbo); Gl.FramebufferTexture2D(Gl.FRAMEBUFFER,Gl.COLOR_ATTACHMENT0,Gl.TEXTURE_2D,_color,0);
                     if(Gl.CheckFramebufferStatus(Gl.FRAMEBUFFER)!=Gl.FRAMEBUFFER_COMPLETE) throw new InvalidOperationException("Water FBO incomplete"); }
@@ -223,10 +229,25 @@ void main() {
                 Gl.Uniform4f(Loc("uActors"),mx,my,pxActor,pyActor);
                 Gl.Uniform1i(Loc("uWaterMask"),0); Gl.Uniform2f(Loc("uMaskSize"),mw,mh); Gl.Uniform1f(Loc("uTileSize"),tile); Gl.Uniform1f(Loc("uTime"),(float)(now/1000.0%(200*Math.PI))); Gl.Uniform1i(Loc("uQuality"),high?2:1); Gl.Uniform1f(Loc("uLight"),Math.Clamp((1f-.35f*rain-.45f*storm)*(1f-.55f*night),.2f,1f)); Gl.Uniform1f(Loc("uRain"),rain); Gl.Uniform1f(Loc("uStorm"),storm); Gl.Uniform4f(Loc("uWorldRect"),wx,wy,ww,wh);
                 Gl.DrawArrays(Gl.TRIANGLE_STRIP,0,4); Gl.ReadBuffer(Gl.COLOR_ATTACHMENT0); Gl.PixelStorei(Gl.PACK_ALIGNMENT,1);
-                Gl.ReadPixels(0,0,w,h,Gl.BGRA,Gl.UNSIGNED_BYTE,Marshal.UnsafeAddrOfPinnedArrayElement(_pixels, 0));
-                if(Gl.GetError()!=0) throw new InvalidOperationException("Water GL error");
+                // The shader writes top-down world rows in GL readback order.
+                // Read directly into tightly packed bitmap storage; retain a
+                // staging fallback for unusual bitmap strides.
                 var bd=_bitmap.LockBits(new Rectangle(0,0,w,h),ImageLockMode.WriteOnly,PixelFormat.Format32bppPArgb);
-                try { for(int y=0;y<h;y++) Marshal.Copy(_pixels,(h-1-y)*w*4,IntPtr.Add(bd.Scan0,y*bd.Stride),w*4); } finally { _bitmap.UnlockBits(bd); }
+                try
+                {
+                    int rowBytes=checked(w*4);
+                    if (bd.Stride == rowBytes)
+                        Gl.ReadPixels(0,0,w,h,Gl.BGRA,Gl.UNSIGNED_BYTE,bd.Scan0);
+                    else
+                    {
+                        _pixels ??= GC.AllocateUninitializedArray<byte>(checked(rowBytes*h), pinned: true);
+                        Gl.ReadPixels(0,0,w,h,Gl.BGRA,Gl.UNSIGNED_BYTE,Marshal.UnsafeAddrOfPinnedArrayElement(_pixels,0));
+                        for(int y=0;y<h;y++)
+                            Marshal.Copy(_pixels,y*rowBytes,IntPtr.Add(bd.Scan0,y*bd.Stride),rowBytes);
+                    }
+                    if(Gl.GetError()!=0) throw new InvalidOperationException("Water GL error");
+                }
+                finally { _bitmap.UnlockBits(bd); }
                 GfxImages.Touch(_bitmap);
                 _lastFrame = now; _sw = sw; _sh = sh;
                 _wx = wx; _wy = wy; _ww = ww; _wh = wh;

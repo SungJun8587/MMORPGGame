@@ -3,179 +3,255 @@
   "Layers": [
     {
       "Folder": "RemasterWorld",
-      "Kind": "Ground"
+      "Kind": "Ground",
+      "Role": "Mixed",
+      "Group": "BaseWorld"
     },
     {
       "Folder": "StartingVillageForestUnderlay",
-      "Kind": "Ground"
+      "Kind": "Ground",
+      "Role": "Scenery",
+      "Group": "StartingVillage"
     },
     {
       "Folder": "SpringVillagePlaza",
-      "Kind": "Ground"
+      "Kind": "Ground",
+      "Role": "Scenery",
+      "Group": "StartingVillage"
     },
     {
       "Folder": "H13Habitat_17",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "Habitat"
     },
     {
       "Folder": "H13Habitat_16",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "Habitat"
     },
     {
       "Folder": "H13Habitat_15",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "Habitat"
     },
     {
       "Folder": "H13Habitat_14",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "Habitat"
     },
     {
       "Folder": "H13Habitat_13",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "Habitat"
     },
     {
       "Folder": "H13Habitat_12",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "Habitat"
     },
     {
       "Folder": "H13Habitat_11",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "Habitat"
     },
     {
       "Folder": "H13Habitat_10",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "Habitat"
     },
     {
       "Folder": "H13Habitat_09",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "Habitat"
     },
     {
       "Folder": "H13Habitat_08",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "Habitat"
     },
     {
       "Folder": "H13Habitat_07",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "Habitat"
     },
     {
       "Folder": "H13Habitat_06",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "Habitat"
     },
     {
       "Folder": "H13Habitat_05",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "Habitat"
     },
     {
       "Folder": "H13Habitat_04",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "Habitat"
     },
     {
       "Folder": "H13Habitat_03",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "Habitat"
     },
     {
       "Folder": "H13Habitat_02",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "Habitat"
     },
     {
       "Folder": "H13Habitat_01",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "Habitat"
     },
     {
       "Folder": "BambooTrail",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "General"
     },
     {
       "Folder": "FirstHuntTrail",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "General"
     },
     {
       "Folder": "HuntEntrance",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "General"
     },
     {
       "Folder": "HuntCherryPetals",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "General"
     },
     {
       "Folder": "FirstHuntMeadow",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "General"
     },
     {
       "Folder": "VillageBambooRoute",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "General"
     },
     {
       "Folder": "BambooHuntRoute",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "General"
     },
     {
       "Folder": "EastVillageEntrance",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "StartingVillage"
     },
     {
       "Folder": "BambooTrailLeaves",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "General"
     },
     {
       "Folder": "VillageNaturalStoneTransition",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Road",
+      "Group": "RoadNetwork"
     },
     {
       "Folder": "VillageSouthStoneV4",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Road",
+      "Group": "RoadNetwork"
     },
     {
       "Folder": "NorthwestSpringVillage",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Mixed",
+      "Group": "NorthwestVillage"
     },
     {
       "Folder": "EastBossGround",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "General"
     },
     {
       "Folder": "NWConnectedRoads",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Road",
+      "Group": "RoadNetwork"
     },
     {
       "Folder": "ZR06A_WatermillBamboo",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "NorthWater"
     },
     {
       "Folder": "LakeWestMeadow",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "NorthWater"
     },
     {
       "Folder": "LakeEastMeadow",
-      "Kind": "Decoration"
-    },
-    {
-      "Folder": "NorthMeadowWest",
-      "Kind": "Decoration"
-    },
-    {
-      "Folder": "NorthMeadowEast",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Scenery",
+      "Group": "NorthWater"
     },
     {
       "Folder": "WaterfallSourceLake",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Mixed",
+      "Group": "NorthWater"
     },
     {
       "Folder": "WaterfallUpperValley",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Mixed",
+      "Group": "NorthWater"
     },
     {
       "Folder": "ZR20_SouthwestBambooVillage",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Mixed",
+      "Group": "SouthwestBamboo"
     },
     {
       "Folder": "ZR02VisualRoad",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Road",
+      "Group": "RoadNetwork"
     },
     {
       "Folder": "ZR20_StartingVillage",
-      "Kind": "Decoration"
+      "Kind": "Decoration",
+      "Role": "Mixed",
+      "Group": "StartingVillage"
     }
   ]
 }

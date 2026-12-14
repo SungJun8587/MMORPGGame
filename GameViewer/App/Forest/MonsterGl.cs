@@ -267,6 +267,13 @@ namespace GameViewer.App.Forest
                 }
                 if (e.IsMonster && !visualChanged && (_frameGlMs > BudgetMs || _budget <= 0) && it.Bmp != null && it.Bmp.Width == cell && now >= it.Stamp && now - it.Stamp < 250)
                 { ++BudgetDeferrals; return it.Bmp; }      // 이번 프레임은 이미 많이 그렸다: 지난 그림을 쓴다
+                // RQ03B: reuse only a compatible, recent idle pose under PBO pressure.
+                if (pendingCompatible && now >= it.Stamp && now - it.Stamp < 250 &&
+                    DeferIdleReadback())
+                {
+                    ++BudgetDeferrals;
+                    return it.Bmp;
+                }
                 if (e.IsMonster) --_budget;
                 ++_drawn;
 

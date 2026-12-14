@@ -44,6 +44,10 @@ namespace Core.Util
             {
                 throw new MiniJsonException(e.Message);       // 문자열로 바꿀 수 없는 이스케이프(짝 없는 서로게이트)
             }
+            catch (ArgumentException e)
+            {
+                throw new MiniJsonException(e.Message);       // 입력 문자열 자체에 짝 없는 서로게이트가 있다(UTF-8 로 바꿀 수 없음)
+            }
         }
 
         private static object Convert(JsonElement e)
