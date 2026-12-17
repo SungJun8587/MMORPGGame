@@ -246,7 +246,7 @@ namespace GameViewer.Tests
             T.Check(still, "sitting: limbs untouched");
 
             // 발 하나의 걸음 모양: 짚는 구간은 일정하게 뒤로 밀려 가고, 내딛는 구간은 이어 받아 앞으로 나가 같은 빠르기로 내려선다. 땅에서는 lift 가 0
-            float fx0, fl0, fx1, fl1, fa, fb;
+            float fx0, fl0, fx1, fl1;
             GameViewer.Core.Logic.PetLimbs.Foot(0f, out fx0, out fl0); GameViewer.Core.Logic.PetLimbs.Foot(1f, out fx1, out fl1);
             T.Check(Math.Abs(fx0 + 1f) < 1e-4f && Math.Abs(fx1 + 1f) < 1e-4f && fl0 == 0f && Math.Abs(fl1) < 1e-4f, "a stride starts and ends at the front of the stance: " + fx0 + ", " + fx1);
             float D = GameViewer.Core.Logic.PetLimbs.Duty, e = 0.001f, xs0, xs1, xl, xw0, xw1, xx;
@@ -268,7 +268,7 @@ namespace GameViewer.Tests
             for (float gp = 0.1f; gp < 6.3f; gp += 0.7f)
             {
                 GameViewer.Core.Logic.PetLimbs.Angles(1.4f, 1f, 0f, gp, ang);
-                float g = gp / 6.2831853f, ex;
+                float g = gp / 6.2831853f;
                 GameViewer.Core.Logic.PetLimbs.Foot(g, out t0, out lf0); GameViewer.Core.Logic.PetLimbs.Foot(g + 0.5f, out t1, out lf1);
                 GameViewer.Core.Logic.PetLimbs.Foot(g + 0.5f - GameViewer.Core.Logic.PetLimbs.TrotLag, out t2, out lf2); GameViewer.Core.Logic.PetLimbs.Foot(g - GameViewer.Core.Logic.PetLimbs.TrotLag, out t3, out lf3);
                 float armBase = (GameViewer.Core.Logic.PetLimbs.ArmLean - 1.4f) + GameViewer.Core.Logic.PetLimbs.ArmCenter;

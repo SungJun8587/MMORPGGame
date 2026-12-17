@@ -10,9 +10,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Library\Core\Net\Core.Net.csproj" />
-    <ProjectReference Include="..\..\Library\Core\Gfx\Core.Gfx.csproj" />
+    <ProjectReference Include="..\..\Library\Core\Graphics\Gfx\Core.Graphics.Gfx.csproj" />
     <ProjectReference Include="..\..\Library\Core\Util\Core.Util.csproj" />
-    <ProjectReference Include="..\..\Library\Core\Ui\Core.Ui.csproj" />
+    <ProjectReference Include="..\..\Library\Core\Graphics\Ui\Core.Graphics.Ui.csproj" />
     <ProjectReference Include="..\MapCore\Game.MapCore.csproj" />
   </ItemGroup>
 

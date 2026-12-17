@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Diagnostics;
 using System.Drawing.Imaging;
 using System.Runtime.CompilerServices;
 using Core.Gfx;
@@ -16,6 +17,7 @@ namespace GameViewer.App.Render
             internal WeakReference<Bitmap> Source;
             internal uint Name;
             internal long Bytes;
+            internal long LastUsedPass;
             internal GpuTextureHandle Handle;
         }
         private readonly GpuTextureDomain domain;
@@ -25,7 +27,17 @@ namespace GameViewer.App.Render
         private readonly int maxSize;
         private readonly long uploadLimit;
         private readonly int maxUploads;
+        private readonly List<WeakReference<Bitmap>> pending = new();
+        private ConditionalWeakTable<Bitmap, object> pendingSet = new();
+        internal int Pending => pending.Count;
+        private long pass;
+        internal long ProtectedDeferrals { get; private set; }
         private int uploads;
+        private int adaptiveUploads;
+        private int fastPasses;
+        private double uploadAverageMs;
+        internal double LastUploadMs { get; private set; }
+        internal int AdaptiveUploads => adaptiveUploads;
         private long uploadBytes;
         private bool disposed;
         internal long Bytes { get; private set; }
@@ -45,6 +57,7 @@ namespace GameViewer.App.Render
                 throw new ArgumentOutOfRangeException(nameof(uploadLimitBytes));
             uploadLimit = uploadLimitBytes;
             maxUploads = maxUploadsPerFrame;
+            adaptiveUploads = maxUploads;
             Gl.GetIntegerv(0x0D33u, out int size);
             maxSize = size;
         }
@@ -56,6 +69,9 @@ namespace GameViewer.App.Render
         internal void BeginFrame()
         {
             Check();
+            pass++;
+            pending.Clear();
+            pendingSet = new();
             uploads = 0;
             uploadBytes = 0;
             var node = lru.First;
@@ -75,6 +91,7 @@ namespace GameViewer.App.Render
             if (source == null) return false;
             if (entries.TryGetValue(source, out var node))
             {
+                node.Value.LastUsedPass = pass;
                 lru.Remove(node);
                 lru.AddLast(node);
                 handle = node.Value.Handle;
@@ -82,6 +99,68 @@ namespace GameViewer.App.Render
                 return true;
             }
             Misses++;
+            Deferrals++;
+            if (!pendingSet.TryGetValue(source, out _))
+            {
+                pendingSet.Add(source, new object());
+                pending.Add(new WeakReference<Bitmap>(source));
+            }
+            return false;
+        }
+
+        // Drain only the current pass requests, before CPU fallback can release images.
+        internal void DrainUploads()
+        {
+            Check();
+            long start = Stopwatch.GetTimestamp();
+            try
+            {
+                foreach (var request in pending)
+                {
+                    if (uploads >= adaptiveUploads || uploadBytes >= uploadLimit) break;
+                    if (uploads > 0 && ElapsedMs(start) >= 2.0) break;
+                    if (!request.TryGetTarget(out var source) || !pendingSet.TryGetValue(source, out _)) continue;
+                    try
+                    {
+                        if (!entries.TryGetValue(source, out _)) TryUpload(source, out _);
+                    }
+                    catch (ArgumentException) { Deferrals++; }
+                }
+            }
+            finally
+            {
+                LastUploadMs = ElapsedMs(start);
+                if (uploads > 0)
+                {
+                    uploadAverageMs = uploadAverageMs == 0 ? LastUploadMs :
+                        uploadAverageMs * .8 + LastUploadMs * .2;
+                    if (LastUploadMs > 4.0 || uploadAverageMs > 3.0)
+                    {
+                        adaptiveUploads = Math.Max(1, adaptiveUploads / 2);
+                        fastPasses = 0;
+                    }
+                    else if (LastUploadMs < 1.5 && uploadAverageMs < 2.0 &&
+                             uploads >= adaptiveUploads)
+                    {
+                        if (++fastPasses >= 8)
+                        {
+                            adaptiveUploads = Math.Min(maxUploads, adaptiveUploads + 1);
+                            fastPasses = 0;
+                        }
+                    }
+                    else fastPasses = 0;
+                }
+                pending.Clear();
+                pendingSet = new();
+            }
+        }
+
+        private static double ElapsedMs(long start) =>
+            (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
+
+        private bool TryUpload(Bitmap source, out GpuTextureHandle handle)
+        {
+            handle = null;
             int w = source.Width, h = source.Height;
             long bytes = (long)w * h * 4;
             if (w <= 0 || h <= 0 || w > maxSize || h > maxSize ||
@@ -113,10 +192,32 @@ namespace GameViewer.App.Render
                     ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
                 // Reject unusual stride rather than risk flipped/corrupt images.
                 if (data.Stride != w * 4) return false;
-                while (Bytes > limit - bytes && lru.First != null)
+                // Preflight before eviction: never evict textures used in this
+                // pass or the preceding pass just to upload another visible tile.
+                long required = Math.Max(0L, Bytes - (limit - bytes));
+                long reclaimable = 0;
+                for (var candidate = lru.First; candidate != null && reclaimable < required;
+                     candidate = candidate.Next)
                 {
-                    RemoveNode(lru.First);
-                    Evictions++;
+                    if (candidate.Value.LastUsedPass < pass - 1)
+                        reclaimable += candidate.Value.Bytes;
+                }
+                if (reclaimable < required)
+                {
+                    ProtectedDeferrals++;
+                    Deferrals++;
+                    return false;
+                }
+                var victim = lru.First;
+                while (Bytes > limit - bytes && victim != null)
+                {
+                    var next = victim.Next;
+                    if (victim.Value.LastUsedPass < pass - 1)
+                    {
+                        RemoveNode(victim);
+                        Evictions++;
+                    }
+                    victim = next;
                 }
                 name = Gl.GenTexture();
                 if (name == 0) return false;
@@ -133,7 +234,7 @@ namespace GameViewer.App.Render
                 Gl.TexImage2D(Gl.TEXTURE_2D, 0, (int)Gl.RGBA8, w,h,0,
                     Gl.BGRA, Gl.UNSIGNED_BYTE, data.Scan0);
                 if (Gl.GetError() != 0) return false;
-                var entry = new Entry { Source=new WeakReference<Bitmap>(source), Name=name, Bytes=bytes,
+                var entry = new Entry { Source=new WeakReference<Bitmap>(source), Name=name, Bytes=bytes, LastUsedPass=pass,
                     Handle=new GpuTextureHandle(domain,name,w,h,true,false) };
                 entries.Add(source,lru.AddLast(entry));
                 Bytes += bytes;
@@ -166,6 +267,7 @@ namespace GameViewer.App.Render
         internal void Remove(Bitmap source)
         {
             Check();
+            pendingSet.Remove(source);
             if (entries.TryGetValue(source,out var node)) RemoveNode(node);
         }
         public void Dispose()
@@ -173,6 +275,8 @@ namespace GameViewer.App.Render
             if (disposed) return;
             Check();
             while (lru.First != null) RemoveNode(lru.First);
+            pending.Clear();
+            pendingSet = new();
             domain.Invalidate();
             disposed = true;
         }
@@ -181,6 +285,8 @@ namespace GameViewer.App.Render
         {
             if (disposed) return;
             if (domain.IsCurrent) throw new InvalidOperationException("Context still current");
+            pending.Clear();
+            pendingSet = new();
             domain.Invalidate();
             entries = new ConditionalWeakTable<Bitmap, LinkedListNode<Entry>>();
             lru.Clear();

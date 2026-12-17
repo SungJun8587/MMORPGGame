@@ -29,14 +29,14 @@ internal sealed class LayerManagerDialog : Form
         var bar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=45};
         void Add(string text,Action action){var b=new Button{Text=text,AutoSize=true};b.Click+=(_,_)=>{try{grid.EndEdit();action();}catch(Exception ex){MessageBox.Show(this,ex.Message,"레이어 관리");}};bar.Controls.Add(b);}
         Add("폴더 추가",AddFolder); Add("등록 해제",()=>{if(grid.CurrentRow is {} r)grid.Rows.Remove(r);});
-        Add("위로",()=>Move(-1)); Add("아래로",()=>Move(1)); Add("검증 및 저장",Save);
+        Add("위로",()=>MoveLayer(-1)); Add("아래로",()=>MoveLayer(1)); Add("검증 및 저장",Save);
         foreach(var node in entries){if(node is not JsonObject obj)throw new InvalidDataException("Invalid layer"); Row(obj);}
         Controls.Add(grid);Controls.Add(bar);
     }
     void Combo(string name,string[] values){var c=new DataGridViewComboBoxColumn{Name=name,HeaderText=name};c.Items.AddRange(values);grid.Columns.Add(c);}
     void Row(JsonObject obj){int i=grid.Rows.Add(obj["Folder"]?.GetValue<string>()??"",obj["Kind"]?.GetValue<string>()??"Ground",obj["Role"]?.GetValue<string>()??"Legacy",obj["Group"]?.GetValue<string>()??"General");grid.Rows[i].Tag=obj;}
     void AddFolder(){using var d=new FolderBrowserDialog{SelectedPath=root};if(d.ShowDialog(this)!=DialogResult.OK)return;string folder=Path.GetRelativePath(root,d.SelectedPath);if(folder==".")folder="";if(folder.Contains('\\')||folder.Contains('/')||folder=="..")throw new InvalidDataException("Ground 직속 폴더만 선택하세요.");Row(new JsonObject{["Folder"]=folder});}
-    void Move(int delta){if(grid.CurrentRow is not {} row)return;int i=row.Index,j=i+delta;if(j<0||j>=grid.Rows.Count)return;grid.Rows.RemoveAt(i);grid.Rows.Insert(j,row);grid.CurrentCell=row.Cells[0];}
+    void MoveLayer(int delta){if(grid.CurrentRow is not {} row)return;int i=row.Index,j=i+delta;if(j<0||j>=grid.Rows.Count)return;grid.Rows.RemoveAt(i);grid.Rows.Insert(j,row);grid.CurrentCell=row.Cells[0];}
     void Save(){
         var next=new JsonArray();foreach(DataGridViewRow row in grid.Rows){var obj=(JsonObject)((JsonObject)row.Tag!).DeepClone();string[] keys={"Folder","Kind","Role","Group"};for(int i=0;i<keys.Length;i++)obj[keys[i]]=Convert.ToString(row.Cells[i].Value)?.Trim()??"";next.Add(obj);}
         var output=(JsonObject)document.DeepClone();output["Layers"]=next;

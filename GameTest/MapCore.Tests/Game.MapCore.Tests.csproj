@@ -16,8 +16,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\..\GameViewer\MapCore\Game.MapCore.csproj" />
-    <ProjectReference Include="..\..\GameCommon\ZoneCore\Game.ZoneCore.csproj" />
+    <ProjectReference Include="..\..\GameViewer\MapCore\Game.MapCore.csproj" />
+    <ProjectReference Include="..\..\GameServer\GameCommon\ZoneCore\Game.ZoneCore.csproj" />
   </ItemGroup>
 
   <ItemGroup>

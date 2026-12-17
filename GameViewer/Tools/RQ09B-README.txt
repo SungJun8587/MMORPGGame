@@ -1,0 +1,4 @@
+RQ09B - LOD promotion progress
+Apply after RQ09A. Only LandscapeGround.cs changed.
+A shared per-Draw flag permits the first successful full promotion to exceed the nominal byte budget, preventing a 4 MiB chunk from being permanently blocked by a 2 MiB budget when it is first eligible. Subsequent optional promotions obey remaining budget. Mandatory draws without preview remain unrestricted. Successful preview demotion removes presentedFull so a later upgrade is budgeted again. Authored draw order unchanged.
+This is a soft budget, not a GPU readiness or frame-time guarantee. Earlier layers may still consume budget before later layers; GPU rejected passes and CPU fallback are not transactional. No Windows build or runtime test performed. Test slow frames, zoom in/out, multiple layers and GPU fallback.

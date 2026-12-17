@@ -531,11 +531,11 @@ void main() {
         // Diagnostic only: never present this texture or suppress CPU ground.
         internal string ProbeGround(MapScene map, ViewState view, bool first, float dx, float dy)
         {
-            TryGround(map, view, first, dx, dy, out _, out string report);
+            TryGround(map, view, first, dx, dy, out _, out string report, commitLod: false);
             return report;
         }
 
-        internal bool TryGround(MapScene map, ViewState view, bool first, float dx, float dy, out GpuTextureHandle texture, out string report)
+        internal bool TryGround(MapScene map, ViewState view, bool first, float dx, float dy, out GpuTextureHandle texture, out string report, bool commitLod = true)
         {
             texture = null;
             report = "no-context";
@@ -557,13 +557,20 @@ void main() {
             }
             _groundProbeOwner = map;
             string rejection = null;
-            bool ok = _groundProbe.TryRender(view.Width, view.Height, target =>
+            GpuGroundGfxAdapter adapter = null;
+            bool ok;
+            try
             {
-                using var adapter = new GpuGroundGfxAdapter(target, dx, dy);
-                map.DrawGround(adapter, view, first);
-                rejection = adapter.Rejection;
-                return adapter.Accepted;
-            }, out texture);
+                ok = _groundProbe.TryRender(view.Width, view.Height, target =>
+                {
+                    adapter = new GpuGroundGfxAdapter(target, dx, dy);
+                    map.DrawGround(adapter, view, first);
+                    rejection = adapter.Rejection;
+                    return adapter.Accepted;
+                }, out texture);
+                if (ok && commitLod) adapter?.CommitLodChanges();
+            }
+            finally { adapter?.Dispose(); }
             report = $"accepted={ok} drawn={_groundProbe.Drawn} deferred={_groundProbe.Deferred} reason={rejection ?? "-"} {_groundProbe.CacheReport}";
             return ok;
         }

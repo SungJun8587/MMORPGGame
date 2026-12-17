@@ -9,6 +9,7 @@ using Game.Generated;
 using Game.ZoneCommon;
 using Game.ZoneCore;
 using Game.ZoneServer;
+using RankRow = Game.ZoneServer.RankRow;
 
 namespace Game.AccountTests;
 

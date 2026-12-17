@@ -17,37 +17,41 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GameViewer.Tests", "GameVie
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Game", "Game", "{F752ED75-176E-416E-A2A2-B1E6B844A628}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.Generated", "..\GameCommon\Generated\Game.Generated.csproj", "{63423417-F2DA-4D94-BAF5-102682788FDF}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.Generated", "..\GameServer\GameCommon\Generated\Game.Generated.csproj", "{63423417-F2DA-4D94-BAF5-102682788FDF}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.ZoneCommon", "..\GameCommon\ZoneCommon\Game.ZoneCommon.csproj", "{E5B7501D-3684-4479-A398-292D127D6076}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.ZoneCommon", "..\GameServer\GameCommon\ZoneCommon\Game.ZoneCommon.csproj", "{E5B7501D-3684-4479-A398-292D127D6076}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.ZoneCore", "..\GameCommon\ZoneCore\Game.ZoneCore.csproj", "{B9BE9EDE-1B06-4657-AB29-2BB0ED1B28B3}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.ZoneCore", "..\GameServer\GameCommon\ZoneCore\Game.ZoneCore.csproj", "{B9BE9EDE-1B06-4657-AB29-2BB0ED1B28B3}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.ZoneServer", "..\ZoneServer\Game.ZoneServer.csproj", "{28EFD876-5CDE-4EB7-9B94-EF2BCB04132E}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.ZoneServer", "..\GameServer\ZoneServer\Game.ZoneServer.csproj", "{28EFD876-5CDE-4EB7-9B94-EF2BCB04132E}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.GatewayServer", "..\GatewayServer\Game.GatewayServer.csproj", "{B4181357-8895-4515-8F97-AD2B5A42F0F1}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.GatewayServer", "..\GameServer\GatewayServer\Game.GatewayServer.csproj", "{B4181357-8895-4515-8F97-AD2B5A42F0F1}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.Persistence", "..\Persistence\Game.Persistence.csproj", "{27FBB29E-AB41-455F-8FCD-F8A1D970832A}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.Persistence", "..\GameServer\Persistence\Game.Persistence.csproj", "{27FBB29E-AB41-455F-8FCD-F8A1D970832A}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.Persistence.MySql", "..\Persistence.MySql\Game.Persistence.MySql.csproj", "{E3C1FF9E-E148-4F34-A5E7-4BDF9A895710}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.Persistence.MySql", "..\GameServer\Persistence.MySql\Game.Persistence.MySql.csproj", "{E3C1FF9E-E148-4F34-A5E7-4BDF9A895710}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.MapCore", "..\..\GameViewer\MapCore\Game.MapCore.csproj", "{48219321-73C3-4F4C-8584-E56FFA964398}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.MapCore", "..\GameViewer\MapCore\Game.MapCore.csproj", "{48219321-73C3-4F4C-8584-E56FFA964398}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XlsxConverter", "..\XlsxConverter\XlsxConverter.csproj", "{07EEBAC8-9507-4C5A-AF9C-1412C1AB06B7}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XlsxConverter", "..\GameServer\XlsxConverter\XlsxConverter.csproj", "{07EEBAC8-9507-4C5A-AF9C-1412C1AB06B7}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GameViewer.Core", "..\..\GameViewer\Core\GameViewer.Core.csproj", "{CE14D6C9-5B00-443E-B424-4F65B2B2F2DD}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GameViewer.Core", "..\GameViewer\Core\GameViewer.Core.csproj", "{CE14D6C9-5B00-443E-B424-4F65B2B2F2DD}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Library", "Library", "{9C066D4B-AD31-4D3E-AA75-64057C8BDF89}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Util", "..\..\Library\Core\Util\Core.Util.csproj", "{C8479AE3-0243-4B56-8983-C97165A7E139}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Util", "..\Library\Core\Util\Core.Util.csproj", "{C8479AE3-0243-4B56-8983-C97165A7E139}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Net", "..\..\Library\Core\Net\Core.Net.csproj", "{59057698-E163-4F69-AB22-0E4244A5B35F}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Net", "..\Library\Core\Net\Core.Net.csproj", "{59057698-E163-4F69-AB22-0E4244A5B35F}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Data", "..\..\Library\Core\Data\Core.Data.csproj", "{E755E691-0328-4474-BDAD-7DDE0B314278}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Data", "..\Library\Core\Data\Core.Data.csproj", "{E755E691-0328-4474-BDAD-7DDE0B314278}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Gfx", "..\..\Library\Core\Gfx\Core.Gfx.csproj", "{75073580-E08E-4E07-8924-933E09CE54F2}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Graphics.Gfx", "..\Library\Core\Graphics\Gfx\Core.Graphics.Gfx.csproj", "{75073580-E08E-4E07-8924-933E09CE54F2}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Ui", "..\..\Library\Core\Ui\Core.Ui.csproj", "{63B03EBC-D336-4B75-AF32-35B98D08895B}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Graphics.Ui", "..\Library\Core\Graphics\Ui\Core.Graphics.Ui.csproj", "{63B03EBC-D336-4B75-AF32-35B98D08895B}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Graphics.Chunked", "..\Library\Core\Graphics\Chunked\Core.Graphics.Chunked.csproj", "{16EFB7A4-8C04-52F0-8F6D-454133B572B4}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Redis", "..\Library\Core\Redis\Core.Redis.csproj", "{6DD43A66-9605-586F-9867-1A3037130481}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -138,6 +142,14 @@ Global
 		{63B03EBC-D336-4B75-AF32-35B98D08895B}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{63B03EBC-D336-4B75-AF32-35B98D08895B}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{63B03EBC-D336-4B75-AF32-35B98D08895B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{16EFB7A4-8C04-52F0-8F6D-454133B572B4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{16EFB7A4-8C04-52F0-8F6D-454133B572B4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{16EFB7A4-8C04-52F0-8F6D-454133B572B4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{16EFB7A4-8C04-52F0-8F6D-454133B572B4}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6DD43A66-9605-586F-9867-1A3037130481}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6DD43A66-9605-586F-9867-1A3037130481}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6DD43A66-9605-586F-9867-1A3037130481}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6DD43A66-9605-586F-9867-1A3037130481}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{FF189914-3EB0-40AF-B18D-CB24C5E32B49} = {0A8806C1-4494-4E85-A07B-9CF524795AC8}
@@ -160,5 +172,7 @@ Global
 		{E755E691-0328-4474-BDAD-7DDE0B314278} = {9C066D4B-AD31-4D3E-AA75-64057C8BDF89}
 		{75073580-E08E-4E07-8924-933E09CE54F2} = {9C066D4B-AD31-4D3E-AA75-64057C8BDF89}
 		{63B03EBC-D336-4B75-AF32-35B98D08895B} = {9C066D4B-AD31-4D3E-AA75-64057C8BDF89}
+		{16EFB7A4-8C04-52F0-8F6D-454133B572B4} = {9C066D4B-AD31-4D3E-AA75-64057C8BDF89}
+		{6DD43A66-9605-586F-9867-1A3037130481} = {9C066D4B-AD31-4D3E-AA75-64057C8BDF89}
 	EndGlobalSection
 EndGlobal

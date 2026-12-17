@@ -8,6 +8,7 @@ using Game.Generated;
 using Game.ZoneCommon;
 using Game.ZoneCore;
 using Game.ZoneServer;
+using AccessoryRow = Game.ZoneServer.AccessoryRow;
 
 namespace Game.AccountTests;
 

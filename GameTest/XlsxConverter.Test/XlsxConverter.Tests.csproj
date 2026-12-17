@@ -12,7 +12,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../XlsxConverter/XlsxConverter.csproj" />
+    <ProjectReference Include="../../GameServer/XlsxConverter/XlsxConverter.csproj" />
   </ItemGroup>
 
 </Project>

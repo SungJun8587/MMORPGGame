@@ -17,7 +17,7 @@ public enum Tool { Tile = 0, Block = 1, Object = 2, Spawn = 3, Select = 4, Fores
 /// <summary>타일/차단 칠하기 방식: 붓, 선, 사각형(테두리/채움), 타원(테두리/채움), 영역 채우기.</summary>
 public enum Shape { Brush = 0, Line = 1, Rect = 2, RectFill = 3, Ellipse = 4, EllipseFill = 5, Fill = 6 }
 
-public sealed class EditorWindow : GameWindow
+public sealed partial class EditorWindow : GameWindow
 {
     private readonly MapFile _map;
     private readonly string _mapPath;
@@ -26,6 +26,7 @@ public sealed class EditorWindow : GameWindow
     private readonly Camera _cam = new Camera();
     private readonly EditHistory _history = new EditHistory();
     private double _backupAt;
+    private bool _backupFailed;
     private long _backupRevision = -1;
     public void MarkRecovered() { _history.MarkRecovered(); _dirtyFile = true; }
     private readonly List<MapObject> _sorted = new List<MapObject>();
@@ -70,6 +71,7 @@ public sealed class EditorWindow : GameWindow
             for(int dy=0;dy<h;dy++) for(int dx=0;dx<w;dx++) { int i=(y+dy)*_map.Width+x+dx; tiles[dy*w+dx]=_map.Tiles[i]; blocks[dy*w+dx]=_map.Blocked[i]; }
             _chunkClipboard=(w,h,tiles,blocks); Say($"Copied chunk {x/size},{y/size}"); return;
         }
+        if (!AllowLayer(Tool.Tile) || !AllowLayer(Tool.Block)) return;
         if (!_chunkClipboard.HasValue) { Say("Copy a chunk first"); return; }
         var source = _chunkClipboard.Value;
         if(source.Width!=w || source.Height!=h) { Say("Chunk dimensions differ"); return; }
@@ -78,11 +80,11 @@ public sealed class EditorWindow : GameWindow
         for(int dy=0;dy<h;dy++) for(int dx=0;dx<w;dx++) { int i=(y+dy)*_map.Width+x+dx, j=dy*w+dx; if(_map.Tiles[i]!=source.Tiles[j] || _map.Blocked[i]!=source.Blocks[j]) changes.Add((i,_map.Tiles[i],_map.Blocked[i],source.Tiles[j],source.Blocks[j])); }
         if(changes.Count==0) { Say("Chunk already identical"); return; }
         void Apply(bool redo) { foreach(var c in changes) { SetCell(false,c.Index,redo?c.NewTile:c.OldTile); SetCell(true,c.Index,redo?c.NewBlock:c.OldBlock); } }
-        Apply(true); _history.Push(()=>Apply(false),()=>Apply(true)); _dirtyFile=true; Say("Chunk pasted; Ctrl+Z to undo");
+        Apply(true); _history.Push(()=>Apply(false),()=>Apply(true), changes.Count * 48L); _dirtyFile=true; Say("Chunk pasted; Ctrl+Z to undo");
     }
 
     private bool Editing => _stroke != null || _shapeActive || _dragOrigin != null || _marquee || _forestDrag;
-    private MouseButton? _editButton;
+    private MouseButton? _editButton, _panButton;
     private bool _showShadows = true;
     private int _lightMode = 0;
     private static readonly string[] LightNames = { "Original", "Day", "Sunset", "Night" };
@@ -146,6 +148,8 @@ public sealed class EditorWindow : GameWindow
     protected override void OnLoad()
     {
         base.OnLoad();
+        try
+        {
         _shader = new Shader(); _batch = new Batch(); _chunks = new ChunkRenderer();
         if (LandscapeLayout.Supports(_map))
         {
@@ -161,14 +165,28 @@ public sealed class EditorWindow : GameWindow
         }
         _cam.Width = Math.Max(1, ClientSize.X); _cam.Height = Math.Max(1, ClientSize.Y);
         Fit();
+        LoadEditorLayout();
         Console.WriteLine(Help);
+        InstallEditorMenu();
+        }
+        catch { ReleaseEditorResources(); throw; }
     }
 
     protected override void OnUnload()
     {
+        try { SaveEditorLayout(); }
+        finally { try { ReleaseEditorResources(); } finally { base.OnUnload(); } }
+    }
+
+    private void ReleaseEditorResources()
+    {
+        DisposeStatus();
+        DisposeMini();
+        DisposeInspector();
+        _editorMenu?.Dispose(); _editorMenu = null;
         _landscape?.Dispose(); _atlas?.Tex.Dispose();
         _chunks?.Dispose(); _batch?.Dispose(); _shader?.Dispose();
-        base.OnUnload();
+        _landscape = null; _atlas = null; _chunks = null; _batch = null; _shader = null;
     }
 
     protected override void OnResize(ResizeEventArgs e)
@@ -183,6 +201,7 @@ public sealed class EditorWindow : GameWindow
         EndStroke();
         if (_dragOrigin != null) SelectUp();
         _shapeActive = _forestDrag = _marquee = false;
+        _editButton = null; _panning = false;
         if (_dirtyFile) {
             var result=System.Windows.Forms.MessageBox.Show("Save map changes before closing?","MapEditor",System.Windows.Forms.MessageBoxButtons.YesNoCancel,System.Windows.Forms.MessageBoxIcon.Warning);
             if(result==System.Windows.Forms.DialogResult.Cancel){e.Cancel=true;return;}
@@ -193,9 +212,10 @@ public sealed class EditorWindow : GameWindow
 
     private const string Help =
         "MapEditor keys:\n" +
-        "  Ctrl+Shift+I inspect chunk; Ctrl+Shift+C copy; Ctrl+Shift+V paste\n" +
+        "  Tab: editing workspace / coordinate navigation / tile replacement; Esc: cancel active gesture\n" +
+        "  Ctrl+C copy region; Ctrl+V paste region; Ctrl+Shift+I inspect chunk; Ctrl+Shift+C copy; Ctrl+Shift+V paste\n" +
         "  F1 help; F9 spawn overlay; F10 32x32 chunk grid; F11 focus selection; F12 clean preview\n" +
-        "  Ctrl+J landscape diagnostics; Ctrl+Shift+J details; Ctrl+L landscape groups; F3 authored landscape / logical tiles; G grid; B collision; O objects\n" +
+        "  Ctrl+J landscape diagnostics; Ctrl+Shift+J details; Ctrl+L landscape groups; F3 authored landscape / logical tiles; F4 shadows; F5 lighting; G grid; B collision; O objects\n" +
         "  1 tile  2 block  3 object  4 spawn  5 select  6 forest   | LMB paint/place, RMB erase/delete\n" +
         "  select: click/box (Shift adds), drag moves, R rotate (Shift: back), , . scale, Del delete, Ctrl+D copy, Ctrl+A all, Esc clear\n" +
         "  forest: LMB drag plants templates with a ScatterWeight, RMB drag clears selected template, F8 all-object eraser, [ ] density\n" +
@@ -231,7 +251,7 @@ public sealed class EditorWindow : GameWindow
         _cam.SetZoom(Math.Min(_cam.Width / Math.Max(_map.TileSize, x1-x0), _cam.Height / Math.Max(_map.TileSize, y1-y0)) * 0.7f);
     }
 
-    private bool OverPanel() => InPalette(MouseState.Position.Y) || (_atlasPanel && InAtlasPanel(MouseState.Position.X, MouseState.Position.Y));
+    private bool OverPanel() => OverMini() || LayoutGrip() != 0 || _layoutDrag != 0 || OverStatus() || OverToolbar() || OverInspector() || OverLeftPalette() || InPalette(MouseState.Position.Y) || (_atlasPanel && InAtlasPanel(MouseState.Position.X, MouseState.Position.Y));
 
     private void RefreshTemplateNames()
     {
@@ -263,6 +283,8 @@ public sealed class EditorWindow : GameWindow
 
     private List<PaletteItem> Palette()
     {
+        if (_layoutFocus) return new List<PaletteItem>();
+        if (LeftPaletteActive) return LeftTiles();
         List<PaletteItem> items = new List<PaletteItem>();
         int count = _tool == Tool.Tile ? _map.TileDefs.Count : _tool == Tool.Object ? _templateNames.Count : 0;
         float size = _tool == Tool.Object ? 64f : 30f, gap = 6f;
@@ -272,7 +294,7 @@ public sealed class EditorWindow : GameWindow
         int start=_palettePage*capacity;
         for(int i=start;i<Math.Min(count,start+capacity);i++) {
             int j=i-start;
-            items.Add(new PaletteItem { X=12f+(j%cols)*(size+gap),Y=_cam.Height-12f-size-(j/cols)*(size+gap),W=size,H=size,Index=i });
+            items.Add(new PaletteItem { X=12f+(j%cols)*(size+gap),Y=ContentBottom-12f-size-(j/cols)*(size+gap),W=size,H=size,Index=i });
         }
         return items;
     }
@@ -291,6 +313,7 @@ public sealed class EditorWindow : GameWindow
     }
 
     private bool InPalette(float y) {
+        if (LeftPaletteActive) return false;
         var items=Palette(); if(items.Count==0)return false;
         float top=float.MaxValue;foreach(var p in items)top=Math.Min(top,p.Y);
         return y>=top-10f;
@@ -299,8 +322,15 @@ public sealed class EditorWindow : GameWindow
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
         base.OnMouseWheel(e);
+        if (!IsFocused || Editing || _panning || _miniDrag) return;
+        if (_layoutDrag != 0 || LayoutGrip() != 0) return;
+        if (OverStatus()) return;
+        if (OverToolbar()) return;
+        if (OverMini()) { if (!Editing && !_panning && !_miniDrag) _cam.SetZoom(_cam.Zoom * MathF.Pow(1.18f,e.OffsetY)); return; }
+        if (OverInspector()) { ScrollInspector(e.OffsetY); return; }
         if (Editing || _panning) return;
         if (_atlasPanel && InAtlasPanel(MouseState.Position.X, MouseState.Position.Y)) { _atlasScroll = Math.Max(0f, _atlasScroll - e.OffsetY * 60f); return; }
+        if (OverLeftPalette()) { _tilePage = Math.Max(0, _tilePage + (e.OffsetY < 0 ? 1 : -1)); return; }
         if(InPalette(MouseState.Position.Y)){_palettePage=Math.Max(0,_palettePage+(e.OffsetY<0?1:-1));Palette();return;}
         _cam.ZoomAt(MouseState.Position.X, MouseState.Position.Y, MathF.Pow(1.18f, e.OffsetY));
     }
@@ -308,8 +338,17 @@ public sealed class EditorWindow : GameWindow
     protected override void OnMouseDown(MouseButtonEventArgs e)
     {
         base.OnMouseDown(e);
+        if (!IsFocused || _miniDrag) return;
+        if (_layoutDrag != 0) return;
+        if (!Editing && !_panning && !_miniDrag && LayoutGrip() is int grip && grip != 0) { if(e.Button == MouseButton.Left) _layoutDrag = grip; return; }
+        if (OverStatus()) return;
+        if (OverToolbar()) { if (!Editing && !_panning && e.Button == MouseButton.Left) ClickToolbar(); return; }
         if (Editing || _panning) return;
-        if (e.Button == MouseButton.Middle || (e.Button == MouseButton.Left && KeyboardState.IsKeyDown(Keys.Space))) { _panning = true; return; }
+        if (_miniDrag) return;
+        if (OverMini()) { if (e.Button == MouseButton.Left) ClickMini(); return; }
+        if (OverInspector()) { if (e.Button == MouseButton.Left) ClickInspector(); return; }
+        if (OverLeftPalette() && !(_atlasPanel && InAtlasPanel(MouseState.Position.X, MouseState.Position.Y))) { if (e.Button == MouseButton.Left || e.Button == MouseButton.Right) ClickLeftPalette(e.Button == MouseButton.Right); return; }
+        if (!OverPanel() && (e.Button == MouseButton.Middle || (e.Button == MouseButton.Left && KeyboardState.IsKeyDown(Keys.Space)))) { _panning = true; _panButton = e.Button; return; }
         if (_atlasPanel && (e.Button == MouseButton.Left || e.Button == MouseButton.Right) && InAtlasPanel(MouseState.Position.X, MouseState.Position.Y))
         {
             string? hit = SpriteAt(MouseState.Position.X, MouseState.Position.Y);
@@ -324,11 +363,13 @@ public sealed class EditorWindow : GameWindow
         }
         bool left = e.Button == MouseButton.Left, right = e.Button == MouseButton.Right;
         if (!left && !right) return;
+        if (RegionClick(left, right)) return;
+        if (!AllowLayer(_tool)) return;
         _editButton = e.Button;
         switch (_tool)
         {
             case Tool.Tile:
-                if (left && CurrentTile() != null) StartPaint(false, CurrentTile()!.Id);
+                if (left && CurrentTile() != null) { RememberTile(_tileIdx); StartPaint(false, CurrentTile()!.Id, true); }
                 else if (right) StartPaint(false, _map.TileDefs.Count > 0 ? _map.TileDefs[0].Id : 0);        // 오른쪽: 첫 번째 타일(기본 바닥)로 되돌린다
                 break;
             case Tool.Block: StartPaint(true, left ? 1 : 0); break;
@@ -342,7 +383,9 @@ public sealed class EditorWindow : GameWindow
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
         base.OnMouseUp(e);
-        if (e.Button == MouseButton.Middle || e.Button == MouseButton.Left) _panning = false;
+        if (_layoutDrag != 0 && e.Button == MouseButton.Left) { _layoutDrag = 0; SaveEditorLayout(); return; }
+        if (e.Button == MouseButton.Left && _miniDrag) { _miniDrag=false; return; }
+        if (_panButton == e.Button) { _panning = false; _panButton = null; }
         if (_editButton != e.Button) return;
         _editButton = null;
         if (_stroke != null && !OverPanel()) ApplyStroke();
@@ -356,7 +399,16 @@ public sealed class EditorWindow : GameWindow
     protected override void OnKeyDown(KeyboardKeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (!IsFocused || e.Alt) return;
+        // Only continuous adjustment and history commands accept key repeat.
+        if (e.IsRepeat && !(e.Control ? e.Key is Keys.Z or Keys.Y : e.Key is Keys.LeftBracket or Keys.RightBracket or Keys.PageUp or Keys.PageDown or Keys.Minus or Keys.Equal or Keys.R or Keys.Comma or Keys.Period)) return;
+        if (_layoutDrag != 0) return;
+        if (e.Key == Keys.Escape && _regionMode != RegionMode.None) { _regionMode=RegionMode.None; _regionStart=null; return; }
+        if (e.Key == Keys.Escape && Editing) { CancelGesture(); return; }
+        if (_miniDrag) { if(e.Key==Keys.Escape)_miniDrag=false; return; }
+        if (e.Key == Keys.Escape && _panning) { _panning = false; _panButton = null; return; }
         if (Editing || _panning) return;
+        if (e.Key == Keys.Tab && !e.IsRepeat) { ShowWorkspace(); return; }
         if (e.Key == Keys.F1)
         {
             System.Windows.Forms.MessageBox.Show(Help, "Map editor shortcuts");
@@ -365,11 +417,13 @@ public sealed class EditorWindow : GameWindow
         if (e.Control)
         {
             if (e.Shift && (e.Key == Keys.I || e.Key == Keys.C || e.Key == Keys.V)) { if (!e.IsRepeat) ChunkCommand(e.Key); }
+            else if (!e.Shift && e.Key == Keys.C) { if (!e.IsRepeat) CopyRegion(); }
+            else if (!e.Shift && e.Key == Keys.V) { if (!e.IsRepeat) BeginRegionPaste(); }
             else if (e.Key == Keys.F) SearchTemplate();
             else if (e.Key == Keys.S) { if (!e.IsRepeat) { if (e.Shift) BackupRecovery(true); else Save(); } }
             else if (e.Key == Keys.E) { if (e.Shift) ExportJson(); else ExportXlsx(); }
-            else if (e.Key == Keys.Z) { if (_history.Undo()) { _dirtyFile = _history.IsDirty; _sortedStale = true; _selection.RemoveAll(o=>!_map.Objects.Contains(o)); } }
-            else if (e.Key == Keys.Y) { if (_history.Redo()) { _dirtyFile = _history.IsDirty; _sortedStale = true; _selection.RemoveAll(o=>!_map.Objects.Contains(o)); } }
+            else if (e.Key == Keys.Z) { if (AllowHistory() && _history.Undo()) { _dirtyFile = _history.IsDirty; _sortedStale = true; _selection.RemoveAll(o=>!_map.Objects.Contains(o)); } }
+            else if (e.Key == Keys.Y) { if (AllowHistory() && _history.Redo()) { _dirtyFile = _history.IsDirty; _sortedStale = true; _selection.RemoveAll(o=>!_map.Objects.Contains(o)); } }
             else if (e.Key == Keys.D) { if (!e.IsRepeat) Duplicate(); }
             else if (e.Key == Keys.J && !e.IsRepeat)
             {
@@ -383,7 +437,7 @@ public sealed class EditorWindow : GameWindow
             }
             else if (e.Key == Keys.L) { if (!e.IsRepeat) _landscape?.ChooseVisibility(); }
             else if (e.Key == Keys.G) { if (!e.IsRepeat) EditGroup(); }
-            else if (e.Key == Keys.A) { _selection.Clear(); _selection.AddRange(_map.Objects); _tool = Tool.Select; }
+            else if (e.Key == Keys.A && AllowLayer(Tool.Object)) { _selection.Clear(); _selection.AddRange(_map.Objects); _tool = Tool.Select; }
             return;
         }
         switch (e.Key)
@@ -435,7 +489,7 @@ public sealed class EditorWindow : GameWindow
             case Keys.Comma: ScaleSelection(1f / 1.1f); break;
             case Keys.Period: ScaleSelection(1.1f); break;
             case Keys.Delete: DeleteSelection(); break;
-            case Keys.Escape: _selection.Clear(); _selectedChunk = null; break;
+            case Keys.Escape: ClearRegion(); _selection.Clear(); _selectedChunk = null; break;
             case Keys.G: _showGrid = !_showGrid; break;
             case Keys.B: _showCollision = !_showCollision; break;
             case Keys.O: _showObjects = !_showObjects; break;
@@ -464,6 +518,7 @@ public sealed class EditorWindow : GameWindow
 
     private void EditObjectProperties()
     {
+        if (!AllowLayer(Tool.Object)) return;
         if (_stroke != null || _dragOrigin != null || _shapeActive || _forestDrag || _marquee) return;
         if (_selection.Count > 1) { EditGroup(); return; }
         if (_selection.Count == 0) { Say("Select objects (5), then F6"); return; }
@@ -481,6 +536,7 @@ public sealed class EditorWindow : GameWindow
 
     private void EditGroup()
     {
+        if (!AllowLayer(Tool.Object)) return;
         if (Editing || _selection.Count == 0) { Say("Select objects first (5)"); return; }
         using var dialog = new GroupLayoutDialog(_selection.Count, _map.TileSize);
         if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
@@ -523,14 +579,22 @@ public sealed class EditorWindow : GameWindow
     {
         if (_tool == Tool.Tile && _map.TileDefs.Count > 0) _tileIdx = (_tileIdx + d + _map.TileDefs.Count) % _map.TileDefs.Count;
         else if (_tool == Tool.Object && _templateNames.Count > 0) _tplIdx = (_tplIdx + d + _templateNames.Count) % _templateNames.Count;
-        else if (_tool == Tool.Spawn) _monsterId = (uint)Math.Max(1, (int)_monsterId + d);
+        else if (_tool == Tool.Spawn) _monsterId = (uint)Math.Clamp((long)_monsterId + d, 1L, (long)uint.MaxValue);
     }
 
     // ------------------------------------------------------------------ 편집
 
     private void SetCell(bool block, int idx, int value)
     {
-        if (block) _map.Blocked[idx] = (byte)value; else _map.Tiles[idx] = (ushort)value;
+        if (block)
+        {
+            if (_map.Blocked[idx] == (byte)value) return;
+            _map.Blocked[idx] = (byte)value;
+            return; // collision overlay reads live data; terrain mesh does not use it
+        }
+        if (_map.Tiles[idx] == (ushort)value) return;
+        _map.Tiles[idx] = (ushort)value;
+        _miniDirty = true;
         _chunks?.MarkDirty(idx % _map.Width, idx / _map.Width);
     }
 
@@ -578,9 +642,10 @@ public sealed class EditorWindow : GameWindow
                 int idx = y * _map.Width + x;
                 if (!TerrainAllows(_strokeBlock, idx)) continue;
                 int cur = _strokeBlock ? _map.Blocked[idx] : _map.Tiles[idx];
-                if (cur == _strokeValue) continue;
-                if (_stroke.TryGetValue(idx, out (int Old, int New) prev)) _stroke[idx] = (prev.Old, _strokeValue); else _stroke[idx] = (cur, _strokeValue);
-                SetCell(_strokeBlock, idx, _strokeValue);
+                int value = _variationStroke ? VariationTile(x, y, _strokeValue) : _strokeValue;
+                if (cur == value) continue;
+                if (_stroke.TryGetValue(idx, out (int Old, int New) prev)) { if (prev.Old == value) _stroke.Remove(idx); else _stroke[idx] = (prev.Old, value); } else _stroke[idx] = (cur, value);
+                SetCell(_strokeBlock, idx, value);
             }
         }
     }
@@ -606,7 +671,7 @@ public sealed class EditorWindow : GameWindow
         if (changes.Count == 0) return;
         _history.Push(
             () => { foreach (KeyValuePair<int, (int Old, int New)> kv in changes) SetCell(block, kv.Key, kv.Value.Old); },
-            () => { foreach (KeyValuePair<int, (int Old, int New)> kv in changes) SetCell(block, kv.Key, kv.Value.New); });
+            () => { foreach (KeyValuePair<int, (int Old, int New)> kv in changes) SetCell(block, kv.Key, kv.Value.New); }, changes.Count * 48L);
         _dirtyFile = true;
     }
 
@@ -625,11 +690,11 @@ public sealed class EditorWindow : GameWindow
         PushChanges(block, changes);
     }
 
-    private void StartPaint(bool block, int value)
+    private void StartPaint(bool block, int value, bool useVariation = false)
     {
         (int cx, int cy) = MouseCell();
         if (!_map.InBounds(cx, cy)) return;
-        if (_shape == Shape.Brush) { BeginStroke(block, value); return; }
+        if (_shape == Shape.Brush) { _variationStroke = useVariation && !block && _variationMode != VariationMode.Single; BeginStroke(block, value); return; }
         if (_shape == Shape.Fill) { CommitCells(block, value, TilePaint.Flood(_map, cx, cy, block)); return; }
         _shapeActive = true; _shapeBlock = block; _shapeValue = value; _shapeX = cx; _shapeY = cy;
     }
@@ -767,6 +832,7 @@ public sealed class EditorWindow : GameWindow
     /// <summary>선택한 오브젝트의 값을 한꺼번에 바꾸고 한 번의 되돌리기로 묶는다.</summary>
     private void ChangeSelection(Func<MapObject, (float Rot, float Scale)> next)
     {
+        if (!AllowLayer(Tool.Object)) return;
         if (_tool == Tool.Object && _selection.Count == 0) return;
         List<(MapObject O, float Rot0, float Scale0, float Rot1, float Scale1)> list = new List<(MapObject, float, float, float, float)>();
         foreach (MapObject o in _selection) { (float r, float sc) = next(o); list.Add((o, o.Rotation, o.Scale, r, sc)); }
@@ -790,6 +856,7 @@ public sealed class EditorWindow : GameWindow
 
     private void DeleteSelection()
     {
+        if (!AllowLayer(Tool.Object)) return;
         if (_selection.Count == 0) return;
         List<(MapObject O, int Index)> removed = new List<(MapObject, int)>();
         foreach (MapObject o in _selection) { int i = _map.Objects.IndexOf(o); if (i >= 0) removed.Add((o, i)); }
@@ -802,6 +869,7 @@ public sealed class EditorWindow : GameWindow
 
     private void Duplicate()
     {
+        if (!AllowLayer(Tool.Object)) return;
         if (_selection.Count == 0) return;
         List<MapObject> copies = new List<MapObject>();
         foreach (MapObject o in _selection) copies.Add(new MapObject { Template = o.Template, X = o.X + _map.TileSize, Y = o.Y + _map.TileSize, Scale = o.Scale, Rotation = o.Rotation, Flip = o.Flip });
@@ -853,6 +921,7 @@ public sealed class EditorWindow : GameWindow
     {
         (float x, float y) = MouseWorld();
         if (x < 0 || y < 0 || x > _map.WorldWidth || y > _map.WorldHeight) return;
+        if (_protectSpawnCenter && !SpawnCenterValid(x,y)) { Say("충돌 또는 맵 외부 스폰 배치 금지"); return; }
         SpawnArea s = new SpawnArea { MonsterId = _monsterId, Count = _spawnCount, X = x, Y = y, Radius = _spawnRadius };
         _map.Spawns.Add(s); _dirtyFile = true;
         _history.Push(() => _map.Spawns.Remove(s), () => _map.Spawns.Add(s));
@@ -876,9 +945,11 @@ public sealed class EditorWindow : GameWindow
 
     private void Save()
     {
+        if (Editing) { Say("Finish the active edit before saving"); return; }
         try {
             MapRecovery.SaveAtomic(_mapPath, _map);
-            _history.MarkSaved(); _dirtyFile = false;
+            _history.MarkSaved(); _dirtyFile = false; _backupFailed = false; _backupAt = _clock;
+            _backupRevision = -1;
             Say("saved " + _mapPath);
         } catch (Exception ex) { Say("save failed: " + ex.Message); }
     }
@@ -889,13 +960,16 @@ public sealed class EditorWindow : GameWindow
         try {
             MapRecovery.Snapshot(_mapPath, _map);
             _backupRevision = _history.Revision;
+            _backupFailed = false;
+            _backupAt = _clock;
             Say("Recovery snapshot saved");
-        } catch (Exception ex) { Say("Recovery backup failed: " + ex.Message); }
+        } catch (Exception ex) { _backupFailed = true; _backupAt = _clock; Say("Recovery backup failed: " + ex.Message); }
     }
 
     /// <summary>기획 원본(GameData/World.xlsx 의 Block, Spawn 시트)에 이 존의 행을 써 넣는다. 이어서 XlsxConverter 로 json 을 다시 만든다.</summary>
     private void ExportXlsx()
     {
+        if (!ShowMapAudit(true)) return;
         if (_dataDir == null) { Say("export needs the GameData folder (2nd argument)"); return; }
         string xlsx = System.IO.Path.Combine(_dataDir, "World.xlsx");
         if (!System.IO.File.Exists(xlsx)) { Say("World.xlsx not found in " + _dataDir); return; }
@@ -906,6 +980,7 @@ public sealed class EditorWindow : GameWindow
     /// <summary>xlsx 를 거치지 않고 Block.json / Spawn.json 을 바로 고친다(시험용). XlsxConverter 를 다시 돌리면 xlsx 내용으로 덮어쓰인다.</summary>
     private void ExportJson()
     {
+        if (!ShowMapAudit(true)) return;
         if (_dataDir == null) { Say("export needs the GameData folder (2nd argument)"); return; }
         if (BlockExport.ExportToDirectory(_map, _dataDir, out string err)) Say("zone " + _map.ZoneId + " written to Block.json / Spawn.json only (not World.xlsx)");
         else Say("json export failed: " + err);
@@ -913,7 +988,7 @@ public sealed class EditorWindow : GameWindow
 
     // ------------------------------------------------------------------ 아틀라스 팔레트
 
-    private const float AtlasPanelW = 340f, AtlasCell = 74f, AtlasGap = 6f, AtlasTop = 12f;
+    private const float AtlasPanelW = 340f, AtlasCell = 74f, AtlasGap = 6f, AtlasTop = 60f;
 
     private void ToggleAtlasPanel()
     {
@@ -922,7 +997,7 @@ public sealed class EditorWindow : GameWindow
         if (_atlasNames == null) { _atlasNames = new List<string>(_atlas.File.Sprites.Keys); _atlasNames.Sort(StringComparer.Ordinal); }
     }
 
-    private RectangleLike AtlasPanelRect() { return new RectangleLike(_cam.Width - AtlasPanelW - 12f, AtlasTop, AtlasPanelW, _cam.Height - AtlasTop * 2f); }
+    private RectangleLike AtlasPanelRect() { return new RectangleLike(_cam.Width - AtlasPanelW - 12f, AtlasTop, AtlasPanelW, Math.Max(1, ContentBottom - AtlasTop * 2f)); }
 
     private readonly struct RectangleLike
     {
@@ -960,6 +1035,7 @@ public sealed class EditorWindow : GameWindow
     /// <summary>현재 도구가 가리키는 타일 종류/템플릿에 스프라이트를 지정한다(빈 이름이면 해제). 실행 취소로 되돌린다.</summary>
     private void AssignSprite(string name)
     {
+        if (!AllowLayer(_tool)) return;
         if (_atlas == null) return;
         AtlasRect? rect = null;
         if (name.Length > 0 && !_atlas.File.Sprites.TryGetValue(name, out rect)) return;
@@ -975,8 +1051,8 @@ public sealed class EditorWindow : GameWindow
             int avg = rect != null ? SpriteFit.AverageColor(_atlas.Tex.Argb, _atlas.Tex.Width, _atlas.Tex.Height, rect) : -1;
             int newColor = avg >= 0 ? avg : oldColor;
             d.Sprite = name; d.Color = newColor;
-            _chunks?.MarkAllDirty(); _dirtyFile = true;
-            _history.Push(() => { d.Sprite = oldSprite; d.Color = oldColor; _chunks?.MarkAllDirty(); }, () => { d.Sprite = name; d.Color = newColor; _chunks?.MarkAllDirty(); });
+            _miniDirty = true; _chunks?.MarkAllDirty(); _dirtyFile = true;
+            _history.Push(() => { d.Sprite = oldSprite; d.Color = oldColor; _miniDirty = true; _chunks?.MarkAllDirty(); }, () => { d.Sprite = name; d.Color = newColor; _miniDirty = true; _chunks?.MarkAllDirty(); });
             Say("tile " + d.Name + (name.Length > 0 ? " sprite = " + name : " sprite cleared") + (avg >= 0 ? " (colour set to the sprite's average)" : ""));
         }
         else if (tpl != null)
@@ -1036,18 +1112,29 @@ public sealed class EditorWindow : GameWindow
     {
         base.OnUpdateFrame(args);
         _clock += args.Time;
-        if (!Editing && _clock - _backupAt >= 60) { _backupAt = _clock; BackupRecovery(false); }
+        if (_layoutDrag != 0) { if(IsFocused && MouseState.IsButtonDown(MouseButton.Left)) ResizeLayout(); else { _layoutDrag=0; SaveEditorLayout(); } return; }
+        if (_editorMenu?.Dispatch() == true) return;
+        if (!Editing && _clock - _backupAt >= (_backupFailed ? 10 : 60)) { _backupAt = _clock; BackupRecovery(false); }
         if (!IsFocused)
         {
+            _miniDrag=false;
             EndStroke();
             _marquee = _shapeActive = _forestDrag = false;
             if (_dragOrigin != null) SelectUp();
-            _panning = false; _editButton = null;
+            _panning = false; _panButton = null; _editButton = null;
             return;
         }
 
+        if (_miniDrag) { if(MiniActive && MouseState.IsButtonDown(MouseButton.Left)) { MiniNavigate(); return; } _miniDrag=false; }
+        if (_panning && (_panButton is not MouseButton pan || !MouseState.IsButtonDown(pan))) { _panning = false; _panButton = null; }
+        if (Editing && (_editButton is not MouseButton active || !MouseState.IsButtonDown(active)))
+        {
+            // A missed release must not leave a live gesture or apply an unknown endpoint.
+            CancelGesture();
+            return;
+        }
         if (_panning) { _cam.X -= MouseState.Delta.X / _cam.Zoom; _cam.Y -= MouseState.Delta.Y / _cam.Zoom; }
-        if (!Editing && !KeyboardState.IsKeyDown(Keys.LeftControl) && !KeyboardState.IsKeyDown(Keys.RightControl))
+        if (!Editing && !_panning && !KeyboardState.IsKeyDown(Keys.LeftAlt) && !KeyboardState.IsKeyDown(Keys.RightAlt) && !KeyboardState.IsKeyDown(Keys.LeftControl) && !KeyboardState.IsKeyDown(Keys.RightControl))
         {
             float v = 700f / _cam.Zoom * (float)args.Time * (KeyboardState.IsKeyDown(Keys.LeftShift) ? 2.5f : 1f);
             if (KeyboardState.IsKeyDown(Keys.A) || KeyboardState.IsKeyDown(Keys.Left)) _cam.X -= v;
@@ -1087,12 +1174,13 @@ public sealed class EditorWindow : GameWindow
             + $" | {location} | world {wx:F1},{wy:F1} | zoom " + _cam.Zoom.ToString("0.00", CultureInfo.InvariantCulture)
             + " | objects " + _map.Objects.Count + " spawns " + _map.Spawns.Count + (_snap ? " | snap" : "") + (_dirtyFile || Editing ? " | *modified*" : " | saved");
         if (_tool==Tool.Object || _tool==Tool.Tile) s += " | palette page " + (_palettePage+1) + " (wheel)";
-        s += $" | G:{_showGrid} B:{_showCollision} O:{_showObjects} F9:{_showSpawns} F10:{_showChunkGrid} | F1 Help";
+        s += $" | G:{_showGrid} B:{_showCollision} O:{_showObjects} F9:{_showSpawns} F10:{_showChunkGrid} | Tab Workspace | F1 Help";
         s += " | Undo " + _history.UndoCount + " / Redo " + _history.RedoCount;
         if (_atlasPanel && _hoverSprite.Length > 0) s += " | sprite " + _hoverSprite;
         if (_clock < _msgUntil) s += " | " + _msg;
-        s += $" | FPS {fps:F0} | CPU submit {renderMs:F1} ms | Visible {visibleObjects} objects / {visibleSpawns} spawns | Tiles {_chunks?.VisibleChunks ?? 0}/{_chunks?.CachedChunks ?? 0} | GPU cache {((_chunks?.CachedBytes ?? 0)+(_landscape?.CachedBytes ?? 0))/1048576.0:F1} MiB";
-        Title = s + " | Light: " + LightNames[_lightMode] + (_landscape == null ? "" : $" | Landscape {(_showLandscape ? "ON" : "OFF")} {_landscape.ReadyCount}/{_landscape.TotalCount}, errors {_landscape.FailedCount}");
+        s += $" | FPS {fps:F0} | CPU submit {renderMs:F1} ms | Visible {visibleObjects} objects / {visibleSpawns} spawns | Rebuilt {_chunks?.RebuiltChunks ?? 0} | Tiles {_chunks?.VisibleChunks ?? 0}/{_chunks?.CachedChunks ?? 0} | GPU cache {((_chunks?.CachedBytes ?? 0)+(_landscape?.CachedBytes ?? 0))/1048576.0:F1} MiB";
+        if (StatusActive) { Title = (_dirtyFile || Editing ? "* " : "") + $"MapEditor - Zone {_map.ZoneId} | {_tool}"; return; }
+        Title = ((ToolbarHover() ?? LeftPaletteHover()) is string tip ? tip + " | " : "") + s + " | Light: " + LightNames[_lightMode] + (_landscape == null ? "" : $" | Landscape {(_showLandscape ? "ON" : "OFF")} {_landscape.ReadyCount}/{_landscape.TotalCount}, errors {_landscape.FailedCount}");
     }
 
     // ------------------------------------------------------------------ 그리기
@@ -1137,13 +1225,19 @@ public sealed class EditorWindow : GameWindow
     {
         if (!_map.Templates.TryGetValue(o.Template, out ObjectTemplate? t)) return;
         float th = 1.5f / _cam.Zoom;
+        _cam.Bounds(out float left, out float top, out float right, out float bottom);
         foreach (Collider col in t.Colliders)
         {
             BlockOut p = ColliderMath.Place(col, o);
             if (cull && p.Type == Collider.Circle) {
-                _cam.Bounds(out float left, out float top, out float right, out float bottom);
                 double r = Math.Abs(p.R) + th;
                 if (p.X+r < left || p.X-r > right || p.Y+r < top || p.Y-r > bottom) continue;
+            }
+            if (cull && p.Type != Collider.Circle)
+            {
+                double x2 = p.X + p.W, y2 = p.Y + p.H;
+                if (Math.Max(p.X,x2)+th < left || Math.Min(p.X,x2)-th > right ||
+                    Math.Max(p.Y,y2)+th < top || Math.Min(p.Y,y2)-th > bottom) continue;
             }
             if (p.Type == Collider.Circle) b.CircleOutline((float)p.X, (float)p.Y, (float)p.R, 24, th, c);
             else b.RectOutline((float)p.X, (float)p.Y, (float)p.W, (float)p.H, th, c);
@@ -1163,7 +1257,7 @@ public sealed class EditorWindow : GameWindow
 
         _shader.SetWorldView(_cam);
         _shader.SetLighting(_showLandscape ? _lightMode : 0);
-        _chunks.Draw(_map, _atlas, _cam);
+        if (_showTerrain) _chunks.Draw(_map, _atlas, _cam);
         if (_showLandscape) _landscape?.Draw(b, _cam);
         float px = 1f / _cam.Zoom;
         float tilePx = _map.TileSize * _cam.Zoom;
@@ -1242,18 +1336,21 @@ public sealed class EditorWindow : GameWindow
         Color4 sc = new Color4(0.95f, 0.7f, 0.1f, 0.9f);
         if (_showSpawns) foreach (SpawnArea s in _map.Spawns)
         {
+            if (!float.IsFinite(s.X) || !float.IsFinite(s.Y) || !float.IsFinite(s.Radius)) continue;
+            Color4 spawnColor = _spawnAuditOverlay && _spawnWarnings.Contains(s) ? new Color4(1f,0.2f,0.2f,0.95f) : sc;
             float radius = Math.Max(s.Radius, Math.Max(0.5f, 4f * px));
             if (s.X + radius < minX || s.X - radius > maxX || s.Y + radius < minY || s.Y - radius > maxY) continue;
             visibleSpawns++;
             b.CircleFill(s.X, s.Y, Math.Max(s.Radius, 0.5f), 32, new Color4(0.95f, 0.7f, 0.1f, 0.16f));
-            b.CircleOutline(s.X, s.Y, Math.Max(s.Radius, 0.5f), 32, 1.5f * px, sc);
-            b.Rect(s.X - 3 * px, s.Y - 3 * px, 6 * px, 6 * px, sc);
+            b.CircleOutline(s.X, s.Y, Math.Max(s.Radius, 0.5f), 32, 1.5f * px, spawnColor);
+            b.Rect(s.X - 3 * px, s.Y - 3 * px, 6 * px, 6 * px, spawnColor);
         }
 
         b.Texture(0);
         foreach (MapObject o in _selection)
         {
             if (!ObjectBounds(o, out float sx0, out float sy0, out float sw, out float sh)) continue;
+            if (sx0 > maxX || sx0 + sw < minX || sy0 > maxY || sy0 + sh < minY) continue;
             b.RectOutline(sx0, sy0, sw, sh, 2f * px, new Color4(0.2f, 0.9f, 1f, 0.95f));
             b.Rect(o.X - 3 * px, o.Y - 3 * px, 6 * px, 6 * px, new Color4(0.2f, 0.9f, 1f, 1f));
         }
@@ -1273,12 +1370,18 @@ public sealed class EditorWindow : GameWindow
             b.RectOutline(rx, ry, rw, rh, 2f * px, fc);
         }
         if (_diagnostics != null) _diagnostics.Draw(b, _cam);
-        else if (IsFocused && !_panning && !OverPanel()) DrawCursor(b, px);
+        else if (IsFocused && !_panning && !OverPanel() && _regionMode == RegionMode.None) DrawCursor(b, px);
+        DrawRegion(b, px);
         b.Flush();
 
         _shader.SetScreenView(_cam.Width, _cam.Height);
         DrawPalette(b);
         DrawAtlasPanel(b);
+        DrawInspector(b);
+        DrawMini(b);
+        DrawToolbar(b);
+        DrawStatus(b);
+        DrawLayoutGrips(b);
         b.Flush();
         double elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(renderStart).TotalMilliseconds;
         renderMs = renderMs == 0 ? elapsed : renderMs * 0.9 + elapsed * 0.1;
@@ -1329,9 +1432,10 @@ public sealed class EditorWindow : GameWindow
     {
         b.Texture(0);
         List<PaletteItem> items = Palette();
+        if (LeftPaletteActive) DrawLeftPaletteHeader(b);
         if (items.Count == 0) return;
         float top = float.MaxValue; foreach (PaletteItem p in items) top = Math.Min(top, p.Y);
-        b.Rect(0, top - 10f, _cam.Width, _cam.Height - top + 10f, new Color4(0f, 0f, 0f, 0.5f));
+        if (!LeftPaletteActive) b.Rect(0, top - 10f, _cam.Width, _cam.Height - top + 10f, new Color4(0f, 0f, 0f, 0.5f));
         foreach (PaletteItem p in items)
         {
             bool sel = _tool == Tool.Tile ? p.Index == _tileIdx : p.Index == _tplIdx;
@@ -1341,6 +1445,7 @@ public sealed class EditorWindow : GameWindow
                 float u0, v0, u1, v1;
                 if (_atlas != null && d.Sprite.Length > 0 && _atlas.TryGetUv(d.Sprite, out u0, out v0, out u1, out v1)) { b.Texture(_atlas.Tex.Id); b.Sprite(p.X, p.Y, p.W, p.H, u0, v0, u1, v1, Color4.White); b.Texture(0); }
                 else b.Rect(p.X, p.Y, p.W, p.H, new Color4(((d.Color >> 16) & 255) / 255f, ((d.Color >> 8) & 255) / 255f, (d.Color & 255) / 255f, 1f));
+                if (LeftPaletteActive && _favoriteTiles.Contains(d.Id)) b.Rect(p.X, p.Y, 8, 8, new Color4(1f,.8f,.2f,1f));
                 if (d.Blocked) b.Rect(p.X, p.Y + p.H - 6, p.W, 6, new Color4(0.9f, 0.15f, 0.15f, 0.9f));       // 차단 타일 표시
             }
             else

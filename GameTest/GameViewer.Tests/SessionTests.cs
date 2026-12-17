@@ -449,6 +449,30 @@ namespace GameViewer.Tests
             }
         }
 
+        public static void AutoPilotResumesAfterChase()
+        {
+            using (FakeGateway gw = new FakeGateway())
+            using (ViewerSession s = Enter(gw, 1, false))
+            {
+                const ulong picked = 0x8000000000000001UL;
+                const ulong next = 0x8000000000000050UL;
+                gw.Send(Pk.Spawn(next, EntityType.Monster, 30, 20, 30, 20, 3, false, 100, 100, false, 1));
+                Pump(s, null, () => s.World.Find(next) != null, 2000);
+                AutoPilot pilot = new AutoPilot(s);
+                pilot.SetAuto(true);
+                pilot.ChaseTarget(picked, resumeAuto: true);
+                T.Eq(PilotMode.Chase, pilot.Mode, "picked chase starts");
+                gw.Send(Pk.Despawn(picked));
+                Pump(s, pilot, () => pilot.Mode == PilotMode.Auto && pilot.TargetId == next, 4000);
+                T.Eq(PilotMode.Auto, pilot.Mode, "auto resumes after picked target disappears");
+                T.Eq(next, pilot.TargetId, "auto selects another monster");
+                pilot.ChaseTarget(next);
+                gw.Send(Pk.Despawn(next));
+                Pump(s, pilot, () => pilot.Mode == PilotMode.Off, 4000);
+                T.Eq(PilotMode.Off, pilot.Mode, "manual chase without resume stops");
+            }
+        }
+
         public static void AutoPilotChasesAndAttacks()
         {
             using (FakeGateway gw = new FakeGateway())

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Game.MapCore;
 using OpenTK.Graphics.OpenGL4;
@@ -30,13 +31,31 @@ internal sealed class LandscapeRenderer : IDisposable
         foreach(var l in layers)l.Enabled=list.GetItemChecked(Array.IndexOf(groups,l.Group));
     }
     private int cursor;
+    private readonly List<(LandscapeRendererRegion Layer, int Index, long Used)> evictionCandidates = new();
     private const long Budget=64L*1024*1024;
     public void Draw(Batch b,Camera c) {
-        int selected=-1;
-        if(layers.Count>0 && !layers.Exists(l=>l.Busy)) { selected=cursor; cursor=(cursor+1)%layers.Count; }
         foreach(var l in layers) l.Draw(b,c);
-        while(System.Linq.Enumerable.Sum(layers,l=>l.Bytes)>Budget) { LandscapeRendererRegion? oldest=null; foreach(var l in layers) if(l.OldestOffscreen(c)<(oldest?.OldestOffscreen(c)??long.MaxValue)) oldest=l; if(oldest==null)break; oldest.EvictOldest(c); }
-        if(selected>=0 && layers[selected].Enabled) layers[selected].Schedule(c);
+        long bytes = CachedBytes;
+        if (bytes > Budget)
+        {
+            evictionCandidates.Clear();
+            foreach (var l in layers) l.CollectOffscreen(c, evictionCandidates);
+            evictionCandidates.Sort((a,z) => a.Used.CompareTo(z.Used));
+            foreach (var entry in evictionCandidates)
+            {
+                if (bytes <= Budget) break;
+                bytes -= entry.Layer.Evict(entry.Index);
+            }
+            evictionCandidates.Clear();
+        }
+        if (layers.Count == 0 || layers.Exists(l => l.Busy)) return;
+        // Skip disabled or fully loaded layers without waiting another frame.
+        for (int n = 0; n < layers.Count; n++)
+        {
+            var layer = layers[cursor];
+            cursor = (cursor + 1) % layers.Count;
+            if (layer.Enabled && layer.Schedule(c)) break;
+        }
     }
     public void Dispose() { foreach(var l in layers) l.Dispose(); layers.Clear(); }
 }
@@ -53,23 +72,51 @@ internal sealed class LandscapeRendererRegion : IDisposable
     private readonly int[] _textures;
     private readonly long[] used;
     public long Bytes {get;private set;}
-    private bool Visible(int i, Camera camera) {
+    private readonly List<int> _visible = new();
+    private readonly bool[] _inView;
+    private readonly bool[] _empty;
+    private bool _viewValid;
+    private (float Left, float Top, float Right, float Bottom) _view;
+    private void UpdateView(Camera camera)
+    {
         camera.Bounds(out float left, out float top, out float right, out float bottom);
-        var r = region.Bounds(i);
-        return r.Right > left && r.Left < right && r.Bottom > top && r.Top < bottom;
+        var view = (left, top, right, bottom);
+        if (_viewValid && _view == view) return;
+        _view = view; _viewValid = true;
+        foreach (int i in _visible) _inView[i] = false;
+        _visible.Clear();
+        for (int i = 0; i < _textures.Length; i++)
+        {
+            if (_empty[i]) continue;
+            var r = region.Bounds(i);
+            if (r.Right <= left || r.Left >= right || r.Bottom <= top || r.Top >= bottom) continue;
+            _visible.Add(i); _inView[i] = true;
+        }
     }
-    public long OldestOffscreen(Camera camera) { long t=long.MaxValue; for(int i=0;i<used.Length;i++) if(_textures[i]!=0 && (!Enabled || !Visible(i,camera))) t=Math.Min(t,used[i]); return t; }
+    public void CollectOffscreen(Camera camera, List<(LandscapeRendererRegion Layer, int Index, long Used)> entries)
+    {
+        if (Enabled) UpdateView(camera);
+        for (int i = 0; i < used.Length; i++)
+            if (_textures[i] != 0 && (!Enabled || !_inView[i])) entries.Add((this, i, used[i]));
+    }
     private long Size(int i) {var r=region.Bounds(i);return (long)(r.Width*region.PixelsPerUnit)*(long)(r.Height*region.PixelsPerUnit)*4;}
-    private void Remove(int i) {GL.DeleteTexture(_textures[i]);_textures[i]=0;ReadyCount--;Bytes-=Size(i);}
-    public void EvictOldest(Camera camera){long t=OldestOffscreen(camera);for(int i=0;i<used.Length;i++)if(_textures[i]!=0&&used[i]==t&&(!Enabled || !Visible(i,camera))){Remove(i);return;}}
-    public int TotalCount { get { int count=0; for(int i=0;i<region.Count;i++) if(!region.IsEmptyChunk(i)) count++; return count; } }
+    public long Evict(int i)
+    {
+        if (_textures[i] == 0) return 0;
+        long size = Size(i);
+        GL.DeleteTexture(_textures[i]); _textures[i] = 0; ReadyCount--; Bytes -= size;
+        return size;
+    }
+    public int TotalCount { get; }
     private readonly bool[] _failed;
     private Task<ImageResult>? _pending;
     private int _index;
     public bool Busy => _pending != null;
     public int ReadyCount { get; private set; }
     public int FailedCount { get; private set; }
-    public LandscapeRendererRegion(string directory) { _directory = directory; region=LandscapeRegion.Load(directory); _textures=new int[region.Count]; _failed=new bool[region.Count]; used=new long[region.Count]; }
+    public LandscapeRendererRegion(string directory) { _directory = directory; region=LandscapeRegion.Load(directory); _textures=new int[region.Count]; _failed=new bool[region.Count]; used=new long[region.Count]; _inView=new bool[region.Count]; _empty=new bool[region.Count];
+        for (int i=0;i<region.Count;i++) { _empty[i]=region.IsEmptyChunk(i); if (!_empty[i]) TotalCount++; }
+    }
 
     public void Draw(Batch batch, Camera camera)
     {
@@ -102,18 +149,14 @@ internal sealed class LandscapeRendererRegion : IDisposable
             finally { _pending = null; }
         }
         if(!Enabled)return;
-        camera.Bounds(out float left, out float top, out float right, out float bottom);
-        for (int i = 0; i < _textures.Length; i++)
+        UpdateView(camera);
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        foreach (int i in _visible)
         {
             var r = region.Bounds(i);
-            if (r.Right <= left-64 || r.Left >= right+64 || r.Bottom <= top-64 || r.Top >= bottom+64) {
-                // Keep offscreen textures until the shared LRU budget requires eviction.
-                continue;
-            }
-            if (r.Right <= left || r.Left >= right || r.Bottom <= top || r.Top >= bottom) continue;
             if (_textures[i] != 0)
             {
-                used[i]=System.Diagnostics.Stopwatch.GetTimestamp();
+                used[i]=now;
                 batch.Texture(_textures[i]);
                 batch.Sprite(r.X, r.Y, r.Width, r.Height, 0, 0, 1, 1, new Color4(1f,1f,1f,1f));
             }
@@ -121,17 +164,18 @@ internal sealed class LandscapeRendererRegion : IDisposable
         batch.Flush();
         batch.Texture(0);
     }
-    public void Schedule(Camera camera)
+    public bool Schedule(Camera camera)
     {
-        if(Busy) return;
-        camera.Bounds(out float left,out float top,out float right,out float bottom);
-        for(int i=0;i<_textures.Length;i++) {
-            var r=region.Bounds(i);
-            if(region.IsEmptyChunk(i) || _textures[i]!=0 || _failed[i] || r.Right<=left || r.Left>=right || r.Bottom<=top || r.Top>=bottom) continue;
+        if (Busy || !Enabled) return false;
+        UpdateView(camera);
+        foreach (int i in _visible)
+        {
+            if (_textures[i] != 0 || _failed[i]) continue;
             _index=i; string path=region.ChunkPath(_directory,i);
             _pending=Task.Run(()=> { using var stream=File.OpenRead(path); return ImageResult.FromStream(stream,ColorComponents.RedGreenBlueAlpha); });
-            break;
+            return true;
         }
+        return false;
     }
     public void Dispose()
     {

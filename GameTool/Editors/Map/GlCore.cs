@@ -50,26 +50,36 @@ void main()
     private static int Compile(ShaderType type, string src)
     {
         int s = GL.CreateShader(type);
-        GL.ShaderSource(s, src);
-        GL.CompileShader(s);
-        GL.GetShader(s, ShaderParameter.CompileStatus, out int ok);
-        if (ok == 0) throw new InvalidOperationException(type + " shader: " + GL.GetShaderInfoLog(s));
-        return s;
+        try
+        {
+            GL.ShaderSource(s, src);
+            GL.CompileShader(s);
+            GL.GetShader(s, ShaderParameter.CompileStatus, out int ok);
+            if (ok == 0) throw new InvalidOperationException(type + " shader: " + GL.GetShaderInfoLog(s));
+            return s;
+        }
+        catch { GL.DeleteShader(s); throw; }
     }
 
     public Shader()
     {
-        int vs = Compile(ShaderType.VertexShader, Vs), fs = Compile(ShaderType.FragmentShader, Fs);
-        Program = GL.CreateProgram();
-        GL.AttachShader(Program, vs); GL.AttachShader(Program, fs);
-        GL.LinkProgram(Program);
-        GL.GetProgram(Program, GetProgramParameterName.LinkStatus, out int ok);
-        if (ok == 0) throw new InvalidOperationException("link: " + GL.GetProgramInfoLog(Program));
-        GL.DeleteShader(vs); GL.DeleteShader(fs);
-        _uCenter = GL.GetUniformLocation(Program, "uCenter");
-        _uScale = GL.GetUniformLocation(Program, "uScale");
-        _uTex = GL.GetUniformLocation(Program, "uTex");
-        _uLightMode = GL.GetUniformLocation(Program, "uLightMode");
+        int vs = 0, fs = 0;
+        try
+        {
+            vs = Compile(ShaderType.VertexShader, Vs);
+            fs = Compile(ShaderType.FragmentShader, Fs);
+            Program = GL.CreateProgram();
+            GL.AttachShader(Program, vs); GL.AttachShader(Program, fs);
+            GL.LinkProgram(Program);
+            GL.GetProgram(Program, GetProgramParameterName.LinkStatus, out int ok);
+            if (ok == 0) throw new InvalidOperationException("link: " + GL.GetProgramInfoLog(Program));
+            _uCenter = GL.GetUniformLocation(Program, "uCenter");
+            _uScale = GL.GetUniformLocation(Program, "uScale");
+            _uTex = GL.GetUniformLocation(Program, "uTex");
+            _uLightMode = GL.GetUniformLocation(Program, "uLightMode");
+        }
+        catch { if (Program != 0) GL.DeleteProgram(Program); throw; }
+        finally { if (vs != 0) GL.DeleteShader(vs); if (fs != 0) GL.DeleteShader(fs); }
     }
 
     /// <summary>월드 좌표 (cx, cy) 가 화면 가운데에 오고 월드 한 단위가 zoom 픽셀이 되도록 변환을 정한다.</summary>
@@ -96,7 +106,8 @@ void main()
         GL.Uniform1(_uLightMode, Math.Clamp(mode, 0, 3));
     }
 
-    public void Dispose() { GL.DeleteProgram(Program); }
+    private bool _disposed;
+    public void Dispose() { if (_disposed) return; _disposed = true; GL.DeleteProgram(Program); }
 }
 
 public sealed class Texture : IDisposable
@@ -111,29 +122,37 @@ public sealed class Texture : IDisposable
     public static Texture? Load(string path, out string error)
     {
         error = "";
+        int id = 0;
         try
         {
             using FileStream fs = File.OpenRead(path);
             ImageResult img = ImageResult.FromStream(fs, ColorComponents.RedGreenBlueAlpha);
-            int id = GL.GenTexture();
+            GL.GetInteger(GetPName.MaxTextureSize, out int maxTexture);
+            if (img.Width <= 0 || img.Height <= 0 || img.Width > maxTexture || img.Height > maxTexture)
+                throw new InvalidOperationException("Texture exceeds GPU size limit");
+            id = GL.GenTexture();
             GL.BindTexture(TextureTarget.Texture2D, id);
             GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba, img.Width, img.Height, 0, PixelFormat.Rgba, PixelType.UnsignedByte, img.Data);
             GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
             GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
             GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
             GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
-            int[] argb = new int[img.Width * img.Height];
+            int[] argb = new int[checked(img.Width * img.Height)];
             for (int i = 0; i < argb.Length; ++i) argb[i] = (img.Data[i * 4 + 3] << 24) | (img.Data[i * 4] << 16) | (img.Data[i * 4 + 1] << 8) | img.Data[i * 4 + 2];
-            return new Texture(id, img.Width, img.Height, argb);
+            var texture = new Texture(id, img.Width, img.Height, argb);
+            id = 0;
+            return texture;
         }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is InvalidOperationException)
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is InvalidOperationException || e is OverflowException)
         {
             error = e.Message;
             return null;
         }
+        finally { if (id != 0) GL.DeleteTexture(id); }
     }
 
-    public void Dispose() { GL.DeleteTexture(Id); }
+    private bool _disposed;
+    public void Dispose() { if (_disposed) return; _disposed = true; GL.DeleteTexture(Id); }
 }
 
 /// <summary>사각형/선/원을 모아서 한 번에 그린다. 텍스처가 바뀌면 먼저 내보낸다.</summary>
@@ -153,14 +172,18 @@ public sealed class Batch : IDisposable
             uint b = (uint)(i * 4);
             idx[i * 6] = b; idx[i * 6 + 1] = b + 1; idx[i * 6 + 2] = b + 2; idx[i * 6 + 3] = b; idx[i * 6 + 4] = b + 2; idx[i * 6 + 5] = b + 3;
         }
-        _vao = GL.GenVertexArray(); _vbo = GL.GenBuffer(); _ebo = GL.GenBuffer();
-        GL.BindVertexArray(_vao);
-        GL.BindBuffer(BufferTarget.ArrayBuffer, _vbo);
-        GL.BufferData(BufferTarget.ArrayBuffer, _v.Length * sizeof(float), IntPtr.Zero, BufferUsageHint.DynamicDraw);
-        GL.BindBuffer(BufferTarget.ElementArrayBuffer, _ebo);
-        GL.BufferData(BufferTarget.ElementArrayBuffer, idx.Length * sizeof(uint), idx, BufferUsageHint.StaticDraw);
-        Layout();
-        GL.BindVertexArray(0);
+        try
+        {
+            _vao = GL.GenVertexArray(); _vbo = GL.GenBuffer(); _ebo = GL.GenBuffer();
+            GL.BindVertexArray(_vao);
+            GL.BindBuffer(BufferTarget.ArrayBuffer, _vbo);
+            GL.BufferData(BufferTarget.ArrayBuffer, _v.Length * sizeof(float), IntPtr.Zero, BufferUsageHint.DynamicDraw);
+            GL.BindBuffer(BufferTarget.ElementArrayBuffer, _ebo);
+            GL.BufferData(BufferTarget.ElementArrayBuffer, idx.Length * sizeof(uint), idx, BufferUsageHint.StaticDraw);
+            Layout();
+            GL.BindVertexArray(0);
+        }
+        catch { Dispose(); throw; }
     }
 
     /// <summary>정점 속성 배치(배치와 청크가 같은 모양을 쓴다). VAO 와 ArrayBuffer 가 묶인 상태에서 부른다.</summary>
@@ -245,5 +268,6 @@ public sealed class Batch : IDisposable
         }
     }
 
-    public void Dispose() { GL.DeleteBuffer(_vbo); GL.DeleteBuffer(_ebo); GL.DeleteVertexArray(_vao); }
+    private bool _disposed;
+    public void Dispose() { if (_disposed) return; _disposed = true; if (_vbo != 0) GL.DeleteBuffer(_vbo); if (_ebo != 0) GL.DeleteBuffer(_ebo); if (_vao != 0) GL.DeleteVertexArray(_vao); }
 }

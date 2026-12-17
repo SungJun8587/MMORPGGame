@@ -24,6 +24,7 @@ public sealed class ChunkRenderer : IDisposable
     private readonly int _ebo;
     private long frame;
     public int VisibleChunks { get; private set; }
+    public int RebuiltChunks { get; private set; }
     public int CachedChunks => _chunks.Count;
     public long CachedBytes { get; private set; }
     private static long Bytes(Chunk c) => c.Vbo == 0 ? 0 : (long)Math.Max(1,c.Quads)*4*Batch.FloatsPerVertex*sizeof(float);
@@ -40,8 +41,15 @@ public sealed class ChunkRenderer : IDisposable
             idx[i * 6] = b; idx[i * 6 + 1] = b + 1; idx[i * 6 + 2] = b + 2; idx[i * 6 + 3] = b; idx[i * 6 + 4] = b + 2; idx[i * 6 + 5] = b + 3;
         }
         _ebo = GL.GenBuffer();
-        GL.BindBuffer(BufferTarget.ElementArrayBuffer, _ebo);
-        GL.BufferData(BufferTarget.ElementArrayBuffer, idx.Length * sizeof(uint), idx, BufferUsageHint.StaticDraw);
+        try
+        {
+            // ElementArrayBuffer binding belongs to a VAO in core profile.
+            // Allocate storage through ArrayBuffer before attaching to chunk VAOs.
+            GL.BindBuffer(BufferTarget.ArrayBuffer, _ebo);
+            GL.BufferData(BufferTarget.ArrayBuffer, idx.Length * sizeof(uint), idx, BufferUsageHint.StaticDraw);
+        }
+        catch { GL.DeleteBuffer(_ebo); throw; }
+        finally { GL.BindBuffer(BufferTarget.ArrayBuffer, 0); }
     }
 
     private static (int X, int Y) Key(int chunkX, int chunkY) => (chunkX, chunkY);
@@ -49,13 +57,11 @@ public sealed class ChunkRenderer : IDisposable
     public void MarkDirty(int cellX, int cellY)
     {
         // 경계 번짐은 이웃 칸을 보므로 청크 가장자리 칸이 바뀌면 옆 청크도 다시 만든다.
-        for (int dy = -1; dy <= 1; ++dy)
-            for (int dx = -1; dx <= 1; ++dx)
-            {
-                int nx = cellX + dx, ny = cellY + dy;
-                if (nx < 0 || ny < 0) continue;
-                if (_chunks.TryGetValue(Key(nx / Size, ny / Size), out Chunk? c)) c.Dirty = true;
-            }
+        int x0 = Math.Max(0, cellX-1)/Size, x1 = (cellX+1)/Size;
+        int y0 = Math.Max(0, cellY-1)/Size, y1 = (cellY+1)/Size;
+        for (int y=y0; y<=y1; y++)
+            for (int x=x0; x<=x1; x++)
+                if (_chunks.TryGetValue(Key(x,y), out Chunk? c)) c.Dirty=true;
     }
 
     /// <summary>타일 종류 목록이나 맵이 통째로 바뀐 뒤(불러오기 등) 모든 덩어리를 다시 만들게 한다.</summary>
@@ -82,8 +88,6 @@ public sealed class ChunkRenderer : IDisposable
 
     private void Build(Chunk c, MapFile map, AtlasInfo? atlas, int chunkX, int chunkY)
     {
-        _defs.Clear();
-        foreach (TileDef d in map.TileDefs) _defs[d.Id] = d;
         int n = 0, o = 0;
         int x0 = chunkX * Size, y0 = chunkY * Size;
         float s = map.TileSize, depth = s * TileLook.BlendDepth;
@@ -161,7 +165,7 @@ public sealed class ChunkRenderer : IDisposable
     /// <summary>카메라에 보이는 덩어리만 그린다. 셰이더 변환(월드)은 미리 정해 두어야 한다.</summary>
     public void Draw(MapFile map, AtlasInfo? atlas, Camera cam)
     {
-        ++frame; VisibleChunks=0;
+        ++frame; VisibleChunks=0; RebuiltChunks=0;
         cam.Bounds(out float minX, out float minY, out float maxX, out float maxY);
         float cs = Size * map.TileSize;
         int cx0 = Math.Max(0, (int)MathF.Floor(minX / cs)), cx1 = Math.Min((map.Width - 1) / Size, (int)MathF.Floor(maxX / cs));
@@ -175,7 +179,7 @@ public sealed class ChunkRenderer : IDisposable
                 var key = Key(cx, cy);
                 if (!_chunks.TryGetValue(key, out Chunk? c)) { c = new Chunk(); _chunks[key] = c; }
                 c.Used=frame; VisibleChunks++;
-                if (c.Dirty) { long before = Bytes(c); Build(c, map, atlas, cx, cy); CachedBytes += Bytes(c) - before; }
+                if (c.Dirty) { if (RebuiltChunks++ == 0) { _defs.Clear(); foreach (TileDef d in map.TileDefs) _defs[d.Id]=d; } long before = Bytes(c); Build(c, map, atlas, cx, cy); CachedBytes += Bytes(c) - before; }
                 if (c.Quads == 0) continue;
                 GL.BindVertexArray(c.Vao);
                 GL.DrawElements(PrimitiveType.Triangles, c.Quads * 6, DrawElementsType.UnsignedInt, 0);
@@ -190,8 +194,11 @@ public sealed class ChunkRenderer : IDisposable
         }
     }
 
+    private bool _disposed;
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         foreach (Chunk c in _chunks.Values) { if (c.Vbo != 0) GL.DeleteBuffer(c.Vbo); if (c.Vao != 0) GL.DeleteVertexArray(c.Vao); }
         _chunks.Clear(); CachedBytes = 0;
         GL.DeleteBuffer(_ebo);

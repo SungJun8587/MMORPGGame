@@ -1,0 +1,1 @@
+RQ07C: Apply after RQ07B. Zone1 grass/meadow baked tonal variation, world-space continuous field, max +/-6.38%, fades at non-grass tile boundaries. Async, sync and preview paths. Disk key bumped. No asset changes. Windows build and runtime not tested. Preview bake CPU cost may increase. Pattern repetition is reduced in tone only, not geometry.

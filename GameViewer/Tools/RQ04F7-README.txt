@@ -1,0 +1,1 @@
+Apply after RQ04F6. Cooperative cancellation of landscape decode tasks on region disposal. Queued tasks can cancel before execution; running tasks check cancellation around expensive stages. Existing completion continuations dispose successful late results. Bitmap decoding itself cannot be interrupted. No GPU warm-up changes. Windows build/runtime not tested.

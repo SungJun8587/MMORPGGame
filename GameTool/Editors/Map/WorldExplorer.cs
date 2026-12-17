@@ -98,7 +98,7 @@ internal sealed class WorldExplorer : Form
         var tools=new ToolStrip { GripStyle=ToolStripGripStyle.Hidden, Dock=DockStyle.Top, BackColor=Color.FromArgb(42,49,58), ForeColor=Color.Gainsboro, Padding=new Padding(8,5,8,5), Renderer=new ToolStripProfessionalRenderer(new EditorColors()) };
         void Button(string name,Action action){var b=new ToolStripButton(name);b.Click+=(s,e)=>action();b.ForeColor=Color.Gainsboro; b.Padding=new Padding(5,2,5,2); tools.Items.Add(b);}
         Button("전체 보기",Fit); Button("시작 광장",()=>Jump(240,250)); Button("확대",()=>Zoom(1.25f,viewport.Width/2,viewport.Height/2)); Button("축소",()=>Zoom(.8f,viewport.Width/2,viewport.Height/2)); var exportMenu=new ToolStripDropDownButton("내보내기") { ForeColor=Color.Gainsboro };
-        exportMenu.DropDownItems.Add("PNG 이미지 저장",null,(s,e)=>Export()); exportMenu.DropDownItems.Add("BAT 저장",null,(s,e)=>SaveBatch()); tools.Items.Add(exportMenu); Button("OpenTK 편집기",()=>{EditRequested=true;Close();});
+        exportMenu.DropDownItems.Add("PNG 이미지 저장",null,(s,e)=>Export()); exportMenu.DropDownItems.Add("BAT 저장",null,(s,e)=>SaveBatch()); exportMenu.DropDownItems.Add("여러 Zone BAT 저장",null,(s,e)=>SaveBatchMany()); tools.Items.Add(exportMenu); Button("OpenTK 편집기",()=>{EditRequested=true;Close();});
         Button("3D 미리보기", Preview3D); Button("현재 위치 3D",()=>Preview3DAt(true));
         jumpX.Maximum=(decimal)map.WorldWidth; jumpY.Maximum=(decimal)map.WorldHeight;
         tools.Items.Add(new ToolStripSeparator()); tools.Items.Add(new ToolStripLabel("X") { ForeColor=Color.Gainsboro }); tools.Items.Add(new ToolStripControlHost(jumpX)); tools.Items.Add(new ToolStripLabel("Y") { ForeColor=Color.Gainsboro }); tools.Items.Add(new ToolStripControlHost(jumpY)); Button("좌표 이동",()=>Jump((float)jumpX.Value,(float)jumpY.Value));
@@ -227,6 +227,7 @@ internal sealed class WorldExplorer : Form
     {
         if(size!=2048 && size!=4096 && size!=8192) throw new ArgumentOutOfRangeException(nameof(size));
         if(mask<0 || mask>511) throw new ArgumentOutOfRangeException(nameof(mask));
+        WorldMapBatch.Validate(map);
         using var bitmap=RenderBitmap(size,mask);
         output=Path.GetFullPath(output);
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
@@ -248,10 +249,32 @@ internal sealed class WorldExplorer : Form
         if(d.ShowDialog(this)!=DialogResult.OK)return;
         try
         {
-            string exe=Path.Combine(AppContext.BaseDirectory,"GameTool.exe");
-            if(!File.Exists(exe))throw new FileNotFoundException("GameTool.exe not found. Build GameTool first.",exe);
+            string exe=WorldMapBatch.ReleaseExecutable();
+            WorldMapBatch.Validate(map);
             WorldMapBatch.Write(d.FileName,exe,mapPath,exportDataDir,ExportResolution(),LayerMask(),$"zone{map.ZoneId}.png");
             MessageBox.Show(this,"BAT 저장 완료. 실행하면 BAT 폴더에 PNG가 저장됩니다.");
+        }
+        catch(Exception ex){MessageBox.Show(this,ex.Message);}
+    }
+    void SaveBatchMany()
+    {
+        using var pick = new OpenFileDialog { Filter="Map JSON|*.map.json;*.json", Multiselect=true, InitialDirectory=Path.GetDirectoryName(mapPath) };
+        if(pick.ShowDialog(this)!=DialogResult.OK)return;
+        try
+        {
+            string exe=WorldMapBatch.ReleaseExecutable();
+            var jobs=new List<(string Map,string Output)>();
+            foreach(string file in pick.FileNames)
+            {
+                var candidate=MapIo.Load(file,out string error);
+                if(candidate==null)throw new InvalidDataException(file+": "+error);
+                WorldMapBatch.Validate(candidate);
+                jobs.Add((file,$"zone{candidate.ZoneId}.png"));
+            }
+            using var save=new SaveFileDialog { Filter="Batch|*.bat",FileName="Export_WorldMaps.bat",DefaultExt="bat",AddExtension=true };
+            if(save.ShowDialog(this)!=DialogResult.OK)return;
+            WorldMapBatch.WriteMany(save.FileName,exe,jobs,exportDataDir,ExportResolution(),LayerMask());
+            MessageBox.Show(this,$"{jobs.Count}개 Zone BAT 저장 완료. PNG 및 실행 로그는 BAT 폴더에 저장됩니다.");
         }
         catch(Exception ex){MessageBox.Show(this,ex.Message);}
     }

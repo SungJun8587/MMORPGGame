@@ -1,0 +1,2 @@
+RQ06B - Natural terrain transition
+Apply over RQ06A. Adds a deterministic world-space coverage modulation in the existing outer feather, for full and preview chunks. No source RGB matching, no asset edits, no collision changes. Pattern amplitude 0.65; maximum coverage change 0.1625. Endpoints remain unchanged, original premultiplied channels are scaled together. Existing cancellation and sampling retained. Windows build and visual/FPS tests required. Compare screenshots at identical camera positions and zoom, including LOD transitions.

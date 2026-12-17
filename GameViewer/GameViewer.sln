@@ -15,9 +15,9 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Util", "..\Library\Cor
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Net", "..\Library\Core\Net\Core.Net.csproj", "{05CBEB9F-2A66-BD0C-2A24-B3610E688720}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Ui", "..\Library\Core\Ui\Core.Ui.csproj", "{586B3BD5-8F46-4394-8212-7594D49D7589}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Graphics.Ui", "..\Library\Core\Graphics\Ui\Core.Graphics.Ui.csproj", "{586B3BD5-8F46-4394-8212-7594D49D7589}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Gfx", "..\Library\Core\Gfx\Core.Gfx.csproj", "{CA0B12DF-732A-41B3-A2DE-0D9BF1D6CE7E}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Graphics.Gfx", "..\Library\Core\Graphics\Gfx\Core.Graphics.Gfx.csproj", "{CA0B12DF-732A-41B3-A2DE-0D9BF1D6CE7E}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "GameViewer.Launcher", "Launcher\GameViewer.Launcher.csproj", "{FABBEA68-3305-55E2-98E8-E03D5832FC6E}"
 EndProject

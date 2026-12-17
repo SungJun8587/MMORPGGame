@@ -109,9 +109,9 @@ internal static class DropTests
         zone.Drops.OnMonsterDied(m, null);
         Program.Check("드롭: 확률 1000, Rolls 5 + 1줄 = 지면 아이템 6개", zone.Drops.GroundCount == 6 && zone.Drops.Dropped == 6);
 
-        DropData none = new DropData();
-        none.Add(2, new DropEntry { ItemId = Bamboo, ChancePermille = 1, Rolls = 1 });
-        using BattleZone zone2 = new BattleZone(cfg, new NullLink(), new Vec2 { X = 500, Y = 500 }, heroes, monsters, new MonsterSystemConfig(), null, none);
+        DropData rareDrops = new DropData();
+        rareDrops.Add(2, new DropEntry { ItemId = Bamboo, ChancePermille = 1, Rolls = 1 });
+        using BattleZone zone2 = new BattleZone(cfg, new NullLink(), new Vec2 { X = 500, Y = 500 }, heroes, monsters, new MonsterSystemConfig(), null, rareDrops);
         int total = 0;
         for (int i = 0; i < 200; ++i)
         {

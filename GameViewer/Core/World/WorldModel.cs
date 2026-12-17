@@ -437,6 +437,18 @@ namespace GameViewer.Core.World
             ++PacketCount;
             try
             {
+                if (f.Type == 2199) // ZcAoiResetNotify: header + self id
+                {
+                    if (f.Data.Length == 12 && new PacketReader(f.Data, 4).U64() == SelfId && SelfId != 0)
+                    {
+                        Entities.Clear();
+                        if (Self != null) Entities[SelfId] = Self;
+                        PlayerNames.Clear(); PlayerRanks.Clear();
+                        _visualCorrections.Clear(); _departures.Clear(); _bossWarned.Clear();
+                        _pickupBlock.Clear(); Effects.Clear(); _projectiles.Clear(); _lastSkillMs.Clear();
+                    }
+                    return;
+                }
                 if (f.Type == ZcPlayerNameNotify.Type) { ZcPlayerNameNotify nn = ZcPlayerNameNotify.Parse(f.Data); PlayerNames[nn.EntityId] = nn.Name; PlayerRanks[nn.EntityId] = nn.Rank; return; }
                 if (f.Type == ZcEquipNotify.Type) { ZcEquipNotify en = ZcEquipNotify.Parse(f.Data); Array.Copy(en.Worn, MyEquip, ZcEquipNotify.Slots); Array.Copy(en.Owned, MyEquipOwned, ZcEquipNotify.Slots); EquipKnown = true; ++EquipSeq; return; }
                 if (f.Type == ZcEquipGainNotify.Type)

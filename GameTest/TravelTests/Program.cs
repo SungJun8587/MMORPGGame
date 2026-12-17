@@ -50,7 +50,7 @@ public sealed class Client : PacketSession
     }
 }
 
-public static class Program
+public static partial class Program
 {
     static int s_fail, s_pass;
     static void Check(bool ok, string what) { if (ok) ++s_pass; else { ++s_fail; Console.WriteLine("  FAIL: " + what); } }
@@ -1667,7 +1667,9 @@ public static class Program
         Check(DbErrors.IsOutageCode(DbErrors.ServerGone) && DbErrors.IsOutageCode(DbErrors.CantConnectHost) && DbErrors.IsOutageCode(DbErrors.TooManyConnections), "connection errors count toward the circuit");
         Check(DbErrors.IsOutageCode(1042) && DbErrors.IsTransientCode(1042), "unable-to-connect (1042) is an outage");
         Check(!DbErrors.IsOutageCode(DbErrors.LockDeadlock) && !DbErrors.IsOutageCode(DbErrors.LockWaitTimeout) && !DbErrors.IsOutageCode(1062), "deadlock / lock wait / duplicate key do not count toward the circuit");
-        Check(br.TryAllow(), "circuit starts closed");
+        bool allowed = br.TryAllow(out var permit);
+        Check(allowed, "circuit starts closed");
+        if (allowed) br.OnSuccess(permit);
     }
 
     static void TestSqlBatchAndFingerprint()

@@ -14,6 +14,16 @@ namespace GameViewer.App.Render
         private readonly IGpuGroundGfx target;
         private readonly Matrix transform = new Matrix();
         private bool disposed;
+        // RQ09C: defer LOD state changes until the entire GPU pass is accepted.
+        private readonly System.Collections.Generic.List<Action> lodChanges =
+            new System.Collections.Generic.List<Action>();
+        internal void StageLodChange(Action change) => lodChanges.Add(change);
+        internal void CommitLodChanges()
+        {
+            if (!Accepted) return;
+            foreach (var change in lodChanges) change();
+            lodChanges.Clear();
+        }
         internal bool Accepted { get; private set; } = true;
         internal string Rejection { get; private set; }
         internal GpuGroundGfxAdapter(IGpuGroundGfx target, float dx, float dy)
@@ -82,7 +92,7 @@ namespace GameViewer.App.Render
         // Only MapScene's known TileFlipXY full-image base draw uses this entry.
         // GPU clamp sampling is approximate at edges; validate visually before enabling.
         internal void DrawBaseChunk(Bitmap image, RectangleF dest) => TryDrawGround(image,dest);
-        public void Dispose() { if (!disposed) { transform.Dispose(); disposed=true; } }
+        public void Dispose() { if (!disposed) { lodChanges.Clear(); transform.Dispose(); disposed=true; } }
         public void Clear(Color color) => Reject("Clear");
         public void DrawLine(Pen pen, float x1, float y1, float x2, float y2) => Reject("DrawLine");
         public void DrawLines(Pen pen, PointF[] points) => Reject("DrawLines");

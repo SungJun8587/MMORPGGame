@@ -78,7 +78,6 @@ namespace GameViewer.Tests
             T.Check(c.HasText("켜짐") && c.HasText("꺼짐"), "on/off flags are shown (duel on, pvp off)");
             m.Update(1200 + (int)AdminWindow.ServerRefreshMs + 50);
             T.Eq(2, src.Asked, "the tab refreshes every two seconds while it is shown");
-            UiButton refresh = null; foreach (UiWidget w in win.Children) { }
             Find(win, "새로 고침").Click(); m.Update(1200 + (int)AdminWindow.ServerRefreshMs + 100);
             T.Eq(3, src.Asked, "the refresh button asks again at once");
             win.Tabs.Selected = 0; win.Tabs.Changed(0); m.Update(20000);

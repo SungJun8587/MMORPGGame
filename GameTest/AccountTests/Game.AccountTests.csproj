@@ -13,15 +13,15 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../GameCommon/Generated/Game.Generated.csproj" />
-    <ProjectReference Include="../../GameCommon/ZoneCommon/Game.ZoneCommon.csproj" />
-    <ProjectReference Include="../../GameCommon/ZoneCore/Game.ZoneCore.csproj" />   <!-- 존 입력 큐(ZoneInboxTests) -->
-    <ProjectReference Include="../../GatewayServer/Game.GatewayServer.csproj" />
-    <ProjectReference Include="../../ZoneServer/Game.ZoneServer.csproj" />   <!-- 존 서버 등록 인증(ZoneAuthTests) -->
-    <ProjectReference Include="../../Persistence/Game.Persistence.csproj" />
-    <ProjectReference Include="../../../Library/Core/Net/Core.Net.csproj" />
-    <ProjectReference Include="../../../Library/Core/Util/Core.Util.csproj" />
-    <ProjectReference Include="../../../GameViewer/Core/GameViewer.Core.csproj" />   <!-- 뷰어 세션(ViewerTests): 뷰어의 계정 패킷이 서버와 맞는지 -->
+    <ProjectReference Include="../../GameServer/GameCommon/Generated/Game.Generated.csproj" />
+    <ProjectReference Include="../../GameServer/GameCommon/ZoneCommon/Game.ZoneCommon.csproj" />
+    <ProjectReference Include="../../GameServer/GameCommon/ZoneCore/Game.ZoneCore.csproj" />   <!-- 존 입력 큐(ZoneInboxTests) -->
+    <ProjectReference Include="../../GameServer/GatewayServer/Game.GatewayServer.csproj" />
+    <ProjectReference Include="../../GameServer/ZoneServer/Game.ZoneServer.csproj" />   <!-- 존 서버 등록 인증(ZoneAuthTests) -->
+    <ProjectReference Include="../../GameServer/Persistence/Game.Persistence.csproj" />
+    <ProjectReference Include="../../Library/Core/Net/Core.Net.csproj" />
+    <ProjectReference Include="../../Library/Core/Util/Core.Util.csproj" />
+    <ProjectReference Include="../../GameViewer/Core/GameViewer.Core.csproj" />   <!-- 뷰어 세션(ViewerTests): 뷰어의 계정 패킷이 서버와 맞는지 -->
   </ItemGroup>
 
 </Project>

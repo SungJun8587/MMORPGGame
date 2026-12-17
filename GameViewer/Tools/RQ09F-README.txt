@@ -1,0 +1,3 @@
+RQ09F - apply after RQ09E. Only LandscapeGround.cs changed.
+Enable existing Diagnostics.EnablePerformanceLog. Look for RQ09F LOD and LANDSCAPE every 5 seconds.
+Counters cumulative per landscape lifetime. GPU pass attempts include probe/rejected passes; deferred attempts can repeat per frame. Promotions count committed first full draws including mandatory chunks, not final screen presentation. Wait samples measure from first observed budget deferral to committed full draw, may include offscreen time; reset on eviction, preview preference or cache change. GPU rejection details remain in RQ04E4 logs. Scale hit ratio is GDI scale cache only; zero when no samples. Peak draw is CPU wall time, not GPU time. No scheduling changes. Windows build/runtime not tested.

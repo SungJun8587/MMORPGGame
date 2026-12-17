@@ -1,0 +1,1 @@
+RQ04F-1: Prioritize completed full-resolution decode jobs intersecting the current view, then nearest center. Existing preview adoption, concurrency, budgets, prefetch and CPU/GPU paths unchanged. Apply after RQ04E4 (LandscapeGround.cs based on RQ04E3D2). Windows build and runtime not tested. Compare pending counts and visible readiness during movement.

@@ -1,0 +1,1 @@
+Apply after RQ04F1. Strict per-region decode priority: visible missing preview, visible preview upgrade, offscreen prefetch. Distance breaks ties. Existing global round robin and reserved slot unchanged. No cancellation or build verification.

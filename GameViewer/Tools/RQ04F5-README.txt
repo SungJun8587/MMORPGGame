@@ -1,0 +1,1 @@
+RQ04F5: apply after F4. Adaptive upload count based on CPU elapsed drain time, soft 2ms cutoff after first attempt, halve on >4ms or EMA >3ms, recover after 8 saturated fast passes. Configured byte/count ceilings unchanged. No GPU timer or whole-frame feedback. One upload may exceed cutoff; oversized images remain rejected. Windows build/runtime not tested.

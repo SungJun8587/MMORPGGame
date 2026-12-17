@@ -1,0 +1,1 @@
+RQ10D: Apply after RQ10C. Zone1 base terrain IDs 1,2,3,4,10 only. Shared mild midtone grading in existing variation loop; opaque pixels only. No landscape image grading or runtime rendering changes. Cache key updated. Windows build and visual/FPS tests pending.

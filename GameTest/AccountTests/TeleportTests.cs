@@ -64,6 +64,8 @@ internal static class TeleportTests
         }
         ConsumableTemplate? cap = cons.Find(1201);
         Program.Check("순간이동 데이터: 1201 은 Teleport 소모품", cap != null && cap.Teleport && cap.CooldownMs == 3000);
+        if (cap == null) return;
+        var cooldownKey = cap.CooldownKey;
 
         RecordingLink link = new RecordingLink();
         FieldZoneConfig cfg = new FieldZoneConfig { MinX = 0, MinY = 0, MaxX = 1000, MaxY = 1000 };
@@ -94,7 +96,7 @@ internal static class TeleportTests
         zone.HandleEnter(S, C, 1);
         ZonePlayer p = (ZonePlayer)zone.FindEntityBase(C)!;
         Vec2 home = p.Pos;
-        void Ready() { p.ItemReadyAt(cap!.CooldownKey) = 0; }
+        void Ready() { p.ItemReadyAt(cooldownKey) = 0; }
         void Reset() { Ready(); Combat(p, 0); }
 
         Tp(S, (byte)TeleportKind.Npc, 1201, 1);
@@ -103,7 +105,7 @@ internal static class TeleportTests
         Tp(S, (byte)TeleportKind.Npc, 1001, 1);
         Program.Check("순간이동 존: 캡슐이 아닌 아이템은 NotUsable(수량 그대로)", link.Last(S).Result == (byte)TeleportResult.NotUsable && p.Inventory.GetCount(1201) == 5);
         Tp(S, (byte)TeleportKind.Npc, 1201, 99);
-        Program.Check("순간이동 존: 모르는 NPC 는 NoTarget, 수량/대기 그대로", link.Last(S).Result == (byte)TeleportResult.NoTarget && p.Inventory.GetCount(1201) == 5 && p.ItemReadyAt(cap!.CooldownKey) == 0);
+        Program.Check("순간이동 존: 모르는 NPC 는 NoTarget, 수량/대기 그대로", link.Last(S).Result == (byte)TeleportResult.NoTarget && p.Inventory.GetCount(1201) == 5 && p.ItemReadyAt(cooldownKey) == 0);
         Tp(S, (byte)TeleportKind.Npc, 1201, 3);
         Program.Check("순간이동 존: 다른 존 NPC 는 NoTarget", link.Last(S).Result == (byte)TeleportResult.NoTarget);
         Tp(S, (byte)TeleportKind.Boss, 1201, 0, 100, 100);
@@ -112,11 +114,11 @@ internal static class TeleportTests
         Program.Check("순간이동 존: 모르는 종류는 NoTarget", link.Last(S).Result == (byte)TeleportResult.NoTarget);
 
         Tp(S, (byte)TeleportKind.Npc, 1201, 2);
-        Program.Check("순간이동 존: 가까운 NPC(10)는 TooClose, 수량/대기/위치 그대로", link.Last(S).Result == (byte)TeleportResult.TooClose && p.Inventory.GetCount(1201) == 5 && p.ItemReadyAt(cap.CooldownKey) == 0 && p.Pos.X == home.X && p.Pos.Y == home.Y);
+        Program.Check("순간이동 존: 가까운 NPC(10)는 TooClose, 수량/대기/위치 그대로", link.Last(S).Result == (byte)TeleportResult.TooClose && p.Inventory.GetCount(1201) == 5 && p.ItemReadyAt(cooldownKey) == 0 && p.Pos.X == home.X && p.Pos.Y == home.Y);
 
         Combat(p, ulong.MaxValue);
         Tp(S, (byte)TeleportKind.Npc, 1201, 1);
-        Program.Check("순간이동 존: 전투 중이면 InCombat, 수량/대기/위치 그대로", link.Last(S).Result == (byte)TeleportResult.InCombat && p.Inventory.GetCount(1201) == 5 && p.ItemReadyAt(cap.CooldownKey) == 0 && p.Pos.X == home.X);
+        Program.Check("순간이동 존: 전투 중이면 InCombat, 수량/대기/위치 그대로", link.Last(S).Result == (byte)TeleportResult.InCombat && p.Inventory.GetCount(1201) == 5 && p.ItemReadyAt(cooldownKey) == 0 && p.Pos.X == home.X);
         Combat(p, 0);
 
         StatusTemplate? stun = heroes.FindStatus(7);
@@ -125,7 +127,7 @@ internal static class TeleportTests
         {
             zone.ApplyStatus(p, stun, p);
             Tp(S, (byte)TeleportKind.Npc, 1201, 1);
-            Program.Check("순간이동 존: 기절 중이면 Disabled, 수량/대기/위치 그대로", link.Last(S).Result == (byte)TeleportResult.Disabled && p.Inventory.GetCount(1201) == 5 && p.ItemReadyAt(cap.CooldownKey) == 0 && p.Pos.X == home.X);
+            Program.Check("순간이동 존: 기절 중이면 Disabled, 수량/대기/위치 그대로", link.Last(S).Result == (byte)TeleportResult.Disabled && p.Inventory.GetCount(1201) == 5 && p.ItemReadyAt(cooldownKey) == 0 && p.Pos.X == home.X);
         }
 
         Reset();
@@ -140,11 +142,11 @@ internal static class TeleportTests
         ZcTeleportRes r = link.Last(S2);
         Program.Check("순간이동 존: 성공하면 줄어든 가방 현황이 따라온다(뷰어 캡슐 개수 갱신)", link.Count(S2, ItemPacketType.Inventory) == invBefore + 1 && link.LastInventory(S2).Counts.Length > 0 && Array.IndexOf(link.LastInventory(S2).ItemIds, 1201u) >= 0 && link.LastInventory(S2).Counts[Array.IndexOf(link.LastInventory(S2).ItemIds, 1201u)] == 1);
         float dx = q.Pos.X - 700f, dy = q.Pos.Y - 500f, d = MathF.Sqrt(dx * dx + dy * dy);
-        Program.Check("순간이동 존: 멀리 있는 NPC 곁으로 간다(2.4 둘레), 캡슐 1개 소모, 재사용 대기 시작", r.Result == 0 && r.Remaining == 1 && q.Inventory.GetCount(1201) == 1 && d >= 2.3f && d <= 5.0f && r.ItemId == 1201 && q.ItemReadyAt(cap.CooldownKey) > 0);
+        Program.Check("순간이동 존: 멀리 있는 NPC 곁으로 간다(2.4 둘레), 캡슐 1개 소모, 재사용 대기 시작", r.Result == 0 && r.Remaining == 1 && q.Inventory.GetCount(1201) == 1 && d >= 2.3f && d <= 5.0f && r.ItemId == 1201 && q.ItemReadyAt(cooldownKey) > 0);
         int n = link.Count(S2);
         Tp(S2, (byte)TeleportKind.Npc, 1201, 1);
         Program.Check("순간이동 존: 바로 또 쓰면 Cooldown(남은 시간 안내), 수량 그대로", link.Last(S2).Result == (byte)TeleportResult.Cooldown && link.Last(S2).CooldownMs > 0 && link.Count(S2) == n + 1 && q.Inventory.GetCount(1201) == 1);
-        q.ItemReadyAt(cap.CooldownKey) = 0;
+        q.ItemReadyAt(cooldownKey) = 0;
         Tp(S2, (byte)TeleportKind.Npc, 1201, 1);
         Program.Check("순간이동 존: 이미 도착한 곳(가까움)은 TooClose, 수량 그대로", link.Last(S2).Result == (byte)TeleportResult.TooClose && q.Inventory.GetCount(1201) == 1);
         Tp(S2, (byte)TeleportKind.Npc, 1201, 2);
@@ -159,7 +161,7 @@ internal static class TeleportTests
         zone.SetGateLinks(new List<ZoneGateLink> { new ZoneGateLink { Edge = 'E', Pos = 500, Width = 24, TargetZone = zone.ZoneId + 1 } }, 0, 0, 1000, 1000);
         uint keeper = 0x40000000u + zone.ZoneId * 16u;
         q.Inventory.TryAdd(1201, 1, out _);
-        q.ItemReadyAt(cap.CooldownKey) = 0;
+        q.ItemReadyAt(cooldownKey) = 0;
         Tp(S2, (byte)TeleportKind.Npc, 1201, keeper + 1);
         Program.Check("순간이동 존: 없는 관문 순번의 문지기는 NoTarget, 수량 그대로", link.Last(S2).Result == (byte)TeleportResult.NoTarget && q.Inventory.GetCount(1201) == 1);
         Tp(S2, (byte)TeleportKind.Npc, 1201, 0x40000000u + (zone.ZoneId + 1) * 16u);

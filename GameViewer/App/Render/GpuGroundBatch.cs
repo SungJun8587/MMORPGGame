@@ -23,7 +23,7 @@ namespace GameViewer.App.Render
         internal long Drawn { get; private set; }
         internal long Deferred { get; private set; }
 
-        internal string CacheReport => $"cacheBytes={cache.Bytes} hits={cache.Hits} misses={cache.Misses} uploads={cache.Uploads} evictions={cache.Evictions} deferrals={cache.Deferrals}";
+        internal string CacheReport => $"cacheBytes={cache.Bytes} hits={cache.Hits} misses={cache.Misses} uploads={cache.Uploads} evictions={cache.Evictions} deferrals={cache.Deferrals} pending={cache.Pending}";
         internal GpuGroundBatch(long limitBytes = 128L * 1024 * 1024, long uploadBytes = 8L * 1024 * 1024, int maxUploads = 2)
         {
             domain = GpuTextureDomain.CaptureCurrent()
@@ -87,8 +87,13 @@ namespace GameViewer.App.Render
         {
             Check();
             if (!active) return;
-            batch.End();
-            active = false;
+            try
+            {
+                batch.End();
+                Gl.BindTexture(Gl.TEXTURE_2D, 0);
+                cache.DrainUploads();
+            }
+            finally { active = false; }
         }
 
         public void Dispose()

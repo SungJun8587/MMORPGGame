@@ -142,13 +142,17 @@ namespace GameViewer.App.Render
                         id => { token.ThrowIfCancellationRequested(); return pixels.TryGetValue(id, out var p) ? p : null; }, tilePx);
                     SmoothEasternShore(map, cx, cy, tilePx, result, id => pixels.TryGetValue(id, out var p) ? p : null);
                     token.ThrowIfCancellationRequested();
+                    ApplyTerrainVariation(map, cx, cy, tilePx, result);
+                    ApplyRoadShoulder(map, cx, cy, tilePx, result, id => pixels.TryGetValue(id, out var p) ? p : null);
+                    ApplyVillageMaterialTransition(map, cx, cy, tilePx, result, id => pixels.TryGetValue(id, out var p) ? p : null);
+                    token.ThrowIfCancellationRequested();
                     return result;
                 }
                 if (!disk) return BakePixels();
                 if (!_terrainDiskKeyReady)
                 {
                     try { _terrainDiskKey = TerrainDiskCache.Fingerprint(map, pixels, tilePx);
-                        if (map.ZoneId == 1 && _terrainDiskKey != null) _terrainDiskKey += "_wv14b5"; }
+                        if (map.ZoneId == 1 && _terrainDiskKey != null) _terrainDiskKey += "_wv14b5_rq10f"; }
                     catch (Exception) { _terrainDiskKey = null; }
                     _terrainDiskKeyReady = true;
                 }
@@ -850,6 +854,12 @@ namespace GameViewer.App.Render
                                 // Finer spring vegetation and dirt detail, without changing world tile size.
                                 // Use an integer repeat so both opposite edges retain the same phase.
                                 int repeat = _map.ZoneId == 1 && (id == 1 || id == 2 || id == 3) ? 2 : 1;
+                                // RQ07B: preserve more source detail in HQ grass/meadow.
+                                // Keep the original density for dirt, low-res and small sprites.
+                                if (_map.ZoneId == 1 && tp >= 64 && r.W >= tp && r.H >= tp &&
+                                    ((id == 1 && d.Sprite == "tile_s_grass") ||
+                                     (id == 2 && d.Sprite == "tile_s_meadow")))
+                                    repeat = 1;
                                 int cell = tp / repeat;
                                 for (int iy = 0; iy < repeat; ++iy)
                                     for (int ix = 0; ix < repeat; ++ix)
@@ -938,10 +948,300 @@ namespace GameViewer.App.Render
             }
         }
 
+        // RQ07C: continuous world-space tonal variation, baked once at every LOD.
+        // RQ10D: subtle shared spring palette, preserving texture contrast.
+        private static int GradeSpringTerrain(int c, ushort id)
+        {
+            if ((uint)c >> 24 != 255u) return c;
+            float r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+            float l = .2126f * r + .7152f * g + .0722f * b;
+            float mid = 4f * (l / 255f) * (1f - l / 255f);
+            float strength = id == 1 || id == 2 ? .45f : .75f;
+            float w = mid * strength;
+            // Slightly compress midtone contrast and excessive saturation.
+            float tone = (112f - l) * .045f * w;
+            float sat = .035f * w;
+            return unchecked((int)0xff000000) |
+                (Math.Clamp((int)MathF.Round(r + (l-r)*sat + tone + 1.5f*w), 0, 255) << 16) |
+                (Math.Clamp((int)MathF.Round(g + (l-g)*sat + tone + 1.0f*w), 0, 255) << 8) |
+                Math.Clamp((int)MathF.Round(b + (l-b)*sat + tone - 1.5f*w), 0, 255);
+        }
+
+        // RQ10E: bound the combined variation and grading relative to the original pixel.
+        private static int LimitTerrainDetail(int original, int graded, int limit)
+        {
+            int result = original & unchecked((int)0xff000000);
+            for (int shift = 0; shift <= 16; shift += 8)
+            {
+                int a = (original >> shift) & 255;
+                int b = (graded >> shift) & 255;
+                result |= (a + Math.Clamp(b - a, -limit, limit)) << shift;
+            }
+            return result;
+        }
+
+        private static void ApplyTerrainVariation(MapFile map, int cx, int cy, int tp, int[] pixels)
+        {
+            if (map.ZoneId != 1 || tp <= 0) return;
+            int n = MapBaker.ChunkTiles, side = n * tp;
+            if (pixels == null || pixels.Length != side * side) return;
+            var xs = new float[side];
+            var ys = new float[side];
+            var detailX = new float[side];
+            var detailY = new float[side];
+            // RQ10B: continuous, non-axis-aligned patch colour field.
+            var patchX = new float[side];
+            var patchY = new float[side];
+            var patchX2 = new float[side];
+            var patchY2 = new float[side];
+            // RQ10F: filter the procedural signal at the baked pixel footprint.
+            // Keep macro/tint fields identical across preview and full resolutions.
+            float footprint = map.TileSize / (float)tp;
+            float MicroGain(float frequency)
+            {
+                float phase = frequency * footprint;
+                if (!float.IsFinite(phase) || phase <= 0f) return 0f;
+                // Fade between four and two samples per cycle, before aliasing.
+                float t = Math.Clamp((MathF.PI - phase) / (MathF.PI * .5f), 0f, 1f);
+                float guard = t * t * (3f - 2f * t);
+                float half = phase * .5f;
+                return guard * (half < .0001f ? 1f : MathF.Sin(half) / half);
+            }
+            float gainX1 = .65f * MicroGain(5.3f), gainX2 = .35f * MicroGain(9.1f);
+            float gainY1 = .65f * MicroGain(4.7f), gainY2 = .35f * MicroGain(8.3f);
+            float detailWeight = Math.Clamp((tp - 8f) / 24f, 0f, 1f);
+            for (int i = 0; i < side; i++)
+            {
+                float wx = (cx * n + (i + .5f) / tp) * map.TileSize;
+                float wy = (cy * n + (i + .5f) / tp) * map.TileSize;
+                float ax = wx * .43f + .65f * MathF.Sin(wx * .19f);
+                float ay = wy * .31f + .55f * MathF.Sin(wy * .23f);
+                patchX[i] = MathF.Sin(ax);
+                patchX2[i] = MathF.Cos(ax);
+                patchY[i] = MathF.Cos(ay);
+                patchY2[i] = MathF.Sin(ay);
+                xs[i] = MathF.Sin(wx * .083f) + .35f * MathF.Sin(wx * .217f + .7f);
+                ys[i] = MathF.Sin(wy * .071f + 1.3f) + .35f * MathF.Sin(wy * .193f);
+                // RQ10A: bounded, world-aligned micro contrast; no per-pixel trig.
+                detailX[i] = gainX1 * MathF.Sin(wx * 5.3f + .8f) + gainX2 * MathF.Sin(wx * 9.1f);
+                detailY[i] = gainY1 * MathF.Sin(wy * 4.7f + 1.7f) + gainY2 * MathF.Sin(wy * 8.3f);
+            }
+            // RQ10C: keep road detail within its own material, including across chunks.
+            ushort Material(int x, int y) => x >= 0 && y >= 0 && x < map.Width && y < map.Height
+                ? map.TileAt(x, y) : (ushort)0;
+            bool Same(ushort id, int x, int y)
+            {
+                ushort other = Material(x, y);
+                return id == 1 || id == 2 ? other == 1 || other == 2 : other == id;
+            }
+            for (int ty = 0; ty < n; ty++)
+            for (int tx = 0; tx < n; tx++)
+            {
+                int mx = cx * n + tx, my = cy * n + ty;
+                ushort id = Material(mx, my);
+                bool grass = id == 1 || id == 2;
+                if (!grass && id != 3 && id != 4 && id != 10) continue;
+                // Material profile: resolve once per tile, not once per pixel.
+                float materialStrength = id == 2 ? 1f : .65f;
+                float macroStrength = grass ? .035f : id == 3 ? .028f : .018f;
+                float microStrength = id == 1 ? .020f : id == 2 ? .025f :
+                    id == 3 ? .022f : id == 10 ? .012f : .010f;
+                float tintStrength = id == 3 ? .018f : id == 10 ? .012f : .008f;
+                int detailLimit = id == 1 ? 14 : id == 2 ? 18 : id == 3 ? 14 : id == 10 ? 10 : 8;
+                bool left = Same(id, mx - 1, my), right = Same(id, mx + 1, my);
+                bool top = Same(id, mx, my - 1), bottom = Same(id, mx, my + 1);
+                for (int y = 0; y < tp; y++)
+                for (int x = 0; x < tp; x++)
+                {
+                    float u = (x + .5f) / tp, v = (y + .5f) / tp;
+                    float edge = Math.Min(Math.Min(left ? 1f : u * 4f, right ? 1f : (1f-u)*4f),
+                        Math.Min(top ? 1f : v*4f, bottom ? 1f : (1f-v)*4f));
+                    edge = Math.Clamp(edge, 0f, 1f);
+                    edge = edge * edge * (3f - 2f * edge);
+                    int px = tx * tp + x, py = ty * tp + y;
+                    int i = py * side + px, c = pixels[i];
+                    if ((uint)c >> 24 != 255u) continue;
+                    int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+                    if (!grass)
+                    {
+                        // Preserve existing stone joints and dirt texture; modulate only colour.
+                        float macro = xs[px] * ys[py];
+                        float micro = detailWeight * detailX[px] * detailY[py];
+                        float fieldRoad = patchX[px] * patchY[py] + patchX2[px] * patchY2[py];
+                        float tone = 1f + edge * (macroStrength * macro + microStrength * micro);
+                        float tint = edge * fieldRoad * tintStrength;
+                        pixels[i] = unchecked((int)0xff000000) |
+                            (Math.Clamp((int)MathF.Round(r * tone * (1f + (id == 10 ? -tint : tint))), 0, 255) << 16) |
+                            (Math.Clamp((int)MathF.Round(g * tone * (1f + (id == 10 ? tint : 0f))), 0, 255) << 8) |
+                            Math.Clamp((int)MathF.Round(b * tone * (1f - tint)), 0, 255);
+                        pixels[i] = LimitTerrainDetail(c, GradeSpringTerrain(pixels[i], id), detailLimit);
+                        continue;
+                    }
+                    if (g <= r || g <= b)
+                    {
+                        pixels[i] = LimitTerrainDetail(c, GradeSpringTerrain(c, id), detailLimit);
+                        continue;
+                    }
+                    float k = 1f + (macroStrength * xs[px] * ys[py] + microStrength * detailWeight * detailX[px] * detailY[py]) * edge;
+                    // Soft irregular warm/cool patches, preserving the original texture.
+                    float field = patchX[px] * patchY[py] + patchX2[px] * patchY2[py];
+                    float patch = field * (.65f + .35f * field * field) * edge * materialStrength;
+                    pixels[i] = unchecked((int)0xff000000) |
+                        (Math.Clamp((int)MathF.Round(r*k*(1f + .045f*patch)),0,255)<<16) |
+                        (Math.Clamp((int)MathF.Round(g*k*(1f + .012f*patch)),0,255)<<8) |
+                        Math.Clamp((int)MathF.Round(b*k*(1f - .035f*patch)),0,255);
+                    pixels[i] = LimitTerrainDetail(c, GradeSpringTerrain(pixels[i], id), detailLimit);
+                }
+            }
+        }
+
+
+        // RQ08A: bake a narrow irregular road shoulder on grass tiles only.
+        private static void ApplyRoadShoulder(MapFile map, int cx, int cy, int tp,
+            int[] pixels, Func<ushort, int[]> provider)
+        {
+            if (map.ZoneId != 1 || tp <= 0 || pixels == null) return;
+            int n = MapBaker.ChunkTiles, side = n * tp;
+            if (pixels.Length != side * side) return;
+            bool Road(int x, int y) => x >= 0 && y >= 0 &&
+                x < map.Width && y < map.Height && map.TileAt(x, y) == 4;
+            int[] stone = null;
+            for (int ty = 0; ty < n; ty++)
+            for (int tx = 0; tx < n; tx++)
+            {
+                int mx = cx * n + tx, my = cy * n + ty;
+                if (mx < 0 || my < 0 || mx >= map.Width || my >= map.Height) continue;
+                ushort id = map.TileAt(mx, my);
+                if (id != 1 && id != 2) continue;
+                bool left = Road(mx-1,my), right = Road(mx+1,my);
+                bool top = Road(mx,my-1), bottom = Road(mx,my+1);
+                if (!left && !right && !top && !bottom) continue;
+                if (stone == null) stone = provider(4);
+                if (stone == null || stone.Length != tp * tp) return;
+                var wxWidth = new float[tp];
+                var wyWidth = new float[tp];
+                for (int j = 0; j < tp; j++)
+                {
+                    float wx = (mx + (j+.5f)/tp)*map.TileSize;
+                    float wy = (my + (j+.5f)/tp)*map.TileSize;
+                    wxWidth[j] = .20f + .05f*MathF.Sin(wx*2.1f) + .025f*MathF.Sin(wx*5.3f);
+                    wyWidth[j] = .20f + .05f*MathF.Sin(wy*2.1f) + .025f*MathF.Sin(wy*5.3f);
+                }
+                for (int y = 0; y < tp; y++)
+                for (int x = 0; x < tp; x++)
+                {
+                    float u = (x+.5f)/tp, v = (y+.5f)/tp;
+                    float q = 0f;
+                    if (left) q = Math.Max(q, 1f-u/wyWidth[y]);
+                    if (right) q = Math.Max(q, 1f-(1f-u)/wyWidth[y]);
+                    if (top) q = Math.Max(q, 1f-v/wxWidth[x]);
+                    if (bottom) q = Math.Max(q, 1f-(1f-v)/wxWidth[x]);
+                    if (q <= 0f) continue;
+                    float w = .35f*q*q*(3f-2f*q);
+                    int i = (ty*tp+y)*side+tx*tp+x;
+                    int c = pixels[i], d = stone[y*tp+x];
+                    if ((uint)c >> 24 != 255u) continue;
+                    int result = unchecked((int)0xff000000);
+                    for (int shift = 0; shift <= 16; shift += 8)
+                    {
+                        int a = (c >> shift)&255, b = (d >> shift)&255;
+                        result |= Math.Clamp((int)MathF.Round(a+(b-a)*w),0,255)<<shift;
+                    }
+                    pixels[i] = result;
+                }
+            }
+        }
+
+        // RQ08B: blend a narrow material shoulder into the receiving tile.
+        // The map remains authoritative; only opaque baked pixels are changed.
+        private static void ApplyVillageMaterialTransition(MapFile map, int cx, int cy, int tp,
+            int[] pixels, Func<ushort, int[]> provider)
+        {
+            if (map.ZoneId != 1 || tp <= 0 || pixels == null) return;
+            int n = MapBaker.ChunkTiles, side = n * tp;
+            if (pixels.Length != side * side) return;
+            ushort At(int x, int y) => x >= 0 && y >= 0 &&
+                x < map.Width && y < map.Height ? map.TileAt(x, y) : (ushort)0;
+            var materials = new Dictionary<ushort, int[]>();
+            var widthsX = new float[side];
+            var widthsY = new float[side];
+            for (int j = 0; j < side; j++)
+            {
+                float wx = (cx*n+(j+.5f)/tp)*map.TileSize;
+                float wy = (cy*n+(j+.5f)/tp)*map.TileSize;
+                widthsX[j] = .19f + .04f*MathF.Sin(wx*1.7f) + .02f*MathF.Sin(wx*4.1f);
+                widthsY[j] = .19f + .04f*MathF.Sin(wy*1.7f) + .02f*MathF.Sin(wy*4.1f);
+            }
+            for (int ty = 0; ty < n; ty++)
+            for (int tx = 0; tx < n; tx++)
+            {
+                int mx = cx*n+tx, my = cy*n+ty;
+                ushort id = At(mx,my);
+                bool grass = id == 1 || id == 2;
+                if (!grass && id != 4) continue;
+                ushort l = At(mx-1,my), r = At(mx+1,my);
+                ushort t = At(mx,my-1), b = At(mx,my+1);
+                // Keep RQ08A road shoulders unchanged.
+                if (grass && (l == 4 || r == 4 || t == 4 || b == 4)) continue;
+                bool Allowed(ushort v) => grass ? v == 3 || v == 8 : v == 10;
+                if (!Allowed(l) && !Allowed(r) && !Allowed(t) && !Allowed(b)) continue;
+                int[] Material(ushort v)
+                {
+                    if (!Allowed(v)) return null;
+                    if (!materials.TryGetValue(v, out var data))
+                    {
+                        data = provider(v);
+                        if (data == null || data.Length != tp*tp) data = null;
+                        materials[v] = data;
+                    }
+                    return data;
+                }
+                var ml = Material(l); var mr = Material(r);
+                var mt = Material(t); var mb = Material(b);
+                if (ml == null && mr == null && mt == null && mb == null) continue;
+                for (int y = 0; y < tp; y++)
+                for (int x = 0; x < tp; x++)
+                {
+                    float u = (x+.5f)/tp, v = (y+.5f)/tp;
+                    float wx = widthsX[tx*tp+x], wy = widthsY[ty*tp+y];
+                    float wl = ml == null ? 0f : Math.Max(0f,1f-u/wy);
+                    float wr = mr == null ? 0f : Math.Max(0f,1f-(1f-u)/wy);
+                    float wt = mt == null ? 0f : Math.Max(0f,1f-v/wx);
+                    float wb = mb == null ? 0f : Math.Max(0f,1f-(1f-v)/wx);
+                    float Smooth(float q) => q*q*(3f-2f*q);
+                    wl=Smooth(wl); wr=Smooth(wr); wt=Smooth(wt); wb=Smooth(wb);
+                    int j = y*tp+x;
+                    int dl = ml == null ? 0 : ml[j], dr = mr == null ? 0 : mr[j];
+                    int dt = mt == null ? 0 : mt[j], db = mb == null ? 0 : mb[j];
+                    if ((uint)dl >> 24 != 255u) wl=0f;
+                    if ((uint)dr >> 24 != 255u) wr=0f;
+                    if ((uint)dt >> 24 != 255u) wt=0f;
+                    if ((uint)db >> 24 != 255u) wb=0f;
+                    float sum = wl+wr+wt+wb;
+                    if (sum <= 0f) continue;
+                    float weight = (grass ? .28f : .20f)*Math.Min(1f,sum);
+                    int i = (ty*tp+y)*side+tx*tp+x, c = pixels[i];
+                    if ((uint)c >> 24 != 255u) continue;
+                    int result = unchecked((int)0xff000000);
+                    for (int shift=0; shift<=16; shift+=8)
+                    {
+                        int original = (c>>shift)&255;
+                        float target = (wl*((dl>>shift)&255)+wr*((dr>>shift)&255)
+                            +wt*((dt>>shift)&255)+wb*((db>>shift)&255))/sum;
+                        result |= Math.Clamp((int)MathF.Round(original+(target-original)*weight),0,255)<<shift;
+                    }
+                    pixels[i]=result;
+                }
+            }
+        }
+
         private Bitmap Bake(int cx, int cy)
         {
             var pixels = MapBaker.BakeChunk(_map, cx, cy, _provider, _terrainTilePx);
             SmoothEasternShore(_map, cx, cy, _terrainTilePx, pixels, _provider);
+            ApplyTerrainVariation(_map, cx, cy, _terrainTilePx, pixels);
+            ApplyRoadShoulder(_map, cx, cy, _terrainTilePx, pixels, _provider);
+            ApplyVillageMaterialTransition(_map, cx, cy, _terrainTilePx, pixels, _provider);
             return BitmapFromPixels(pixels);
         }
 
@@ -976,6 +1276,9 @@ namespace GameViewer.App.Render
                 {
                 var pixels = MapBaker.BakeChunk(_map, cx, cy, PreviewPixels, PreviewTilePx);
                 SmoothEasternShore(_map, cx, cy, PreviewTilePx, pixels, PreviewPixels);
+                ApplyTerrainVariation(_map, cx, cy, PreviewTilePx, pixels);
+                ApplyRoadShoulder(_map, cx, cy, PreviewTilePx, pixels, PreviewPixels);
+                ApplyVillageMaterialTransition(_map, cx, cy, PreviewTilePx, pixels, PreviewPixels);
                 _previewChunks[key] = b = new Baked { Bmp = BitmapFromPixels(pixels, PreviewTilePx) };
             }
             b.Used = _tick;

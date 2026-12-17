@@ -25,8 +25,30 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        try { return Run(args); }
+        catch (Exception ex)
+        {
+            string? log = ErrorLog.Write(ex);
+            Console.Error.WriteLine(ex);
+            if (log != null) Console.Error.WriteLine("Error log: " + log);
+            if (args.Length == 0 || !args[0].StartsWith("--", StringComparison.Ordinal) || args[0] == "--explore")
+                try { System.Windows.Forms.MessageBox.Show(ex.Message + (log == null ? "" : "\n" + log), "GameTool error"); } catch { }
+            return 1;
+        }
+    }
+
+    private static int Run(string[] args)
+    {
+        if (args.Length == 1 && (args[0] == "--help" || args[0] == "-h"))
+        {
+            Console.WriteLine("GameTool [map.json [GameData [zone id]]]");
+            Console.WriteLine("GameTool --explore <map.json> [GameData]");
+            Console.WriteLine("Commands: --sample, --atlas, --compile-landscape, --export-worldmap");
+            return 0;
+        }
         if (args.Length == 0)
         {
+            System.Windows.Forms.Application.SetUnhandledExceptionMode(System.Windows.Forms.UnhandledExceptionMode.ThrowException);
             System.Windows.Forms.Application.EnableVisualStyles();
             System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
             System.Windows.Forms.Application.Run(new Game.Tool.ToolHome());
@@ -56,10 +78,18 @@ public static class Program
         if (explore && !File.Exists(path)) { Console.WriteLine("Map not found: " + path); return 2; }
         string? dataDir = args.Length >= 2 ? Path.GetFullPath(args[1]) : null;
         MapFile? map;
+        bool recovered = false;
         if (File.Exists(path))
         {
             map = MapIo.Load(path, out string err);
-            if (map == null) { Console.WriteLine("cannot open " + path + ": " + err); return 1; }
+            if (map == null || !MapRecovery.Valid(map, 0))
+            {
+                if (explore) { Console.WriteLine("cannot open " + path + ": " + err); return 1; }
+                try { map = MapRecovery.Choose(path, 0, false); }
+                catch (Exception ex) { Console.WriteLine("Recovery failed: " + ex.Message); return 1; }
+                if (map == null) { Console.WriteLine("cannot open " + path + ": " + err); return 1; }
+                recovered = true;
+            }
         }
         else
         {
@@ -78,23 +108,15 @@ public static class Program
         }
         string atlas = Path.Combine(Path.GetDirectoryName(path) ?? ".", "Atlas.json");
         if (!File.Exists(atlas)) atlas = Path.Combine(Game.MapCore.MapAssetPaths.Resolve(Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(path))) ?? "."), "Atlas.json");
-        bool recovered = false;
-        try
+        if (!recovered)
         {
-            string? snapshot = MapRecovery.Latest(path);
-            if (snapshot != null && System.Windows.Forms.MessageBox.Show(
-                "A newer recovery snapshot exists:\n" + snapshot + "\nOpen it without overwriting the original?",
-                "Map recovery", System.Windows.Forms.MessageBoxButtons.YesNo,
-                System.Windows.Forms.MessageBoxIcon.Question, System.Windows.Forms.MessageBoxDefaultButton.Button2)
-                == System.Windows.Forms.DialogResult.Yes)
+            try
             {
-                var candidate = MapIo.Load(snapshot, out string recoveryError);
-                if (candidate == null || candidate.ZoneId != map.ZoneId)
-                    System.Windows.Forms.MessageBox.Show("Recovery rejected: " + recoveryError);
-                else { map = candidate; recovered = true; }
+                var candidate = MapRecovery.Choose(path, map.ZoneId, true);
+                if (candidate != null) { map = candidate; recovered = true; }
             }
+            catch (Exception ex) { System.Windows.Forms.MessageBox.Show("Recovery check failed: " + ex.Message); }
         }
-        catch (Exception ex) { System.Windows.Forms.MessageBox.Show("Recovery check failed: " + ex.Message); }
         using (EditorWindow w = new EditorWindow(map, path, dataDir, atlas))
         {
             if (recovered) w.MarkRecovered();

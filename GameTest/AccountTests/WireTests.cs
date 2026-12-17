@@ -4,6 +4,7 @@ using System;
 using Game.Generated;
 using Game.ZoneCommon;
 using Game.ZoneServer;
+using EquipRow = Game.ZoneServer.EquipRow;
 using V = GameViewer.Core.Protocol;
 using VL = GameViewer.Core.Logic;
 

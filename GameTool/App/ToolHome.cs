@@ -15,6 +15,18 @@ internal sealed class ToolHome : Form
     readonly Label status = new() { Dock = DockStyle.Bottom, Height = 32 };
     readonly Label details = new() { Dock = DockStyle.Fill, AutoEllipsis = true };
     readonly Label summary = new() { Dock = DockStyle.Fill };
+    static string SettingsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameTool", "LastGameData.txt");
+    void RememberRoot(string root)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+            string temp = SettingsPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try { File.WriteAllText(temp, root); File.Move(temp, SettingsPath, true); }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
+        }
+        catch (Exception ex) { Console.Error.WriteLine("Settings: " + ex.Message); }
+    }
     Process? child;
     string? loadedRoot;
     public ToolHome()
@@ -99,7 +111,9 @@ internal sealed class ToolHome : Form
         Controls.Add(workspace);
         Controls.Add(status);
         StudioTheme.Apply(this);
-        for(DirectoryInfo? d=new DirectoryInfo(AppContext.BaseDirectory);d!=null;d=d.Parent) { var candidate=Path.Combine(d.FullName,"GameData"); if(Directory.Exists(Path.Combine(candidate,"Maps"))) { data.Text=candidate; break; } }
+        try { if (File.Exists(SettingsPath)) { string saved = File.ReadAllText(SettingsPath).Trim(); if (Directory.Exists(Path.Combine(saved, "Maps"))) data.Text = saved; } }
+        catch (Exception ex) { Console.Error.WriteLine("Settings: " + ex.Message); }
+        for(DirectoryInfo? d=new DirectoryInfo(AppContext.BaseDirectory);d!=null && string.IsNullOrWhiteSpace(data.Text);d=d.Parent) { var candidate=Path.Combine(d.FullName,"GameData"); if(Directory.Exists(Path.Combine(candidate,"Maps"))) { data.Text=candidate; break; } }
         RefreshMaps();
     }
     string SelectedMap() => maps.SelectedItem as string ?? throw new InvalidOperationException("먼저 맵을 선택하세요.");
@@ -113,9 +127,12 @@ internal sealed class ToolHome : Form
             if (string.IsNullOrWhiteSpace(root)) { FilterMaps(); status.Text = "GameData 폴더를 선택하세요."; return; }
             var dir = Path.Combine(root, "Maps");
             if (!Directory.Exists(dir)) { FilterMaps(); status.Text = "GameData 폴더를 선택하세요."; return; }
+            root = Path.GetFullPath(root);
+            dir = Path.Combine(root, "Maps");
             allMaps.AddRange(Directory.EnumerateFiles(dir, "*.map.json").Where(p => !p.EndsWith(".tmp.map.json", StringComparison.OrdinalIgnoreCase)).Select(Path.GetFullPath).OrderBy(p => p, StringComparer.OrdinalIgnoreCase));
             data.Text = root;
             loadedRoot = root;
+            RememberRoot(root);
             FilterMaps();
         }
         catch(Exception ex) { allMaps.Clear(); FilterMaps(); status.Text = ex.Message; }
@@ -159,7 +176,7 @@ internal sealed class ToolHome : Form
             if(Path.GetFileNameWithoutExtension(exe).Equals("dotnet",StringComparison.OrdinalIgnoreCase)) info.ArgumentList.Add(typeof(ToolHome).Assembly.Location);
             if(explore) info.ArgumentList.Add("--explore"); info.ArgumentList.Add(file); info.ArgumentList.Add(Path.GetFullPath(data.Text));
             child=Process.Start(info); status.Text="편집기 실행: "+Path.GetFileName(file);
-        } catch(Exception ex) { status.Text=ex.Message; }
+        } catch(Exception ex) { status.Text=ex.Message; Game.MapEditor.ErrorLog.Write(ex); }
     }
     protected override void Dispose(bool disposing) { if(disposing) child?.Dispose(); base.Dispose(disposing); }
 }
