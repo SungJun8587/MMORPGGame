@@ -76,6 +76,9 @@ public sealed class NetServiceOptions : ISocketServiceOptions
     /// <summary>동시 최대 세션 수. 초과 접속은 즉시 닫는다.</summary>
     public int MaxSessionCount { get; init; } = 1000;
 
+    /// <summary>Inbound TCP server concurrent session cap per remote IP. 0 disables (NAT compatibility).</summary>
+    public int MaxSessionsPerIp { get; init; }
+
     /// <summary>Nagle 알고리즘 비활성화 여부.</summary>
     public bool NoDelay { get; init; } = true;
 
@@ -98,6 +101,9 @@ public sealed class NetServiceOptions : ISocketServiceOptions
     /// 세션당 송신 대기(큐 + 전송 중) 최대 바이트. 넘으면 SendQueueOverflow 로 연결을 끊는다. 0 이하이면 무제한.
     /// </summary>
     public long MaxSendQueueBytes { get; init; } = 16 * 1024 * 1024;
+
+    /// <summary>Service-wide outstanding payload limit; zero disables the limit.</summary>
+    public long MaxTotalSendQueueBytes { get; init; }
 
     /// <summary>
     /// true 이면 데이터가 올 때까지 0바이트 수신으로 대기하고, 도착한 뒤에만 수신 버퍼를 대여한다.

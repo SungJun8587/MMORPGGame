@@ -157,7 +157,7 @@ public abstract partial class FieldZoneBase : Zone
     private Action<ZoneEntity>? _liveFn;
     private readonly Action<ZoneEntity> _playerVisitFn;
     private Action<ZoneEntity>? _playerFn;
-    private readonly List<ulong> _statusScratch = new List<ulong>();                // UpdateStatuses 작업 공간 (순회 중 목록이 바뀌어도 안전하게 ID로 돈다)
+    private readonly List<ZoneEntity> _statusScratch = new List<ZoneEntity>(256);                // UpdateStatuses 작업 공간 (순회 중 목록이 바뀌어도 안전하게 참조 스냅샷으로 돈다)
     private uint _nextProjectileId;                                                 // 투사체 ID 발급기 (0은 쓰지 않는다)
     private readonly List<ZoneEntity> _regenHolders = new List<ZoneEntity>(64);     // 자연 회복 대상 목록 (HpRegen/MpRegen이 있는 엔티티만. 매 회복 주기에 이 목록만 순회)
     private ulong _nextRegenMs;                                                     // 다음 자연 회복 시각 (0이면 첫 호출 때 정한다)
@@ -1291,6 +1291,9 @@ public abstract partial class FieldZoneBase : Zone
     /// </summary>
     private void UpdateMovement(uint dtMs)
     {
+        if (_moving.Count == 0)
+            return;
+
         float dtSec = (float)dtMs * 0.001f;
 
         // 훅에서 예외가 나가도 플래그가 켜진 채 남지 않게 한다(Zone이 예외를 격리하고 틱을 계속 돌린다).

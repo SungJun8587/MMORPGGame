@@ -42,12 +42,16 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
     private int _cols;                  // 가로 셀 수
     private int _rows;                  // 세로 셀 수
     private int _view = 1;              // 시야 반경 (셀 단위)
+    private int _watcherCount;
     private int _entityCount;           // 등록된 엔티티 수
     private bool _dispatching;          // 통지 콜백 실행 중 여부 (재진입 방지)
     private AoiCell<TEntity>?[] _cells = Array.Empty<AoiCell<TEntity>?>();
 
     /// <summary>셀 수 상한. 셀은 처음 쓸 때 만들지만 배열은 미리 잡으므로 상한을 작게 둔다(오설정된 셀 크기를 거부한다).</summary>
     public const long MaxCells = 1L << 20;
+
+    // Keep small empty cells for reuse; release unusually large backing arrays.
+    private const int MaxRetainedEmptyCellCapacity = 64;
 
     /// <summary>
     /// 영역과 셀 크기를 지정해 격자를 구성한다.
@@ -77,6 +81,7 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
 
         _cells = new AoiCell<TEntity>?[(long)_cols * _rows];      // 셀 객체는 처음 쓸 때 만든다(빈 셀이 대부분인 큰 존의 메모리를 아낀다)
         _entityCount = 0;
+        _watcherCount = 0;
         return true;
     }
 
@@ -93,6 +98,7 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
         int cellIdx = CellIndexOf(entity._pos);
         InsertToCell(entity, cellIdx);
         ++_entityCount;
+        if (entity._aoiNode.Watcher) ++_watcherCount;
 
         NotifyCells(entity, cellIdx, -1, true);
         return true;
@@ -110,6 +116,7 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
 
         EraseFromCell(entity);
         --_entityCount;
+        if (entity._aoiNode.Watcher) --_watcherCount;
     }
 
     /// <summary>
@@ -173,6 +180,9 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
     /// <summary>등록된 엔티티 수.</summary>
     public int EntityCount => _entityCount;
 
+    /// <summary>등록된 관찰자 수 (Zone 스레드에서 조회).</summary>
+    public int WatcherCount => _watcherCount;
+
     /// <summary>시야 반경(셀 단위).</summary>
     public int ViewCells => _view;
 
@@ -184,7 +194,7 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
 
     private void ForEachNeighborImpl(ZoneEntity entity, Action<TEntity> fn, bool includeOthers)
     {
-        if (entity._aoiNode.CellIdx < 0)
+        if (entity._aoiNode.CellIdx < 0 || (!includeOthers && _watcherCount == 0))
             return;
 
         int cx = entity._aoiNode.CellIdx % _cols;
@@ -212,7 +222,7 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
 
     private void ForEachInRadiusImpl(Vec2 center, float radius, Action<TEntity> fn, bool includeOthers)
     {
-        if (_cols == 0 || !(radius >= 0.0f) || !float.IsFinite(center.X) || !float.IsFinite(center.Y))
+        if (_cols == 0 || _entityCount == 0 || (!includeOthers && _watcherCount == 0) || !(radius >= 0.0f) || !float.IsFinite(center.X) || !float.IsFinite(center.Y))
             return;
 
         float radiusSq = radius * radius;
@@ -285,7 +295,8 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
     /// <summary>엔티티를 소속 셀에서 O(1)로 제거한다. (마지막 원소와 교체 후 pop)</summary>
     private void EraseFromCell(TEntity entity)
     {
-        AoiCell<TEntity> owner = _cells[entity._aoiNode.CellIdx]!;
+        int cellIdx = entity._aoiNode.CellIdx;
+        AoiCell<TEntity> owner = _cells[cellIdx]!;
         List<TEntity> cell = entity._aoiNode.Watcher ? owner.Watchers : owner.Others;
 
         TEntity last = cell[cell.Count - 1];
@@ -295,6 +306,13 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
 
         entity._aoiNode.CellIdx = -1;
         entity._aoiNode.Slot = AoiNode.InvalidSlot;
+
+        if (owner.Watchers.Count == 0 && owner.Others.Count == 0 &&
+            (owner.Watchers.Capacity > MaxRetainedEmptyCellCapacity ||
+             owner.Others.Capacity > MaxRetainedEmptyCellCapacity))
+        {
+            _cells[cellIdx] = null;
+        }
     }
 
     /// <summary>
@@ -304,6 +322,9 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
     /// <param name="enter">true면 진입 통지, false면 이탈 통지</param>
     private void NotifyCells(TEntity entity, int centerCell, int excludeCell, bool enter)
     {
+        if (!entity._aoiNode.Watcher && _watcherCount == 0)
+            return;
+
         int cx = centerCell % _cols;
         int cy = centerCell / _cols;
         int ex = excludeCell >= 0 ? excludeCell % _cols : 0;

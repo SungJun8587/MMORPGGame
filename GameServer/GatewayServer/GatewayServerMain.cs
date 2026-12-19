@@ -24,6 +24,62 @@ namespace Game.GatewayServer;
 public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
 {
     private int _stopping;
+    private long _packetRateRejected, _byteRateRejected, _nextNetworkDiagnostics;
+
+    private readonly NetworkRateSampler _clientRates = new(), _zoneRates = new();
+    private readonly PacketLatencyHistogram _clientLatency = new(), _zoneLatency = new();
+    private long _clientPackets, _zonePackets;
+    private readonly RuntimeRateSampler _runtimeRates = new();
+
+    private void ReportRuntimeDiagnostics(long now)
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            var sample = RuntimeSample.Capture(process, now);
+            var memory = RuntimeMemory.Capture(process);
+            LogManager.Info("[RuntimeMemory] workingSet={0}, privateBytes={1}, managedBytes={2}, lastGcHeap={3}, lastGcFragmented={4}, lastGcLoh={5}, gcIndex={6}, threads={7}, handles={8}",
+                memory.WorkingSetBytes, memory.PrivateBytes, memory.ManagedBytes, memory.LastGcHeapBytes,
+                memory.LastGcFragmentedBytes, memory.LastGcLohBytes, memory.LastGcIndex, memory.ProcessThreads, memory.Handles);
+            LogManager.Info("[RuntimePool] threads={0}, pending={1}, availableWorkers={2}, availableIo={3}, completed={4}",
+                memory.PoolThreads, memory.PendingWorkItems, memory.AvailableWorkers, memory.AvailableIo, sample.CompletedWorkItems);
+            if (_runtimeRates.TrySample(sample, Environment.ProcessorCount, out var rates))
+                LogManager.Info("[RuntimeRate] cpuPercent={0:F2}, allocBps={1:F1}, gen0={2}, gen1={3}, gen2={4}, completedPerSec={5:F1}",
+                    rates.CpuPercent, rates.AllocationBytesPerSecond, rates.Gen0Delta, rates.Gen1Delta, rates.Gen2Delta, rates.CompletedWorkItemsPerSecond);
+        }
+        catch (Exception ex)
+        {
+            // Optional diagnostics must not terminate the maintenance loop.
+            LogManager.Info("[RuntimeDiagnostics] unavailable: {0}", ex.Message);
+        }
+    }
+
+    private void ReportNetworkCounters()
+    {
+        uint interval = _options.NetworkDiagnosticsIntervalMs;
+        if (interval == 0) return;
+        long now = Environment.TickCount64;
+        if (now < _nextNetworkDiagnostics) return;
+        _nextNetworkDiagnostics = now + Math.Max(1000L, interval);
+        ReportRuntimeDiagnostics(now);
+        ReportNetworkService("client", _clientService, _clientRates, _clientLatency, Interlocked.Read(ref _clientPackets), now);
+        ReportNetworkService("zone", _zoneService, _zoneRates, _zoneLatency, Interlocked.Read(ref _zonePackets), now);
+        LogManager.Info("[Network] packetRateRejected={0}, byteRateRejected={1}",
+            Interlocked.Read(ref _packetRateRejected), Interlocked.Read(ref _byteRateRejected));
+    }
+
+    private static void ReportNetworkService(string role, ServerService? service, NetworkRateSampler sampler, PacketLatencyHistogram histogram, long packets, long now)
+    {
+        if (service == null) return;
+        var c = service.GetCounters();
+        if (sampler.TrySample(now, c, packets, out var r))
+            LogManager.Info("[NetworkRate] role={0}, rxBps={1:F1}, txBps={2:F1}, handlerPps={3:F1}, peakRxBps={4:F1}, peakTxBps={5:F1}, peakPps={6:F1}", role, r.ReceiveBytesPerSecond, r.SendBytesPerSecond, r.PacketsPerSecond, r.PeakReceiveBytesPerSecond, r.PeakSendBytesPerSecond, r.PeakPacketsPerSecond);
+        var h = histogram.Snapshot();
+        LogManager.Info("[NetworkLatency] role={0}, count={1}, p50Us={2}, p95Us={3}, p99Us={4}", role, h.Count, h.P50Us, h.P95Us, h.P99Us);
+        LogManager.Info("[Network] role={0}, active={1}, connected={2}, disconnected={3}, rejected={4}, rxBytes={5}, txBytes={6}, pendingBytes={7}, budgetRejected={8}",
+            role, c.ActiveSessions, c.Connected, c.Disconnected, c.Rejected,
+            c.ReceivedBytes, c.SentBytes, c.PendingSendBytes, c.SendBudgetRejections);
+    }
     private int _ownedSaveCompletions;
     private readonly GatewaySessionIds _sessionIds = new GatewaySessionIds();
 
@@ -31,7 +87,6 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     private int _disconnectingClients;
     private const int MaintenanceTickMs = 500;      // 감시 스레드 틱 간격
 
-    [ThreadStatic] private static List<GatewayClientSession>? t_recipients;
 
     private readonly ZoneRouter _router = new ZoneRouter();
     private readonly ConcurrentDictionary<ulong, GatewayClientSession> _clients = new ConcurrentDictionary<ulong, GatewayClientSession>();      // 클라이언트 세션 ID -> 세션
@@ -44,7 +99,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     private const long SaveWaitMs = 2000;           // 떠난 존의 상태가 도착하기를 기다리는 최대 시간(그 뒤엔 입장 거부)
     private readonly ConcurrentDictionary<ulong, StoredState> _states = new ConcurrentDictionary<ulong, StoredState>();
     private WriteBehindPlayerStore? _store;         // 캐릭터 상태 저장소(없으면 DB 없이 동작). 쓰기는 큐에 넣고 워커가 모아서 내려 쓴다
-    private sealed record PendingAck(GatewayZoneSession Session, ulong ClientId, ulong Epoch, ulong Revision, long Expires);
+    private sealed record PendingAck(GatewayZoneSession Session, ulong ClientId, ulong Epoch, ulong Revision, long Expires, string PayloadHash);
     private readonly ConcurrentDictionary<ulong, PendingAck> _pendingAcks = new();
     private sealed class FinalSave
     {
@@ -54,7 +109,9 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         public int Accepted;
         public int Committed;
         public readonly byte[] Payload;
-        public FinalSave(GatewayZoneSession session, PlayerState state, ReadOnlySpan<byte> payload) { Session = session; State = state; Payload = payload.ToArray(); }
+        public readonly string PayloadHash;
+        public FinalSave(GatewayZoneSession session, PlayerState state, ReadOnlySpan<byte> payload)
+        { Session = session; State = state; Payload = payload.ToArray(); PayloadHash = Convert.ToHexString(PlayerSavePayloadHash.Compute(state)); }
     }
     private readonly ConcurrentDictionary<ulong, FinalSave> _finalSaves = new();
     private sealed record FinalReceipt(GatewayZoneSession Session, ulong Epoch, ulong Revision, long Expires, byte[] Payload);
@@ -261,7 +318,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         _zoneService = zone;
 
         ServerService client = new ServerService(new IPEndPoint(clientIp, options.ClientPort), () => new GatewayClientSession(this),
-            new NetServiceOptions { MaxSessionCount = options.MaxClientSessions, NoDelay = true, KeepAlive = true, MaxSendQueueBytes = options.ClientMaxSendQueueBytes, IdleTimeoutMs = options.ClientIdleTimeoutMs, Logger = new LogManagerNetLogger(NetLogLevel.Warning, "GwClient") });
+            new NetServiceOptions { MaxSessionCount = options.MaxClientSessions, MaxSessionsPerIp = options.ClientMaxSessionsPerIp, NoDelay = true, KeepAlive = true, MaxSendQueueBytes = options.ClientMaxSendQueueBytes, MaxTotalSendQueueBytes = options.ClientMaxTotalSendQueueBytes, IdleTimeoutMs = options.ClientIdleTimeoutMs, Logger = new LogManagerNetLogger(NetLogLevel.Warning, "GwClient") });
         if (!client.Start())
         {
             Stop();
@@ -318,7 +375,13 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
 
         ServerService? client = _clientService;
         _clientService = null;
-        client?.Close();
+        if (client != null)
+        {
+            bool closed = client.Close();
+            var admission = client.GetPeerAdmissionStats();
+            LogManager.Info("Client TCP drain={0}, peer slots={1}, peers={2}, per-IP rejected={3}",
+                closed, admission.ReservedSlots, admission.ActivePeers, admission.Rejected);
+        }
 
         // Keep the zone transport and persistence alive while final snapshots arrive.
         long drainDeadline = Environment.TickCount64 + _options.ShutdownDrainTimeoutMs;
@@ -361,14 +424,18 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         _store = null;
         if (store != null)
         {
-            LogManager.Info("[GatewayServerMain] player store closing. pending={0}, saved={1}, dropped={2}", store.Pending, store.Saved, store.Dropped);
+            LogManager.Info("[GatewayServerMain] player store closing. pending={0}, saved={1}, dropped={2}, capacityRejected={3}, versionRejected={4}, durablePending={5}, replayRetries={6}, receiptCleanupFailures={7}", store.Pending, store.Saved, store.Dropped, store.CapacityRejected, store.VersionRejected, store.JournalDurablePending, store.JournalReplayRetries, store.JournalReceiptCleanupFailures);
             int remaining = (int)Math.Max(0, drainDeadline - Environment.TickCount64);
             if (!store.Flush(remaining) || store.IsFaulted || store.Pending != 0 || store.Dropped != 0)
             {
                 incomplete = true;
                 LogManager.Error("[GatewayServerMain] shutdown persistence drain incomplete. pending={0}, dropped={1}", store.Pending, store.Dropped);
             }
-            store.SaveCommitted -= OnSaveCommitted;
+            if (!string.IsNullOrWhiteSpace(_options.PlayerJournalPath))
+                LogManager.Info("[GatewayServerMain] journal performance before disposal. peakPending={0}, maxQueueWaitMs={1}, flushes={2}, resets={3}, cleanupCalls={4}, cleanupBatches={5}",
+                    store.JournalQueuePeakPending, store.JournalMaxQueueWaitMs, store.JournalDurableFlushes, store.JournalDrainedResets,
+                    store.JournalReceiptCleanupCalls, store.JournalReceiptCleanupBatches);
+            store.SaveCommittedWithPayload -= OnSaveCommitted;
             store.Dispose();
             _pendingAcks.Clear();
             _finalSaves.Clear();
@@ -439,8 +506,15 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
             return false;
         try
         {
-            _store = new WriteBehindPlayerStore(inner, (int)options.SaveFlushIntervalMs, options.SaveBatchSize, journalPath: options.PlayerJournalPath);
-            _store.SaveCommitted += OnSaveCommitted;
+            _store = new WriteBehindPlayerStore(inner, (int)options.SaveFlushIntervalMs, options.SaveBatchSize,
+                journalPath: options.PlayerJournalPath, ownedQueueCapacity: options.JournalSaveQueueCapacity, memoryQueueCapacity: options.MemorySaveMaxPending,
+                journalResetThresholdBytes: options.JournalResetThresholdBytes, journalRecoveryReceiptBatchSize: options.JournalRecoveryReceiptBatchSize);
+            _store.SaveCommittedWithPayload += OnSaveCommitted;
+            if (!string.IsNullOrWhiteSpace(options.PlayerJournalPath))
+                LogManager.Info("[GatewayServerMain] journal recovery complete. saved={0}, retries={1}, cleanupFailures={2}, recoveredTailBytes={3}, startupMs={4}, flushes={5}, resets={6}, cleanupCalls={7}, cleanupBatches={8}",
+                    _store.Saved, _store.JournalReplayRetries, _store.JournalReceiptCleanupFailures, _store.JournalRecoveredTailBytes,
+                    _store.JournalStartupRecoveryMs, _store.JournalDurableFlushes, _store.JournalDrainedResets,
+                    _store.JournalReceiptCleanupCalls, _store.JournalReceiptCleanupBatches);
             return true;
         }
         catch (Exception e)
@@ -491,10 +565,26 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     /// <returns>프로토콜 위반(속도 제한 초과, 알 수 없는 패킷, 크기 부족)이면 false(연결 종료)</returns>
     internal bool OnClientPacket(GatewayClientSession client, ReadOnlySpan<byte> packet)
     {
+        if (_options.NetworkDiagnosticsIntervalMs == 0) return HandleClientPacketMeasured(client, packet);
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { return HandleClientPacketMeasured(client, packet); }
+        finally { _clientLatency.RecordElapsed(start); Interlocked.Increment(ref _clientPackets); }
+    }
+
+    private bool HandleClientPacketMeasured(GatewayClientSession client, ReadOnlySpan<byte> packet)
+    {
         if (packet.Length < 4 || System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(packet) != packet.Length) return false;
         if (!client.AllowPacket(_options.ClientMaxPacketsPerSec))
         {
+            Interlocked.Increment(ref _packetRateRejected);
             LogThrottle.Warning("gw.rate-exceeded", 2000, "[GatewayServerMain] client packet rate exceeded. sessionId={0}", client.ClientSessionId);
+            return false;
+        }
+
+        if (!client.AllowReceiveBytes(_options.ClientMaxReceiveBytesPerSec, packet.Length))
+        {
+            Interlocked.Increment(ref _byteRateRejected);
+            LogThrottle.Warning("gw.byte-rate-exceeded", 2000, "[GatewayServerMain] client receive byte rate exceeded. sessionId={0}", client.ClientSessionId);
             return false;
         }
 
@@ -539,6 +629,14 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
 
     /// <summary>존 서버 패킷 하나를 처리한다. 등록 전에는 등록 요청만 허용한다.</summary>
     internal bool OnZonePacket(GatewayZoneSession session, ReadOnlySpan<byte> packet)
+    {
+        if (_options.NetworkDiagnosticsIntervalMs == 0) return HandleZonePacketMeasured(session, packet);
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { return HandleZonePacketMeasured(session, packet); }
+        finally { _zoneLatency.RecordElapsed(start); Interlocked.Increment(ref _zonePackets); }
+    }
+
+    private bool HandleZonePacketMeasured(GatewayZoneSession session, ReadOnlySpan<byte> packet)
     {
         if (packet.Length < 4 || System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(packet) != packet.Length) return false;
         ZoneServerPacketType type = (ZoneServerPacketType)PacketIO.ReadType(packet);
@@ -973,10 +1071,14 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
                 !ReferenceEquals(node.Session, zoneSession) ||
                 !ReferenceEquals(zoneSession.Node, node))
                 return true;
-            byte[] buffer = ZonePacket.ThreadBuffer;
-            int total = ZonePacket.BuildRelay(ZoneServerPacketType.ZoneRelayToZone, client.ClientSessionId, packet, buffer);
-            if (total > 0)
-                zoneSession.Send(buffer.AsSpan(0, total));
+            if (packet.IsEmpty || packet.Length > Math.Min(ZonePacket.MaxServerPacketBytes, (int)ushort.MaxValue) - ZoneRelayToZone.Size)
+                return false;
+            int size = ZoneRelayToZone.Size + packet.Length;
+            SendBuffer buffer = SendBufferManager.Open(size);
+            int total = ZonePacket.BuildRelay(ZoneServerPacketType.ZoneRelayToZone, client.ClientSessionId, packet, buffer.Buffer);
+            buffer.Close(total);
+            if (total > 0 && !zoneSession.Send(buffer))
+                LogThrottle.Warning("gw.zone-relay-send-failed", 2000, "[GatewayServerMain] zone relay send failed. zoneId={0}", client.ZoneId);
             return true;
         }
     }
@@ -1186,8 +1288,14 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
             return false;
 
         GatewayClientSession? client = FindClient(clientSessionId);
-        if (client != null && client.ZoneId == session.ZoneId)
-            client.Send(payload);
+        if (client != null)
+        {
+            lock (client.ZoneLock)
+            {
+                if (MatchesRelayRoute(client, session))
+                    client.Send(payload);
+            }
+        }
         return true;
     }
 
@@ -1202,27 +1310,31 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         if (count == 0 || payload.Length < PacketIO.HeaderSize || PacketIO.ReadSize(payload) != payload.Length)
             return false;
 
-        List<GatewayClientSession> recipients = t_recipients ??= new List<GatewayClientSession>();
-        recipients.Clear();
+        SendBuffer? shared = null;
         for (int i = 0; i < count; ++i)
         {
             ulong id = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(idsBytes.Slice(i * sizeof(ulong)));
-            if (_clients.TryGetValue(id, out GatewayClientSession? c))
-                recipients.Add(c);
-        }
-
-        // 수신자가 여럿이면 송신 버퍼를 한 번만 만들어 공유한다(확정 후 불변이라 여러 세션에 안전하다).
-        uint zoneId = session.ZoneId;
-        SendBuffer? shared = null;
-        foreach (GatewayClientSession c in recipients)
-        {
-            if (c.ZoneId != zoneId)
+            if (!_clients.TryGetValue(id, out GatewayClientSession? c))
                 continue;
-            shared ??= SendBufferManager.Create(payload);
-            c.Send(shared);
+            lock (c.ZoneLock)
+            {
+                if (!MatchesRelayRoute(c, session))
+                    continue;
+                shared ??= SendBufferManager.Create(payload);
+                c.Send(shared);
+            }
         }
-        recipients.Clear();     // 세션 수명을 이 호출 밖으로 끌고 가지 않는다
         return true;
+    }
+
+    // Caller holds the client's ZoneLock. Preserve pre-confirmation delivery for the existing enter protocol.
+    private bool MatchesRelayRoute(GatewayClientSession client, GatewayZoneSession session)
+    {
+        ZoneNode? node = session.Node;
+        return node != null && session.IsConnected && client.IsConnected &&
+            client.ZoneId == node.ZoneId && client.ZoneSeq == node.Seq &&
+            ReferenceEquals(client.GetZoneSession(), session) &&
+            ReferenceEquals(_router.Find(node.ZoneId), node);
     }
 
     /// <summary>존 서버가 보낸 떠난 플레이어의 상태를 보관하고, 그 상태를 기다리던 입장이 있으면 이어서 처리한다.</summary>
@@ -1327,7 +1439,8 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
 
     private bool HandleStateSave(GatewayZoneSession session, ReadOnlySpan<byte> packet)
     {
-        if (!ZoneStateSave.TryRead(packet, out ZoneStateSave save) || save.State.CharId == 0)
+        if (!ZoneStateSave.TryRead(packet, out ZoneStateSave save) || save.State.CharId == 0 ||
+            (save.State.OwnershipEpoch == 0) != (save.State.SaveRevision == 0))
             return false;
 
         ulong charId = save.State.CharId;
@@ -1391,8 +1504,33 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         if (store != null && save.State.Interim && save.State.OwnershipEpoch != 0 && save.State.SaveRevision != 0 &&
             _chars.TryGetValue(charId, out ulong clientId) && _clients.TryGetValue(clientId, out GatewayClientSession? owner) && ReferenceEquals(owner.GetZoneSession(), session))
         {
-            pending = new PendingAck(session, clientId, save.State.OwnershipEpoch, save.State.SaveRevision, TimeUtil.MonotonicNowMillis() + StateTtlMs);
-            _pendingAcks[charId] = pending;
+            var candidate = new PendingAck(session, clientId, save.State.OwnershipEpoch, save.State.SaveRevision,
+                TimeUtil.MonotonicNowMillis() + StateTtlMs, Convert.ToHexString(PlayerSavePayloadHash.Compute(save.State)));
+            // Do not let a colliding or older request replace the ACK recipient
+            // before the persistence worker has had a chance to reject it.
+            while (true)
+            {
+                if (!_pendingAcks.TryGetValue(charId, out PendingAck? previous))
+                {
+                    if (!_pendingAcks.TryAdd(charId, candidate)) continue;
+                    pending = candidate;
+                    break;
+                }
+                int cmp = candidate.Epoch.CompareTo(previous.Epoch);
+                if (cmp == 0) cmp = candidate.Revision.CompareTo(previous.Revision);
+                if (cmp < 0) return false;
+                if (cmp == 0)
+                {
+                    if (candidate.PayloadHash != previous.PayloadHash || !ReferenceEquals(candidate.Session, previous.Session) ||
+                        candidate.ClientId != previous.ClientId) return false;
+                    // Same request: retain the pending recipient; an eventual commit
+                    // can satisfy either retransmission.
+                    break;
+                }
+                if (!_pendingAcks.TryUpdate(charId, candidate, previous)) continue;
+                pending = candidate;
+                break;
+            }
         }
         if (store != null && !store.Enqueue(save.State))
         {
@@ -1425,14 +1563,14 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     /// 정상 흐름에서는 상태가 오기 전에 다음 입장이 보류되므로 이런 일이 없고, 마감이 지나 상태 없이 입장한 경우에만 생긴다.
     /// 연결이 끊겨 클라이언트가 없거나 아직 어느 존에도 없으면 늘 받는다.
     /// </summary>
-    private void OnSaveCommitted(ZoneStateSaveAck ack)
+    private void OnSaveCommitted(ZoneStateSaveAck ack, string payloadHash)
     {
-        if (_finalSaves.TryGetValue(ack.CharId, out FinalSave? final) && final.State.OwnershipEpoch == ack.OwnershipEpoch && final.State.SaveRevision == ack.SaveRevision)
+        if (_finalSaves.TryGetValue(ack.CharId, out FinalSave? final) && final.State.OwnershipEpoch == ack.OwnershipEpoch && final.State.SaveRevision == ack.SaveRevision && final.PayloadHash == payloadHash)
         {
             Volatile.Write(ref final.Committed, 1);
             return;
         }
-        if (!_pendingAcks.TryGetValue(ack.CharId, out PendingAck? pending) || pending.Epoch != ack.OwnershipEpoch || pending.Revision != ack.SaveRevision)
+        if (!_pendingAcks.TryGetValue(ack.CharId, out PendingAck? pending) || pending.Epoch != ack.OwnershipEpoch || pending.Revision != ack.SaveRevision || pending.PayloadHash != payloadHash)
             return;
         if (!_pendingAcks.TryRemove(new KeyValuePair<ulong, PendingAck>(ack.CharId, pending))) return;
         if (pending.Expires <= TimeUtil.MonotonicNowMillis() || !_chars.TryGetValue(ack.CharId, out ulong clientId) || clientId != pending.ClientId || !_clients.TryGetValue(clientId, out GatewayClientSession? owner) || !ReferenceEquals(owner.GetZoneSession(), pending.Session) || !pending.Session.IsConnected)
@@ -1633,6 +1771,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
             CheckTravel();
             RetryAccountReleases();
             ReportRecoveryDiagnostics();
+            ReportNetworkCounters();
             if (_distributedAdmission) RetryAdmissionLeaves();
         }
     }

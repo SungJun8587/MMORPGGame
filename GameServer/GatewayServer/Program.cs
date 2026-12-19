@@ -20,6 +20,7 @@ public static class Program
         ok &= args.ReadString("client-ip", ref o.ClientBindIp);
         ok &= args.ReadUShort("client-port", ref o.ClientPort, 1, 65535);
         ok &= args.ReadInt("max-clients", ref o.MaxClientSessions, 1, int.MaxValue);
+        ok &= args.ReadInt("client-max-sessions-per-ip", ref o.ClientMaxSessionsPerIp, 0, int.MaxValue);
         ok &= args.ReadString("zone-ip", ref o.ZoneBindIp);
         ok &= args.ReadUShort("zone-port", ref o.ZonePort, 1, 65535);
         ok &= args.ReadInt("max-zones", ref o.MaxZoneSessions, 1, int.MaxValue);

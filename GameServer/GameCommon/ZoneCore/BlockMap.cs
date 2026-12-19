@@ -364,7 +364,7 @@ public sealed class BlockMap
             return false;
 
         List<PathNode> nodes = t_nodes ??= new List<PathNode>();
-        Dictionary<long, int> best = t_best ??= new Dictionary<long, int>();
+        Dictionary<long, int>? best = null;
         long total = (long)_cellsX * _cellsY;
         bool useArray = total <= ArrayBestMaxCells;
         int[]? bestIdx = null;
@@ -387,10 +387,14 @@ public sealed class BlockMap
             bestStamp = t_bestStamp;
             stamp = t_stamp;
         }
+        else
+        {
+            best = t_best ??= new Dictionary<long, int>();
+            best.Clear();
+        }
         List<bool> closed = t_closed ??= new List<bool>();
         PriorityQueue<int, (float F, int Node)> open = t_open ??= new PriorityQueue<int, (float F, int Node)>();
         nodes.Clear();
-        best.Clear();
         closed.Clear();
         open.Clear();
 
@@ -419,7 +423,7 @@ public sealed class BlockMap
                 node = 0;
                 return false;
             }
-            return best.TryGetValue(key, out node);
+            return best!.TryGetValue(key, out node);
         }
 
         void SetBest(long key, int node)
@@ -431,7 +435,7 @@ public sealed class BlockMap
             }
             else
             {
-                best[key] = node;
+                best![key] = node;
             }
         }
 
@@ -528,7 +532,8 @@ public sealed class BlockMap
                     break;
                 }
             }
-            if (useHeight && (!Allowed(pts[i], pts[next]) || !IsSegmentClear(pts[i], pts[next])))
+            // Even adjacent waypoints must be validated: actual endpoints may differ from cell centers.
+            if (next == i + 1 && (!IsSegmentClear(pts[i], pts[next]) || !Allowed(pts[i], pts[next])))
             { path.Clear(); return false; }
             path.Add(pts[next]);
             i = next;

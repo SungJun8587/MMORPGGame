@@ -52,6 +52,21 @@ public sealed class BlockingTaskQueue<T>
         }
     }
 
+    /// <summary>큐 공간을 기다리지 않는다. 포화, 생산 종료 또는 정지 시 false. 큐 락 획득은 필요하다.</summary>
+    public bool TryPush(T item)
+    {
+        lock (_gate)
+        {
+            if (_stopped || _producerDone ||
+                (_maxQueueSize > 0 && _queue.Count >= _maxQueueSize))
+                return false;
+
+            _queue.Enqueue(item);
+            WakeConsumers(1);
+            return true;
+        }
+    }
+
     public bool PushBatch(IReadOnlyList<T> items)
     {
         if (items.Count == 0)

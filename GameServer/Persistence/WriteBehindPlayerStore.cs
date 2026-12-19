@@ -26,10 +26,24 @@ public sealed class WriteBehindPlayerStore : IDisposable
     private readonly Channel<JournalRequest>? _journalQueue;
     private readonly Task? _journalPump;
     private readonly int _shutdownTimeoutMs;
+    private readonly int _journalQueueCapacity;
+    public const int DefaultMemoryQueueCapacity = 8192;
+    public const int DefaultJournalQueueCapacity = 256;
+    public const int DefaultJournalResetThresholdBytes = 1024 * 1024;
+    public const int MaxJournalResetThresholdBytes = 8 * 1024 * 1024;
+    public const int DefaultJournalRecoveryReceiptBatchSize = 64;
+    private readonly int _journalResetThresholdBytes;
+    private readonly int _journalRecoveryReceiptBatchSize;
+    private static readonly Func<PlayerState, PlayerState> SnapshotFactory = PlayerStateCopy.Clone;
     private readonly int _journalOutageRetries;
     private readonly int _journalRetryBackoffMs;
     private int _asyncPending;
-    private sealed record JournalRequest(PlayerState State, Guid TransferId, bool Release, TaskCompletionSource<bool> Completion);
+    private sealed record JournalRequest(PlayerState State, Guid TransferId, bool Release, TaskCompletionSource<bool> Completion, long AdmittedAt);
+    private int _journalQueuePeakPending;
+    private long _journalLastQueueWaitMs, _journalMaxQueueWaitMs;
+    public int JournalQueuePeakPending => Volatile.Read(ref _journalQueuePeakPending);
+    public long JournalLastQueueWaitMs => Interlocked.Read(ref _journalLastQueueWaitMs);
+    public long JournalMaxQueueWaitMs => Interlocked.Read(ref _journalMaxQueueWaitMs);
     public int AsyncJournalPending => Volatile.Read(ref _asyncPending);
     // Compatibility alias; now includes ordinary journal requests.
     public int AsyncOwnedPending => AsyncJournalPending;
@@ -41,13 +55,41 @@ public sealed class WriteBehindPlayerStore : IDisposable
     private readonly IPlayerStore _inner;
     private readonly WriteBehindWorker<ulong, PlayerState>? _worker;
     private long _journalFailedRequests;
+    private long _journalReplayRetries;
+    private long _journalReceiptCleanupFailures;
+    private long _journalReceiptCleanupCalls, _journalReceiptCleanupBatches;
+    public long JournalReceiptCleanupCalls => Interlocked.Read(ref _journalReceiptCleanupCalls);
+    public long JournalReceiptCleanupBatches => Interlocked.Read(ref _journalReceiptCleanupBatches);
+    public long JournalDurableFlushes => _journal?.DurableFlushes ?? 0;
+    public long JournalDrainedResets => _journal?.DrainedResets ?? 0;
+    public long JournalStartupRecoveryMs { get; }
+    public long JournalReplayRetries => Interlocked.Read(ref _journalReplayRetries);
+    public long JournalReceiptCleanupFailures => Interlocked.Read(ref _journalReceiptCleanupFailures);
+    // Unlike Pending, this excludes the not-yet-durable in-memory admission channel.
+    public int JournalDurablePending => _journal?.PendingCount ?? 0;
+    public long JournalRecoveredTailBytes => _journal?.RecoveredTailBytes ?? 0;
+    private long _journalQueueFullRejected;
+    /// <summary>Older or conflicting queued/in-flight versions rejected before copying.</summary>
+    public long VersionRejected => _worker?.VersionRejected ?? 0;
+    /// <summary>Admission rejections due to capacity, not failed commits or cancelled requests.</summary>
+    public long CapacityRejected => (_worker?.Rejected ?? 0) + Interlocked.Read(ref _journalQueueFullRejected);
     private long _journalLastFlushMs;
     private long _journalMaxFlushMs;
     public long JournalFailedRequests => Interlocked.Read(ref _journalFailedRequests);
 
-    public WriteBehindPlayerStore(IPlayerStore inner, int flushIntervalMs = 1000, int batchSize = 100, int maxAttempts = 5, int shutdownTimeoutMs = 10000, int retryBackoffMs = 1000, string journalPath = "", int ownedQueueCapacity = 256, int journalOutageRetries = 5, int journalRetryBackoffMs = 1000)
+    public WriteBehindPlayerStore(IPlayerStore inner, int flushIntervalMs = 1000, int batchSize = 100, int maxAttempts = 5, int shutdownTimeoutMs = 10000, int retryBackoffMs = 1000, string journalPath = "", int ownedQueueCapacity = DefaultJournalQueueCapacity, int journalOutageRetries = 5, int journalRetryBackoffMs = 1000, int memoryQueueCapacity = DefaultMemoryQueueCapacity,
+        int journalResetThresholdBytes = DefaultJournalResetThresholdBytes,
+        int journalRecoveryReceiptBatchSize = DefaultJournalRecoveryReceiptBatchSize)
     {
         if (ownedQueueCapacity <= 0) throw new ArgumentOutOfRangeException(nameof(ownedQueueCapacity));
+        if (memoryQueueCapacity <= 0) throw new ArgumentOutOfRangeException(nameof(memoryQueueCapacity));
+        if (journalResetThresholdBytes < 0 || journalResetThresholdBytes > MaxJournalResetThresholdBytes)
+            throw new ArgumentOutOfRangeException(nameof(journalResetThresholdBytes));
+        if (journalRecoveryReceiptBatchSize < 1 || journalRecoveryReceiptBatchSize > IJournalReceiptBatchCleanupStore.MaxBatchSize)
+            throw new ArgumentOutOfRangeException(nameof(journalRecoveryReceiptBatchSize));
+        _journalResetThresholdBytes = journalResetThresholdBytes;
+        _journalRecoveryReceiptBatchSize = journalRecoveryReceiptBatchSize;
+        _journalQueueCapacity = ownedQueueCapacity;
         if (shutdownTimeoutMs < 0) throw new ArgumentOutOfRangeException(nameof(shutdownTimeoutMs));
         if (journalOutageRetries < 0 || journalOutageRetries > 20) throw new ArgumentOutOfRangeException(nameof(journalOutageRetries));
         if (journalRetryBackoffMs < 1 || journalRetryBackoffMs > 30000) throw new ArgumentOutOfRangeException(nameof(journalRetryBackoffMs));
@@ -57,8 +99,15 @@ public sealed class WriteBehindPlayerStore : IDisposable
         _inner = inner;
         if (!string.IsNullOrWhiteSpace(journalPath))
         {
+            long recoveryStarted = Stopwatch.GetTimestamp();
             _journal = new DurableOperationJournal(journalPath);
-            try { ReplayJournalAsync().GetAwaiter().GetResult(); }
+            try
+            {
+                if (_inner is IJournaledPlayerSaveStore receiptStore)
+                    receiptStore.VerifyJournalStoreAsync(CancellationToken.None).GetAwaiter().GetResult();
+                ReplayJournalAsync(startup: true).GetAwaiter().GetResult();
+                JournalStartupRecoveryMs = (long)Stopwatch.GetElapsedTime(recoveryStarted).TotalMilliseconds;
+            }
             catch { _journal.Dispose(); throw; }
         }
         if (_journal == null)
@@ -66,7 +115,7 @@ public sealed class WriteBehindPlayerStore : IDisposable
             _worker = new WriteBehindWorker<ulong, PlayerState>("PlayerStore",
                 (items, ct) => SaveBatchCheckedAsync(items.Select(kv => kv.Value).ToList(), ct).GetAwaiter().GetResult(),
                 (key, state, ct) => SaveCheckedAsync(state, ct).GetAwaiter().GetResult(),
-                flushIntervalMs, batchSize, maxAttempts, shutdownTimeoutMs, retryBackoffMs, isOutage: IsOutage, compareVersion: PlayerState.CompareVersion);
+                flushIntervalMs, batchSize, maxAttempts, shutdownTimeoutMs, retryBackoffMs, isOutage: IsOutage, compareVersion: PlayerState.CompareVersion, maxPending: memoryQueueCapacity, compatibleEqualVersion: PlayerSavePayloadHash.CompatibleEqualVersion, rejectOlder: true);
         }
         if (_journal != null)
         {
@@ -78,6 +127,8 @@ public sealed class WriteBehindPlayerStore : IDisposable
     // Notification is observational: subscriber failures must not retry a committed write.
     // Runs on the saving thread; subscribers must not block or call Flush/Dispose.
     public event Action<ZoneStateSaveAck>? SaveCommitted;
+    // Local correlation only, not a protocol change. Hash is immutable hex.
+    public event Action<ZoneStateSaveAck, string>? SaveCommittedWithPayload;
     // Live owned requests only; startup replay has no subscribers. Not a durable receipt queue.
     public event Action<ZoneOwnedSaveAck>? OwnedSaveCommitted;
 
@@ -99,8 +150,25 @@ public sealed class WriteBehindPlayerStore : IDisposable
     {
         if (state.OwnershipEpoch == 0 || state.SaveRevision == 0) return;
         Action<ZoneStateSaveAck>? handlers = SaveCommitted;
-        if (handlers == null) return;
+        Action<ZoneStateSaveAck, string>? payloadHandlers = SaveCommittedWithPayload;
+        if (handlers == null && payloadHandlers == null) return;
         ZoneStateSaveAck ack = new ZoneStateSaveAck { CharId = state.CharId, OwnershipEpoch = state.OwnershipEpoch, SaveRevision = state.SaveRevision };
+        if (payloadHandlers != null)
+        {
+            try
+            {
+                string hash = Convert.ToHexString(PlayerSavePayloadHash.Compute(state));
+                foreach (Delegate handler in payloadHandlers.GetInvocationList())
+                {
+                    ++_commitObserverDepth;
+                    try { ((Action<ZoneStateSaveAck, string>)handler)(ack, hash); }
+                    catch (Exception e) { LogManager.Error("[PlayerStore] payload commit observer failed: {0}", e); }
+                    finally { --_commitObserverDepth; }
+                }
+            }
+            catch (Exception e) { LogManager.Error("[PlayerStore] payload commit correlation failed: {0}", e); }
+        }
+        if (handlers == null) return;
         foreach (Delegate handler in handlers.GetInvocationList())
         {
             ++_commitObserverDepth;
@@ -111,9 +179,9 @@ public sealed class WriteBehindPlayerStore : IDisposable
     }
 
     // A rejected version must never be treated as a successful worker or journal write.
-    private void ValidateResult(PlayerState state, PlayerSaveResult result)
+    private void ValidateResult(PlayerState state, PlayerSaveResult result, bool journalOperation = false)
     {
-        bool accepted = result == PlayerSaveResult.Applied || (state.OwnershipEpoch == 0 && state.SaveRevision == 0 && result == PlayerSaveResult.Unchanged) || (state.OwnershipEpoch != 0 && state.SaveRevision != 0 && result == PlayerSaveResult.DuplicateVersion);
+        bool accepted = (journalOperation && result == PlayerSaveResult.DuplicateOperation) || result == PlayerSaveResult.Applied || (state.OwnershipEpoch == 0 && state.SaveRevision == 0 && result == PlayerSaveResult.Unchanged) || (state.OwnershipEpoch != 0 && state.SaveRevision != 0 && result == PlayerSaveResult.DuplicateVersion);
         if (accepted) return;
         Volatile.Write(ref _durableFault, 1);
         throw new InvalidOperationException($"Player save rejected: charId={state.CharId}, epoch={state.OwnershipEpoch}, revision={state.SaveRevision}, result={result}.");
@@ -167,9 +235,16 @@ public sealed class WriteBehindPlayerStore : IDisposable
     public bool Enqueue(PlayerState state)
     {
         RejectObserverReentry();
-        if (state.CharId == 0) throw new ArgumentException("Invalid character snapshot.");
+        PlayerSavePayloadHash.Validate(state);
         if (Volatile.Read(ref _disposed) != 0 || IsFaulted) return false;
-        if (_journal == null) return _worker!.Enqueue(state.CharId, PlayerStateCopy.Clone(state));
+        if (_journal == null)
+        {
+            lock (_asyncGate)
+            {
+                if (_disposed != 0 || IsFaulted) return false;
+                return _worker!.EnqueueSnapshot(state.CharId, state, SnapshotFactory);
+            }
+        }
         return EnqueueJournalAsync(state).GetAwaiter().GetResult();
     }
 
@@ -179,7 +254,7 @@ public sealed class WriteBehindPlayerStore : IDisposable
     {
         RejectObserverReentry();
         ct.ThrowIfCancellationRequested();
-        if (state.CharId == 0) throw new ArgumentException("Invalid character snapshot.");
+        PlayerSavePayloadHash.Validate(state);
         if (_journal == null) throw new NotSupportedException("Journal saves require a durable journal.");
         return SubmitJournalRequest(state, Guid.Empty, false, ct);
     }
@@ -203,14 +278,28 @@ public sealed class WriteBehindPlayerStore : IDisposable
         {
             ct.ThrowIfCancellationRequested();
             if (_disposed != 0 || IsFaulted) return Task.FromResult(false);
+            // Bounded channels support Count. All producers hold _asyncGate and the
+            // reader only removes items, so a free slot cannot be taken by another
+            // producer while this snapshot is cloned. The pump may have one extra
+            // in-flight request beyond the configured channel capacity.
+            if (_journalQueue!.Reader.Count >= _journalQueueCapacity)
+            {
+                Interlocked.Increment(ref _journalQueueFullRejected);
+                return Task.FromResult(false);
+            }
             var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var request = new JournalRequest(PlayerStateCopy.Clone(state), transferId, release, completion);
+            var request = new JournalRequest(PlayerStateCopy.Clone(state), transferId, release, completion, Stopwatch.GetTimestamp());
             Interlocked.Increment(ref _asyncPending);
             if (!_journalQueue!.Writer.TryWrite(request))
             {
                 Interlocked.Decrement(ref _asyncPending);
                 return Task.FromResult(false);
             }
+            // Producers and completion both hold _asyncGate: the peak includes
+            // the in-flight request but excludes rejected admissions.
+            int pending = Volatile.Read(ref _asyncPending);
+            if (pending > _journalQueuePeakPending)
+                Volatile.Write(ref _journalQueuePeakPending, pending);
             return completion.Task;
         }
     }
@@ -221,6 +310,10 @@ public sealed class WriteBehindPlayerStore : IDisposable
         {
             bool result = false;
             long started = Stopwatch.GetTimestamp();
+            long wait = (long)Stopwatch.GetElapsedTime(request.AdmittedAt, started).TotalMilliseconds;
+            Interlocked.Exchange(ref _journalLastQueueWaitMs, wait);
+            if (wait > Interlocked.Read(ref _journalMaxQueueWaitMs))
+                Interlocked.Exchange(ref _journalMaxQueueWaitMs, wait);
             try
             {
                 result = await PersistJournalRequestAsync(request.State, request.TransferId, request.Release).ConfigureAwait(false);
@@ -279,17 +372,8 @@ public sealed class WriteBehindPlayerStore : IDisposable
             if (IsFaulted) return false;
             try
             {
-                // Keep both existing journal formats readable across upgrades.
-                bool owned = transferId != Guid.Empty;
-                byte[] payload = new byte[ZoneStateSave.PacketSize + (owned ? 17 : 0)];
-                if (owned)
-                {
-                    payload[0] = release ? (byte)1 : (byte)0;
-                    transferId.TryWriteBytes(payload.AsSpan(1, 16));
-                }
-                new ZoneStateSave { State = state }.Write(payload.AsSpan(owned ? 17 : 0));
-                _journal.Enqueue(Guid.NewGuid(), payload);
-                await ReplayJournalAsync().ConfigureAwait(false);
+                AppendJournalSnapshot(state, transferId, release);
+                await ReplayJournalAsync(startup: false).ConfigureAwait(false);
                 return true;
             }
             catch (Exception e)
@@ -302,45 +386,176 @@ public sealed class WriteBehindPlayerStore : IDisposable
         finally { _durableGate.Release(); }
     }
 
-    private async Task ReplayOwnedAsync(ReadOnlyMemory<byte> payload, CancellationToken ct)
+    private void AppendJournalSnapshot(PlayerState state, Guid transferId, bool release)
     {
-        byte flag = payload.Span[0];
-        Guid transferId = new Guid(payload.Span.Slice(1, 16));
-        if (flag > 1 || transferId == Guid.Empty || !ZoneStateSave.TryRead(payload.Span.Slice(17), out ZoneStateSave save) || save.State.CharId == 0 || save.State.OwnershipEpoch == 0 || save.State.SaveRevision == 0 || save.State.Interim == (flag == 1))
-            throw new System.IO.InvalidDataException("Invalid owned journal record.");
-        if (_inner is not IDurablePlayerOwnershipStore owned)
-            throw new NotSupportedException("Owned journal requires an ownership store.");
-        ValidateResult(save.State, await owned.SaveOwnedAsync(save.State, transferId, flag == 1, ct).ConfigureAwait(false));
-        // Owned commits must never publish a legacy ACK. The live queue publishes the transfer-aware receipt after replay.
+        byte[] payload = PlayerJournalRecord.Encode(state, transferId, release, _inner is IJournaledPlayerSaveStore);
+        _journal!.Enqueue(Guid.NewGuid(), payload);
     }
 
-    private async Task ReplayJournalAsync()
+    private async Task ReplayJournalAsync(bool startup)
     {
         int failures = 0;
-        while (true)
+        // A zero/zero record has no monotonic fence. On restart (or uncertain
+        // DB result) an absent receipt must not permit reapplying a legacy write.
+        bool legacyProofOnly = startup;
+        // Only startup can batch receipt housekeeping. Live completion keeps
+        // its previous per-request cleanup behavior. Never batch DB effects or ACKs.
+        List<Guid>? cleanupIds = startup && _journalRecoveryReceiptBatchSize > 1 &&
+            _inner is IJournalReceiptBatchCleanupStore ? new List<Guid>(_journalRecoveryReceiptBatchSize) : null;
+        try
         {
-            try
+            while (true)
             {
-                if (!await _journal!.ReplayOneAsync(ReplayEntryAsync).ConfigureAwait(false)) break;
-                Interlocked.Increment(ref _durableSaved);
-                failures = 0;
-            }
-            catch (CircuitOpenException) when (failures < _journalOutageRetries)
-            {
-                // Only explicit circuit rejection is retried. Never append the request again.
-                int ceiling = (int)Math.Min(30000L, (long)_journalRetryBackoffMs << Math.Min(failures++, 20));
-                await Task.Delay(Random.Shared.Next(Math.Max(1, ceiling / 2), ceiling + 1)).ConfigureAwait(false);
+                Guid receiptId = Guid.Empty;
+                Guid headId = Guid.Empty;
+                PlayerState? notify = null;
+                try
+                {
+                    bool replayed = await _journal!.ReplayOneAsync(async (id, payload, ct) =>
+                    {
+                        headId = id;
+                        (PlayerState? state, bool receipt) = await ReplayEntryAsync(id, payload, legacyProofOnly, ct).ConfigureAwait(false);
+                        notify = state;
+                        if (receipt) receiptId = id;
+                    }).ConfigureAwait(false);
+                    if (!replayed) break;
+
+                    // ReplayOneAsync writes and flushes the local ACK before returning.
+                    // Never remove downstream proof before this point, even after DB success.
+                    Interlocked.Increment(ref _durableSaved);
+                    if (notify != null) NotifyCommitted(notify);
+                    if (receiptId != Guid.Empty)
+                    {
+                        if (cleanupIds == null)
+                            await CleanupJournalReceiptAsync(receiptId).ConfigureAwait(false);
+                        else
+                        {
+                            cleanupIds.Add(receiptId);
+                            if (cleanupIds.Count == _journalRecoveryReceiptBatchSize)
+                                await FlushReceiptCleanupBatchAsync(cleanupIds).ConfigureAwait(false);
+                        }
+                    }
+                    failures = 0;
+                    legacyProofOnly = startup;
+                }
+                catch (Exception e) when ((e is CircuitOpenException || e is JournalSaveRetryException) &&
+                    failures < _journalOutageRetries)
+                {
+                    if (e is JournalSaveRetryException retry && retry.MayHaveCommitted)
+                        legacyProofOnly = true;
+                    // Reuse the same persisted operation ID. Local I/O and logical
+                    // conflicts are not retryable. No new journal entry is appended.
+                    Interlocked.Increment(ref _journalReplayRetries);
+                    int ceiling = (int)Math.Min(30000L, (long)_journalRetryBackoffMs << Math.Min(failures++, 20));
+                    LogManager.Warning("[PlayerStore] journal replay retry. operationId={0}, attempt={1}, legacyProofOnly={2}", headId, failures, legacyProofOnly);
+                    await Task.Delay(Random.Shared.Next(Math.Max(1, ceiling / 2), ceiling + 1)).ConfigureAwait(false);
+                }
+                catch (Exception e)
+                {
+                    // Preserve the head and all subsequent records. Never skip a poison record
+                    // or expose a partially recovered server.
+                    LogManager.Error("[PlayerStore] journal recovery blocked. operationId={0}, pending={1}, error={2}", headId, _journal!.PendingCount, e.GetType().Name);
+                    throw;
+                }
             }
         }
-        _journal.TryResetDrained();
+        finally
+        {
+            // On poison records or retry exhaustion, retire only the proven prefix.
+            // The failed head and suffix have never been added to this collection.
+            if (cleanupIds is { Count: > 0 })
+                await FlushReceiptCleanupBatchAsync(cleanupIds).ConfigureAwait(false);
+        }
+        // Avoid a third durable flush for every live save. All record and ACK
+        // flushes above remain unchanged. Startup always reclaims a drained file.
+        _journal!.TryResetDrained(startup ? 0 : _journalResetThresholdBytes);
     }
 
-    private Task ReplayEntryAsync(Guid id, ReadOnlyMemory<byte> payload, CancellationToken ct)
+    private async Task FlushReceiptCleanupBatchAsync(List<Guid> ids)
     {
-        if (payload.Length == ZoneStateSave.PacketSize + 17) return ReplayOwnedAsync(payload, ct);
-        if (!ZoneStateSave.TryRead(payload.Span, out ZoneStateSave save) || save.State.CharId == 0)
-            throw new System.IO.InvalidDataException("Invalid player journal record.");
-        return SaveCheckedAsync(save.State, ct);
+        if (ids.Count == 0) return;
+        int count = ids.Count;
+        Interlocked.Increment(ref _journalReceiptCleanupCalls);
+        Interlocked.Increment(ref _journalReceiptCleanupBatches);
+        try
+        {
+            await ((IJournalReceiptBatchCleanupStore)_inner).ForgetJournalReceiptsAsync(ids, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            // Outcome may be unknown, but all IDs already have a disk ACK.
+            // Count the affected IDs, not only the failed SQL call.
+            Interlocked.Add(ref _journalReceiptCleanupFailures, count);
+            LogManager.Warning("[PlayerStore] journal receipt batch cleanup unconfirmed. count={0}, error={1}", count, e.GetType().Name);
+        }
+        finally { ids.Clear(); }
+    }
+
+    private async Task CleanupJournalReceiptAsync(Guid operationId)
+    {
+        Interlocked.Increment(ref _journalReceiptCleanupCalls);
+        try
+        {
+            await ((IJournaledPlayerSaveStore)_inner).ForgetJournalReceiptAsync(operationId, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            // Cleanup is not part of the commit. Disk ACK already makes this
+            // operation non-replayable in the authoritative journal.
+            Interlocked.Increment(ref _journalReceiptCleanupFailures);
+            LogManager.Warning("[PlayerStore] journal receipt retained. operationId={0}, error={1}", operationId, e.GetType().Name);
+        }
+    }
+
+    private async Task<(PlayerState? Notify, bool Receipt)> ReplayEntryAsync(Guid id, ReadOnlyMemory<byte> payload,
+        bool legacyProofOnly, CancellationToken ct)
+    {
+        PlayerJournalRecord record = PlayerJournalRecord.Decode(payload.Span);
+        PlayerState state = record.State;
+        bool versioned = PlayerSavePayloadHash.IsVersioned(state);
+        bool owned = record.TransferId != Guid.Empty;
+
+        if (record.RequiresReceipt)
+        {
+            if (_inner is not IJournaledPlayerSaveStore receiptStore)
+                throw new NotSupportedException("Journal operation requires a receipt-capable backend.");
+            bool allowApply = versioned || !legacyProofOnly;
+            PlayerSaveResult result = await receiptStore.SaveJournaledAsync(id, state, record.TransferId, record.Release,
+                allowApply: allowApply, ct: ct).ConfigureAwait(false);
+            if (!allowApply && (result is PlayerSaveResult.Applied or PlayerSaveResult.Unchanged or PlayerSaveResult.DuplicateVersion))
+                ValidateResult(state, PlayerSaveResult.UnverifiedVersion, journalOperation: true);
+            ValidateResult(state, result, journalOperation: true);
+            return (!owned && versioned ? state : null, true);
+        }
+
+        // GS01DA and earlier records have no operation-level proof.
+        // Their unversioned state is unsafe to blindly replay after a restart.
+        if (!versioned && legacyProofOnly)
+            throw new System.IO.InvalidDataException("Unversioned legacy journal has no durable operation receipt; offline reconciliation required.");
+        if (owned)
+        {
+            if (_inner is not IDurablePlayerOwnershipStore ownedStore)
+                throw new NotSupportedException("Owned journal requires an ownership store.");
+            // A pre-DB receipt final may already have committed and its ownership
+            // advanced. Exact historical final proof is sufficient to drain it,
+            // never to authorize a new owner or emit an interim ACK.
+            if (record.Release && _inner is IFinalSaveReceiptStore finalStore &&
+                await finalStore.HasCommittedFinalAsync(state, record.TransferId, ct).ConfigureAwait(false))
+                return (null, false);
+            ValidateResult(state, await ownedStore.SaveOwnedAsync(state, record.TransferId, record.Release, ct).ConfigureAwait(false));
+            return (null, false);
+        }
+        if (_inner is IPlayerSaveResultStore resultStore)
+        {
+            ValidateResult(state, await resultStore.SaveWithResultAsync(state, ct).ConfigureAwait(false));
+            return (versioned ? state : null, false);
+        }
+        // A custom legacy backend offers no proof of versioned idempotence.
+        // Never use its void API for versioned startup replay.
+        if (versioned && legacyProofOnly)
+            throw new NotSupportedException("Versioned journal recovery requires a result-aware store.");
+        await _inner.SaveAsync(state, ct).ConfigureAwait(false);
+        return (null, false);
     }
 
     /// <summary>캐릭터 상태를 읽는다. 대기열에 더 새 상태가 있으면 그것을, 아니면 저장소에서 읽는다. 저장소 읽기 실패는 예외로 전달한다.</summary>
@@ -638,9 +853,13 @@ public sealed class WriteBehindPlayerStore : IDisposable
     public void Dispose()
     {
         RejectObserverReentry();
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-            return;
-        lock (_asyncGate) _journalQueue?.Writer.TryComplete();
+        // Linearize shutdown with both memory and journal admission.
+        lock (_asyncGate)
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+            _journalQueue?.Writer.TryComplete();
+        }
         if (_journalPump != null && !_journalPump.Wait(_shutdownTimeoutMs))
         {
             LogManager.Error("[PlayerStore] journal queue still draining; deferring disposal.");
@@ -653,7 +872,24 @@ public sealed class WriteBehindPlayerStore : IDisposable
     private void DisposeResources()
     {
         _durableGate.Wait();
-        try { _journal?.Dispose(); }
+        try
+        {
+            if (_journal != null)
+            {
+                // The channel has drained and producers are closed. Reclaim only
+                // when healthy; never erase a pending or faulted journal.
+                if (!IsFaulted)
+                {
+                    try { _journal.TryResetDrained(); }
+                    catch (Exception e)
+                    {
+                        Volatile.Write(ref _durableFault, 1);
+                        LogManager.Warning("[PlayerStore] drained journal maintenance failed at shutdown: {0}", e.GetType().Name);
+                    }
+                }
+                _journal.Dispose();
+            }
+        }
         finally { _durableGate.Release(); }
         _worker?.Dispose();
         if (_worker == null || _worker.IsStopped)

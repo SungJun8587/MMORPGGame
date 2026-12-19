@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Core.Net;
@@ -16,6 +17,39 @@ public sealed class SocketRaceTests
     private sealed class TlsPeer : TlsSession
     {
         protected override int OnRecv(ReadOnlySpan<byte> buffer) => buffer.Length;
+    }
+
+    [Theory]
+    [InlineData(CloseReason.ServiceClosing)]
+    [InlineData(CloseReason.None)]
+    public async Task TlsDisconnectDuringHandshakePreventsPublication(CloseReason reason)
+    {
+        var peer = new TlsPeer();
+        using var service = new TlsClientService(new IPEndPoint(IPAddress.Loopback, 1),
+            () => peer, new TlsServiceOptions { TargetHost = "localhost" });
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        await socket.ConnectAsync(listener.LocalEndpoint);
+        using var remote = await listener.AcceptSocketAsync();
+        peer.Attach(service, socket, 1);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task start = peer.StartAsync(async (_, _) =>
+        {
+            entered.TrySetResult();
+            await resume.Task;
+        }, 5000);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            peer.Disconnect(reason);
+        }
+        finally { resume.TrySetResult(); }
+        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await start.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(peer.IsConnected);
+        Assert.Equal(0L, peer.PendingSendBytes);
     }
 
     private static async Task Race(Action send, Action close)

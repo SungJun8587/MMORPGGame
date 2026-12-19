@@ -23,6 +23,7 @@ public abstract class NetService : IDisposable, IAsyncDisposable
         EndPoint = endPoint ?? throw new ArgumentNullException(nameof(endPoint));
         _sessionFactory = sessionFactory ?? throw new ArgumentNullException(nameof(sessionFactory));
         Options = options ?? new NetServiceOptions();
+        SendBudget = new SendBudget(Options.MaxTotalSendQueueBytes);
         _core = new ServiceCore(Options);
         Sessions = new SessionManager();
     }
@@ -31,6 +32,15 @@ public abstract class NetService : IDisposable, IAsyncDisposable
     public IPEndPoint EndPoint { get; }
 
     public NetServiceOptions Options { get; }
+
+    internal SendBudget SendBudget { get; }
+    public long TotalPendingSendBytes => SendBudget.Pending;
+    public long TotalSendBudgetRejections => SendBudget.Rejected;
+
+    /// <summary>Constant-cost, independently sampled service counters.</summary>
+    public NetworkCounters GetCounters() => _core.GetCounters(SendBudget.Pending, SendBudget.Rejected);
+    internal void RecordReceived(int bytes) => _core.RecordReceived(bytes);
+    internal void RecordSent(int bytes) => _core.RecordSent(bytes);
 
     public SessionManager Sessions { get; }
 
@@ -135,6 +145,8 @@ public abstract class NetService : IDisposable, IAsyncDisposable
 
     internal void RemoveSession(Session session)
     {
+        // Release the peer reservation before removing the last visible session.
+        session.ReleasePeerAdmission();
         if (!Sessions.Remove(session))
             return;
 
@@ -156,10 +168,22 @@ public sealed class ServerService : NetService
 {
     private readonly object _lifecycle = new object();      // Start 와 닫기의 리스너 공개/회수를 직렬화한다
     private Listener? _listener;
+    private readonly PeerConnectionLimiter? _peerLimiter;
+    private long _peerRejected;
 
     public ServerService(IPEndPoint endPoint, Func<Session> sessionFactory, NetServiceOptions? options = null)
         : base(endPoint, sessionFactory, options)
     {
+        if (Options.MaxSessionsPerIp < 0)
+            throw new ArgumentOutOfRangeException(nameof(options), "MaxSessionsPerIp must be non-negative.");
+        if (Options.MaxSessionsPerIp > 0)
+            _peerLimiter = new PeerConnectionLimiter(Options.MaxSessionsPerIp);
+    }
+
+    public PeerAdmissionSnapshot GetPeerAdmissionStats()
+    {
+        var (peers, reserved) = _peerLimiter?.Snapshot() ?? (0, 0);
+        return new PeerAdmissionSnapshot(Options.MaxSessionsPerIp, peers, reserved, Interlocked.Read(ref _peerRejected));
     }
 
     /// <summary>리슨을 시작한다. 바인드/리슨에 실패하면 false.</summary>
@@ -185,6 +209,8 @@ public sealed class ServerService : NetService
             return false;
         }
 
+        // A custom logger can request shutdown before BeginAccept; do not wait for our own slots.
+        using CallbackScope.Frame scope = CallbackScope.Enter(this);
         StartIdleMonitor();
         Log(NetLogLevel.Info, $"리슨 시작: {listener.LocalEndPoint}");
 
@@ -196,52 +222,66 @@ public sealed class ServerService : NetService
     /// <summary>실제 바인드된 로컬 주소. 포트 0 으로 시작했을 때 할당된 포트를 확인할 수 있다.</summary>
     public IPEndPoint? LocalEndPoint => _listener?.LocalEndPoint;
 
-    private Listener? CurrentListener()
+    // Closing and publishing an accepted session share a gate. No user callback runs under it.
+    private Listener? BeginServerClose()
     {
         lock (_lifecycle)
+        {
+            BeginClose();
             return _listener;
+        }
     }
+
+    private static int Remaining(int timeoutMs, long started)
+        => timeoutMs == Timeout.Infinite ? Timeout.Infinite
+            : (int)Math.Max(0L, timeoutMs - (Environment.TickCount64 - started));
 
     public override bool Close(int timeoutMs = NetConstants.DefaultCloseTimeoutMs)
     {
-        BeginClose();
+        if (timeoutMs < Timeout.Infinite) throw new ArgumentOutOfRangeException(nameof(timeoutMs));
+        long started = Environment.TickCount64;
+        Listener? listener = BeginServerClose();
         StopIdleMonitor();
-        CurrentListener()?.Stop(wait: !IsInCallback);
+        listener?.RequestStop();
+
         Log(NetLogLevel.Info, $"서버 종료 시작: 세션 {Sessions.Count}개");
+        bool sessionsClosed = CloseAllSessionsAndWait(Remaining(timeoutMs, started));
+        bool listenerClosed = listener == null || listener.WaitStopped(IsInCallback ? 0 : Remaining(timeoutMs, started));
+        if ((!sessionsClosed || !listenerClosed) && !IsInCallback)
+            Log(NetLogLevel.Warning, $"서버 종료 대기 시간 초과: 세션 {Sessions.Count}개, Accept 정리={listenerClosed}");
 
-        bool closed = CloseAllSessionsAndWait(timeoutMs);
-        if (!closed && !IsInCallback)
-            Log(NetLogLevel.Warning, $"서버 종료 대기 시간 초과: 세션 {Sessions.Count}개 남음");
-
-        return closed;
+        return sessionsClosed && listenerClosed;
     }
 
     public override async Task<bool> CloseAsync(int timeoutMs = NetConstants.DefaultCloseTimeoutMs, CancellationToken cancellationToken = default)
     {
-        BeginClose();
-        StopIdleMonitor();
+        if (timeoutMs < Timeout.Infinite) throw new ArgumentOutOfRangeException(nameof(timeoutMs));
+        // Thread-local callback scope must be checked before any await.
+        if (IsInCallback) return Close(0);
 
-        Listener? listener = CurrentListener();
-        if (listener != null)
-            await listener.StopAsync().ConfigureAwait(false);
+        long started = Environment.TickCount64;
+        Listener? listener = BeginServerClose();
+        StopIdleMonitor();
+        listener?.RequestStop();
 
         Log(NetLogLevel.Info, $"서버 종료 시작: 세션 {Sessions.Count}개");
+        // Always initiate session shutdown even if the caller cancels the wait.
+        bool sessionsClosed = await CloseAllSessionsAndWaitAsync(Remaining(timeoutMs, started), cancellationToken).ConfigureAwait(false);
+        bool listenerClosed = listener == null || await listener.WaitStoppedAsync(Remaining(timeoutMs, started), cancellationToken).ConfigureAwait(false);
+        if (!sessionsClosed || !listenerClosed)
+            Log(NetLogLevel.Warning, $"서버 종료 대기 시간 초과: 세션 {Sessions.Count}개, Accept 정리={listenerClosed}");
 
-        bool closed = await CloseAllSessionsAndWaitAsync(timeoutMs, cancellationToken).ConfigureAwait(false);
-        if (!closed)
-            Log(NetLogLevel.Warning, $"서버 종료 대기 시간 초과: 세션 {Sessions.Count}개 남음");
-
-        return closed;
+        return sessionsClosed && listenerClosed;
     }
 
     /// <summary>Listener 가 Accept 한 소켓을 세션으로 만들어 시작한다.</summary>
     internal void OnAccepted(Socket socket)
     {
+        using CallbackScope.Frame scope = CallbackScope.Enter(this);
         if (IsClosing || !TryReserveSlot())
         {
             if (!IsClosing)
             {
-                // 공격/폭주 시 로그가 넘치지 않도록 첫 건과 1000건마다만 기록한다.
                 long rejected = CountRejected();
                 if (rejected == 1 || rejected % 1000 == 0)
                     Log(NetLogLevel.Warning, $"접속 거부: MaxSessionCount={Options.MaxSessionCount} 도달 (누적 {rejected}건)");
@@ -251,41 +291,72 @@ public sealed class ServerService : NetService
             return;
         }
 
-        Session session;
+        PeerConnectionLimiter.Lease? lease = null;
+        Session? session = null;
+        bool published = false;
         try
         {
+            if (_peerLimiter != null)
+            {
+                IPAddress? address = (socket.RemoteEndPoint as IPEndPoint)?.Address;
+                lease = _peerLimiter.TryAcquire(address);
+                if (lease == null)
+                {
+                    CountRejected();
+                    long rejected = Interlocked.Increment(ref _peerRejected);
+                    if (rejected == 1 || rejected % 1000 == 0)
+                        Log(NetLogLevel.Warning, $"접속 거부: MaxSessionsPerIp={Options.MaxSessionsPerIp} (누적 {rejected}건)");
+                    return;
+                }
+            }
+
             ConfigureSocket(socket);
-
             session = CreateSession();
-            session.Attach(this, socket, Sessions.GenerateSessionId());
+            session.Attach(this, socket, Sessions.GenerateSessionId(), lease);
+
+            lock (_lifecycle)
+            {
+                if (!IsClosing)
+                    published = Sessions.Add(session);
+            }
+            if (!published) return;
         }
-        catch (Exception)
+        finally
         {
-            ReleaseSlot();
-            throw;
+            if (!published)
+            {
+                try { session?.AbortBeforeStart(); }
+                finally
+                {
+                    session?.ReleasePeerAdmission();
+                    lease?.Dispose(); // Also covers an exception before Attach completed.
+                    ReleaseSlot();
+                    SocketUtils.CloseSocket(socket);
+                }
+            }
         }
 
-        if (!Sessions.Add(session))
-        {
-            ReleaseSlot();
-            SocketUtils.CloseSocket(socket);
-            return;
-        }
-
-        if (Options.StartOnThreadPool)
-            ThreadPool.UnsafeQueueUserWorkItem(static state => state.Item1.StartAccepted(state.Item2), (this, session), false);
-        else
-            StartAccepted(session);
+        // The session owns the reservation now; shutdown may already have requested its removal.
+        if (!Options.StartOnThreadPool ||
+            !ThreadPool.UnsafeQueueUserWorkItem(static state => state.Item1.StartAccepted(state.Item2), (this, session!), false))
+            StartAccepted(session!);
     }
 
     private void StartAccepted(Session session)
     {
-        session.Start();
+        if (IsClosing)
+        {
+            try { session.AbortBeforeStart(); }
+            finally { RemoveSession(session); }
+            return;
+        }
 
-        // Add 와 Start 사이에 Close() 의 일괄 종료가 지나갔다면(연결 전이라 Disconnect 가 무시됨) 여기서 직접 끊는다.
+        session.Start();
+        // If Close raced between this check and Start, disconnect once Start has finished.
         if (IsClosing)
             session.Disconnect(CloseReason.ServiceClosing);
     }
+
 }
 
 /// <summary>

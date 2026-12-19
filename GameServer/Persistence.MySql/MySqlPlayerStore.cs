@@ -14,7 +14,7 @@ using MySqlConnector;
 
 namespace Game.Persistence.MySql;
 
-public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPlayerSaveResultStore, IDurablePlayerOwnershipStore, IOfflineOwnershipRecoveryStore, IFinalSaveReceiptStore, IProducerIdentityStore, IDisposable
+public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPlayerSaveResultStore, IDurablePlayerOwnershipStore, IOfflineOwnershipRecoveryStore, IFinalSaveReceiptStore, IProducerIdentityStore, IJournaledPlayerSaveStore, IJournalReceiptBatchCleanupStore, IDisposable
 {
     private readonly MySqlDb _db;
     private readonly bool _ownsDb;
@@ -477,7 +477,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
     /// <summary>
     /// 여러 플레이어를 트랜잭션 하나로 저장한다. 마지막 커밋과 비교해 바뀐 표만 쓰고(아무것도 안 바뀌면 DB 에 가지 않는다), 모든 문장을 한 명령으로 묶어 보낸다
     /// (왕복: 트랜잭션 시작, 문장 묶음, 커밋 = 3번). players 는 다중 행 UPSERT 로, 재화/스킬/가방/펫은 키 목록으로 지우고 다중 행 INSERT 로 다시 넣는다.
-    /// 같은 CharId 가 여럿이면 마지막 것만 쓴다. 일시적 오류면 트랜잭션을 통째로 다시 한다(통째 교체/UPSERT 라 여러 번 실행해도 결과가 같다).
+    /// 같은 CharId 가 여럿이면 가장 높은 버전을 쓰며, 같은 버전의 내용 충돌은 거절한다. 일시적 오류면 트랜잭션을 통째로 다시 한다(통째 교체/UPSERT 라 여러 번 실행해도 결과가 같다).
     /// 지문은 커밋에 성공한 뒤에만 기록하므로 실패한 저장은 다음에 다시 보낸다. 같은 캐릭터를 동시에 저장하지 않는다는 전제다(WriteBehind 는 한 스레드로 저장한다).
     /// </summary>
     public async Task SaveBatchAsync(IReadOnlyList<PlayerState> states, CancellationToken ct)
@@ -486,7 +486,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
         // The void API must not silently acknowledge a rejected fencing token.
         // Other characters in this batch may already have committed.
         foreach (var result in results)
-            if (result.Value == PlayerSaveResult.StaleVersion || result.Value == PlayerSaveResult.InvalidOwnership)
+            if (result.Value != PlayerSaveResult.Applied && result.Value != PlayerSaveResult.Unchanged && result.Value != PlayerSaveResult.DuplicateVersion)
                 throw new InvalidOperationException($"Player save rejected: charId={result.Key}, result={result.Value}.");
     }
 
@@ -598,7 +598,96 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
         }, ct).ConfigureAwait(false);
     }
 
-    private async Task<IReadOnlyDictionary<ulong, PlayerSaveResult>> SaveBatchCoreAsync(IReadOnlyList<PlayerState> states, CancellationToken ct, Guid? transferId = null, bool release = false, ProducerIdentity? producer = null)
+    private sealed class JournalReceiptRow
+    {
+        public ushort HashVersion { get; set; }
+        public byte[]? PayloadHash { get; set; }
+    }
+
+    private static async Task<PlayerSaveResult?> ReadJournalReceiptAsync(MySqlConnection conn, MySqlTransaction tx,
+        Guid operationId, byte[] hash, CancellationToken ct)
+    {
+        JournalReceiptRow? receipt = await conn.QuerySingleOrDefaultAsync<JournalReceiptRow>(new CommandDefinition(
+            "SELECT hash_version AS HashVersion, payload_hash AS PayloadHash FROM player_journal_receipt WHERE operation_id = @Id FOR UPDATE",
+            new { Id = operationId.ToString("N") }, tx, cancellationToken: ct)).ConfigureAwait(false);
+        if (receipt == null) return null;
+        if (receipt.HashVersion != PlayerJournalRecord.HashVersion) return PlayerSaveResult.UnverifiedVersion;
+        return PlayerSavePayloadHash.Matches(receipt.PayloadHash, hash)
+            ? PlayerSaveResult.DuplicateOperation : PlayerSaveResult.ConflictingVersion;
+    }
+
+    public async Task VerifyJournalStoreAsync(CancellationToken ct)
+    {
+        await _db.QueryWithRetryAsync("player.journal-schema", (conn, t) => conn.ExecuteAsync(new CommandDefinition(
+            "SELECT operation_id, char_id, hash_version, payload_hash, committed_at FROM player_journal_receipt LIMIT 0",
+            cancellationToken: t)), ct).ConfigureAwait(false);
+    }
+
+    public async Task<PlayerSaveResult> SaveJournaledAsync(Guid operationId, PlayerState state, Guid transferId,
+        bool release, bool allowApply, CancellationToken ct)
+    {
+        if (operationId == Guid.Empty) throw new ArgumentException("Invalid journal operation ID.", nameof(operationId));
+        // Validate identity and freeze the complete input before awaiting.
+        ArgumentNullException.ThrowIfNull(state);
+        state = PlayerStateCopy.Clone(state);
+        byte[] receiptHash = PlayerJournalRecord.ComputeReceiptHash(state, transferId, release);
+        await _saveGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var result = await SaveBatchCoreAsync(new[] { state }, ct, transferId == Guid.Empty ? null : transferId,
+                release, journalOperationId: operationId, journalReceiptHash: receiptHash, journalAllowApply: allowApply).ConfigureAwait(false);
+            return result[state.CharId];
+        }
+        catch (TransactionCommitUncertainException e)
+        {
+            _saved.Clear();
+            throw new JournalSaveRetryException(true, e);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested && MySqlDb.IsTransient(e) && !MySqlDb.IsPoolExhausted(e))
+        {
+            _saved.Clear();
+            // InTransactionAsync only retries before COMMIT. An exception here is pre-commit,
+            // but conservatively require proof for legacy on an unclassified failure.
+            throw new JournalSaveRetryException(true, e);
+        }
+        catch { _saved.Clear(); throw; }
+        finally { _saveGate.Release(); }
+    }
+
+    public async Task ForgetJournalReceiptAsync(Guid operationId, CancellationToken ct)
+    {
+        if (operationId == Guid.Empty) throw new ArgumentException("Invalid journal operation ID.", nameof(operationId));
+        // Safe only after DurableOperationJournal has flushed its ACK. Failure leaves an orphan.
+        await _db.ExecuteOnceAsync("player.journal-cleanup", (conn, t) => conn.ExecuteAsync(new CommandDefinition(
+            "DELETE FROM player_journal_receipt WHERE operation_id = @Id", new { Id = operationId.ToString("N") },
+            cancellationToken: t)), ct).ConfigureAwait(false);
+    }
+
+    public async Task ForgetJournalReceiptsAsync(IReadOnlyList<Guid> operationIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(operationIds);
+        if (operationIds.Count > IJournalReceiptBatchCleanupStore.MaxBatchSize)
+            throw new ArgumentOutOfRangeException(nameof(operationIds));
+        ct.ThrowIfCancellationRequested();
+        if (operationIds.Count == 0) return;
+        var ids = new string[operationIds.Count];
+        var seen = new HashSet<Guid>();
+        for (int i = 0; i < ids.Length; i++)
+        {
+            Guid id = operationIds[i];
+            if (id == Guid.Empty || !seen.Add(id))
+                throw new ArgumentException("Invalid or repeated journal operation ID.", nameof(operationIds));
+            ids[i] = id.ToString("N");
+        }
+        // One bounded, parameterized DELETE, never by age, character or range.
+        // Caller must already have durably acknowledged every supplied ID.
+        await _db.ExecuteOnceAsync("player.journal-cleanup-batch", (conn, t) => conn.ExecuteAsync(new CommandDefinition(
+            "DELETE FROM player_journal_receipt WHERE operation_id IN @Ids", new { Ids = ids },
+            cancellationToken: t)), ct).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyDictionary<ulong, PlayerSaveResult>> SaveBatchCoreAsync(IReadOnlyList<PlayerState> states, CancellationToken ct, Guid? transferId = null, bool release = false, ProducerIdentity? producer = null,
+        Guid? journalOperationId = null, byte[]? journalReceiptHash = null, bool journalAllowApply = true)
     {
         if (release && (!transferId.HasValue || states.Count != 1))
             throw new ArgumentException("Final save requires exactly one owned snapshot.");
@@ -607,10 +696,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
         if (states.Count == 0)
             return results;
 
-        Dictionary<ulong, PlayerState> last = new Dictionary<ulong, PlayerState>(states.Count);
-        foreach (PlayerState s in states)
-            if (!last.TryGetValue(s.CharId, out PlayerState? previous) || PlayerState.CompareVersion(s, previous) >= 0)
-                last[s.CharId] = s;
+        Dictionary<ulong, PlayerState> last = PlayerSavePayloadHash.SelectBatch(states);
         // 키 순서로 잠그면 서로 겹치는 두 배치가 서로를 기다리는 교착이 줄어든다.
         List<PlayerState> ordered = new List<PlayerState>(last.Values);
         ordered.Sort((x, y) => x.CharId.CompareTo(y.CharId));
@@ -621,6 +707,20 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
         await _db.InTransactionAsync("player.save", async (conn, tx, t) =>
         {
             results.Clear();
+            // Reinitialize on every transaction attempt, including early proof-only exits.
+            tablesWritten = 0;
+            versionedWritten = false;
+            toCommit.Clear();
+            if (journalOperationId.HasValue)
+            {
+                // Resolve historical receipts before any player or ownership mutation.
+                PlayerSaveResult? receipt = await ReadJournalReceiptAsync(conn, tx, journalOperationId.Value, journalReceiptHash!, t).ConfigureAwait(false);
+                if (receipt.HasValue || !journalAllowApply)
+                {
+                    results[ordered[0].CharId] = receipt ?? PlayerSaveResult.UnverifiedVersion;
+                    return;
+                }
+            }
             if (!await LockProducerAsync(conn, tx, producer, t).ConfigureAwait(false))
             {
                 foreach (var state in ordered) results[state.CharId] = PlayerSaveResult.InvalidOwnership;
@@ -637,6 +737,18 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
                 var key = new { CharId = s.CharId };
                 await conn.ExecuteAsync(new CommandDefinition("INSERT INTO player_save_version (char_id) VALUES (@CharId) ON DUPLICATE KEY UPDATE char_id = char_id", key, tx, cancellationToken: t)).ConfigureAwait(false);
                 PlayerRow version = await conn.QuerySingleAsync<PlayerRow>(new CommandDefinition("SELECT ownership_epoch AS OwnershipEpoch, save_revision AS SaveRevision FROM player_save_version WHERE char_id = @CharId FOR UPDATE", key, tx, cancellationToken: t)).ConfigureAwait(false);
+                // The character version lock serializes same-character replays. If a
+                // colliding ID is concurrently used on another character, the receipt
+                // primary key rejects one transaction, rolling all its effects back.
+                if (journalOperationId.HasValue)
+                {
+                    PlayerSaveResult? receipt = await ReadJournalReceiptAsync(conn, tx, journalOperationId.Value, journalReceiptHash!, t).ConfigureAwait(false);
+                    if (receipt.HasValue)
+                    {
+                        results[s.CharId] = receipt.Value;
+                        continue;
+                    }
+                }
                 if (transferId.HasValue)
                 {
                     if (!await MatchesProducerAsync(conn, tx, s.CharId, producer, t).ConfigureAwait(false))
@@ -688,14 +800,26 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
                     results[s.CharId] = PlayerSaveResult.StaleVersion;
                     continue;
                 }
+                byte[]? payloadHash = versioned ? PlayerSavePayloadHash.Compute(s) : null;
                 if (versioned && version.SaveRevision == s.SaveRevision)
                 {
-                    results[s.CharId] = PlayerSaveResult.DuplicateVersion;
+                    byte[]? committedHash = await conn.QuerySingleOrDefaultAsync<byte[]>(new CommandDefinition(
+                        "SELECT payload_hash FROM player_save_payload WHERE char_id = @CharId AND ownership_epoch = @OwnershipEpoch AND save_revision = @SaveRevision AND hash_version = @HashVersion",
+                        new { s.CharId, s.OwnershipEpoch, s.SaveRevision, HashVersion = PlayerSavePayloadHash.HashVersion }, tx, cancellationToken: t)).ConfigureAwait(false);
+                    results[s.CharId] = PlayerSavePayloadHash.CompareReceipt(committedHash, payloadHash!);
                     continue;
                 }
                 if (versioned)
+                {
                     await conn.ExecuteAsync(new CommandDefinition("UPDATE player_save_version SET ownership_epoch = @OwnershipEpoch, save_revision = @SaveRevision WHERE char_id = @CharId", new { s.CharId, s.OwnershipEpoch, s.SaveRevision }, tx, cancellationToken: t)).ConfigureAwait(false);
-                ulong[]? h = versioned ? null : PlayerStateFingerprint.Compute(s);
+                    // Locked version row serializes the receipt with every player-state table.
+                    // Do not allow an old receipt to acknowledge a new ownership epoch.
+                    await conn.ExecuteAsync(new CommandDefinition(
+                        "INSERT INTO player_save_payload (char_id, ownership_epoch, save_revision, hash_version, payload_hash) VALUES (@CharId, @OwnershipEpoch, @SaveRevision, @HashVersion, @Hash) ON DUPLICATE KEY UPDATE ownership_epoch = @OwnershipEpoch, save_revision = @SaveRevision, hash_version = @HashVersion, payload_hash = @Hash",
+                        new { s.CharId, s.OwnershipEpoch, s.SaveRevision, HashVersion = PlayerSavePayloadHash.HashVersion, Hash = payloadHash }, tx, cancellationToken: t)).ConfigureAwait(false);
+                }
+                // Journal receipts must prove an actual transaction, not a process-local legacy fingerprint.
+                ulong[]? h = versioned || journalOperationId.HasValue ? null : PlayerStateFingerprint.Compute(s);
                 uint changed = h == null ? uint.MaxValue : _saved.Changed(s.CharId, h);
                 if (changed == 0)
                 {
@@ -831,8 +955,16 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
                 if (producer != null)
                     await conn.ExecuteAsync(new CommandDefinition("INSERT INTO player_final_receipt_producer (char_id, ownership_epoch, transfer_id, save_revision, server_id, instance_epoch, instance_id) VALUES (@CharId, @Ownership, @Transfer, @Revision, @Server, @Epoch, @Instance)", new { final.CharId, Ownership = final.OwnershipEpoch, Transfer = transferId.Value.ToString("N"), Revision = final.SaveRevision, Server = producer.ServerId.ToString("N"), Epoch = producer.InstanceEpoch, Instance = producer.InstanceId.ToString("N") }, tx, cancellationToken: t)).ConfigureAwait(false);
             }
+            if (journalOperationId.HasValue)
+            {
+                PlayerSaveResult result = results[ordered[0].CharId];
+                if (result is PlayerSaveResult.Applied or PlayerSaveResult.Unchanged or PlayerSaveResult.DuplicateVersion)
+                    await conn.ExecuteAsync(new CommandDefinition(
+                        "INSERT INTO player_journal_receipt (operation_id, char_id, hash_version, payload_hash) VALUES (@Id, @CharId, @HashVersion, @Hash)",
+                        new { Id = journalOperationId.Value.ToString("N"), CharId = ordered[0].CharId, HashVersion = PlayerJournalRecord.HashVersion, Hash = journalReceiptHash }, tx, cancellationToken: t)).ConfigureAwait(false);
+            }
             tablesWritten = (players.Count != 0 ? 1 : 0) + (walletKeys.Count != 0 ? 1 : 0) + (skillKeys.Count != 0 ? 1 : 0) + (itemKeys.Count != 0 ? 1 : 0) + (petKeys.Count != 0 ? 1 : 0) + (shopBuyKeys.Count != 0 ? 1 : 0) + (packageKeys.Count != 0 ? 1 : 0) + (mailKeys.Count != 0 ? 1 : 0) + (questKeys.Count != 0 ? 1 : 0) + (attendanceKeys.Count != 0 ? 1 : 0) + (growthKeys.Count != 0 ? 1 : 0) + (equipKeys.Count != 0 ? 1 : 0) + (enhanceKeys.Count != 0 ? 1 : 0);
-        }, ct, System.Data.IsolationLevel.ReadCommitted).ConfigureAwait(false);
+        }, ct, System.Data.IsolationLevel.ReadCommitted, reportUncertainCommit: journalOperationId.HasValue).ConfigureAwait(false);
 
         if (versionedWritten)
             _saved.Clear();

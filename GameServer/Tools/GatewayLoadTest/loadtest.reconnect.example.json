@@ -1,0 +1,12 @@
+{
+  "Host": "127.0.0.1",
+  "Port": 0,
+  "Clients": 100,
+  "StartsPerSecond": 20,
+  "TimeoutMs": 5000,
+  "HoldMs": 10000,
+  "Version": "0000000000000000000000000000000000000000000000000000000000000000",
+  "Attempts": 3,
+  "BackoffMs": 500,
+  "MaxBackoffMs": 10000
+}

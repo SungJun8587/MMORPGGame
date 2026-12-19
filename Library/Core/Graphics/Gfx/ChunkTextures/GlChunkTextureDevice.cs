@@ -3,16 +3,21 @@ using System.Runtime.InteropServices;
 
 namespace Core.Gfx.ChunkTextures
 {
-    public sealed class GlChunkTextureDevice : IChunkTextureRowDevice
+    public sealed class GlChunkTextureDevice : IChunkTextureRowDevice, IDisposable
     {
         [DllImport("opengl32.dll")]
         private static extern IntPtr wglGetCurrentContext();
         private readonly int _thread = Environment.CurrentManagedThreadId;
         private readonly IntPtr _context;
-        public GlChunkTextureDevice()
+        private readonly GlChunkPboRing _ring;
+        public GlChunkTextureDevice() : this(0, 0) { }
+        public GlChunkTextureDevice(int pboSlots, int pboSlotBytes)
         {
             _context = wglGetCurrentContext();
             if (_context == IntPtr.Zero) throw new InvalidOperationException("No current GL context.");
+            if (pboSlots != 0) _ring = GlChunkPboRing.TryCreate(pboSlots, pboSlotBytes);
+        }
+        public void Dispose() { VerifyAccess(); _ring?.Dispose();
         }
         public void VerifyAccess()
         {
@@ -86,7 +91,10 @@ namespace Core.Gfx.ChunkTextures
             try
             {
                 IntPtr ptr = IntPtr.Add(pin.AddrOfPinnedObject(), segment.Offset);
-                WithBinding(texture, () => Gl.TexSubImage2D(Gl.TEXTURE_2D, 0, 0, y, width, rows, Gl.RGBA, Gl.UNSIGNED_BYTE, ptr));
+                WithBinding(texture, () => {
+                    if (_ring != null && _ring.TryUpload(ptr, rgba.Length, y, width, rows)) return;
+                    Gl.TexSubImage2D(Gl.TEXTURE_2D, 0, 0, y, width, rows, Gl.RGBA, Gl.UNSIGNED_BYTE, ptr);
+                });
             }
             finally { pin.Free(); }
         }

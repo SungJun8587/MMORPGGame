@@ -35,10 +35,11 @@ namespace GameViewer.App.Render
             return attributes;
         }
         internal ImageAttributes EdgeSampling => edgeSampling;
-        private const long Limit = 48L * 1024 * 1024;
+        private const long Limit = 256L * 1024 * 1024;
         private long bytes, clock;
         private int builds;
         internal long Hits, Misses, Builds, ZoomBuildDeferrals;
+        internal long MissNoEntry, MissSize, MissMode, MissBuildCap, MissCostCap;
         private float lastScaleX, lastScaleY;
         private long stableSince;
         private bool scaleStable;
@@ -69,17 +70,23 @@ namespace GameViewer.App.Render
             bytes -= (long)e.Image.Width * e.Image.Height * 4;
             e.Image.Dispose();
         }
-        internal Bitmap Get(Bitmap source, int w, int h, InterpolationMode mode) {
+        internal Bitmap Get(Bitmap source, int w, int h, InterpolationMode mode)
+        {
             if (w == source.Width && h == source.Height) return source;
-            if (entries.TryGetValue(source, out var e) &&
-                e.Image.Width == w && e.Image.Height == h && e.Mode == mode) {
-                e.Used = ++clock; Hits++; return e.Image;
+            if (entries.TryGetValue(source, out var e))
+            {
+                if (e.Mode == mode && Math.Abs(e.Image.Width - w) <= 2 && Math.Abs(e.Image.Height - h) <= 2)
+                {
+                    e.Used = ++clock; Hits++; return e.Image;
+                }
+                if (e.Mode != mode) MissMode++; else MissSize++;
             }
+            else MissNoEntry++;
             Misses++;
-            // RQ09D: retain exact hits, but do not rebuild transient zoom sizes.
             if (!scaleStable) { ZoomBuildDeferrals++; return null; }
             long cost = (long)w * h * 4;
-            if (builds >= 1 || w <= 0 || h <= 0 || cost > 4L * 1024 * 1024) return null;
+            if (w <= 0 || h <= 0 || cost > 4L * 1024 * 1024) { MissCostCap++; return null; }
+            if (builds >= 1) { MissBuildCap++; return null; }
             builds++;
             Bitmap scaled = null;
             try {
@@ -155,6 +162,20 @@ namespace GameViewer.App.Render
                     layers.Add(new LandscapeGroundRegion(directory, scaleCache));
                 }
                 catch (Exception ex) { LandscapeDiagnostics.Write("LANDSCAPE layer failed folder=" + directory + " error=" + ex.Message); }
+            }
+        }
+        internal LandscapeChunkCatalog[] OpenUnifiedCatalogs()
+        {
+            var catalogs = new List<LandscapeChunkCatalog>();
+            try
+            {
+                foreach (var layer in layers) catalogs.Add(layer.OpenUnifiedCatalog());
+                return catalogs.ToArray();
+            }
+            catch
+            {
+                foreach (var catalog in catalogs) catalog.Dispose();
+                throw;
             }
         }
         internal bool VisibleReady => layers.Count > 0 && layers.TrueForAll(l => l.VisibleReady);
@@ -276,8 +297,13 @@ namespace GameViewer.App.Render
                 }
             }
             for (int i = 0; i < layers.Count; ++i)
-                layers[i].Draw(g, v, ref promotionBudget, ref promotionStarted,
-                    i == selectedLayer ? selectedKey : -1, maintenanceLevel == 2);
+            {
+                if (g is GpuGroundGfxAdapter unified && unified.HasUnifiedLayers)
+                    unified.DrawUnifiedLayer(i, v);
+                else
+                    layers[i].Draw(g, v, ref promotionBudget, ref promotionStarted,
+                        i == selectedLayer ? selectedKey : -1, maintenanceLevel == 2);
+            }
             if (g is GpuGroundGfxAdapter) lodGpuPasses++; else lodCpuPasses++;
             double drawMs = (System.Diagnostics.Stopwatch.GetTimestamp()-drawStart)*1000.0/System.Diagnostics.Stopwatch.Frequency;
             lodPeakDrawMs = Math.Max(lodPeakDrawMs, drawMs);
@@ -303,6 +329,9 @@ namespace GameViewer.App.Render
                 + " peakDrawMs=" + lodPeakDrawMs.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
             LandscapeDiagnostics.Write("LANDSCAPE layers=" + layers.Count + " previewBytes=" + System.Linq.Enumerable.Sum(layers,l=>l.PreviewBytes) + " bytes=" + System.Linq.Enumerable.Sum(layers,l=>l.Bytes)
                 + " scaledCacheBytes=" + scaleCache.Bytes + " scaledHits=" + scaleCache.Hits + " scaledMisses=" + scaleCache.Misses + " scaledBuilds=" + scaleCache.Builds + " zoomBuildDeferrals=" + scaleCache.ZoomBuildDeferrals
+                + " missNoEntry=" + scaleCache.MissNoEntry + " missSize=" + scaleCache.MissSize
+                + " missMode=" + scaleCache.MissMode + " missBuildCap=" + scaleCache.MissBuildCap
+                + " missCostCap=" + scaleCache.MissCostCap
                 + " landscapeDrawMs=" + ((System.Diagnostics.Stopwatch.GetTimestamp()-drawStart)*1000.0/System.Diagnostics.Stopwatch.Frequency).ToString("F2", System.Globalization.CultureInfo.InvariantCulture)
                 + " updateIntervalMs=" + updateIntervalMs.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)
                 + " peakIntervalMs=" + peakIntervalMs.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)
@@ -520,6 +549,10 @@ namespace GameViewer.App.Render
             _paths = new string[region.Count];
             for (int k=0;k<_bounds.Length;k++) { _bounds[k]=region.Bounds(k); _paths[k]=region.ChunkPath(_dir,k); }
         }
+        // Apply the identical authored feather on background workers.
+        // Bounds and blend parameters are immutable for this region.
+        internal LandscapeChunkCatalog OpenUnifiedCatalog()
+            => LandscapeChunkCatalog.OpenPng(_dir, 3, ApplyOuterBlend);
         private bool TerminalFailure(int k) => _failed.TryGetValue(k, out long retry) && retry == long.MaxValue;
         public void Update(ViewState v, bool firstFrame, bool visibleOnly = false, float elapsedSeconds = 1f / 60f, long prefetchBudget = long.MaxValue, long prefetchPreviewBudget = long.MaxValue, int completionAllowance = int.MaxValue)
         {
@@ -541,7 +574,7 @@ namespace GameViewer.App.Render
                 var currentView = RectangleF.FromLTRB(v.ToWorldX(0), v.ToWorldY(0), v.ToWorldX(v.Width), v.ToWorldY(v.Height));
                 int selected = -1;
                 bool selectedVisible = false;
-                float bestDistance = float.MaxValue;
+                float bestCompletedDistance = float.MaxValue;
                 foreach (var job in _pending)
                 {
                     if (!job.Value.IsCompleted) continue;
@@ -551,11 +584,11 @@ namespace GameViewer.App.Render
                     float dy = bounds.Y + bounds.Height * .5f - currentView.Y - currentView.Height * .5f;
                     float distance = dx * dx + dy * dy;
                     if (selected < 0 || (visible && !selectedVisible) ||
-                        (visible == selectedVisible && distance < bestDistance))
+                        (visible == selectedVisible && distance < bestCompletedDistance))
                     {
                         selected = job.Key;
                         selectedVisible = visible;
-                        bestDistance = distance;
+                        bestCompletedDistance = distance;
                     }
                 }
                 if (selected >= 0)

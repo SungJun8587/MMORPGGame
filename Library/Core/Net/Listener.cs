@@ -11,7 +11,7 @@ namespace Core.Net;
 /// <summary>
 /// 리슨 소켓을 소유하고 AcceptAsync 를 여러 개 동시에 걸어 두는 클래스.
 /// Accept 실패 시에는 워커를 블로킹하지 않도록 지연 후 별도 타이머 태스크에서 재시도하며,
-/// Stop() 은 모든 Accept 작업과 예약된 재시도가 끝날 때까지 기다린 뒤 반환한다.
+/// Accept 슬롯의 정리는 모든 작업과 예약된 재시도가 끝난 뒤에만 수행된다.
 /// </summary>
 internal sealed class Listener
 {
@@ -26,6 +26,8 @@ internal sealed class Listener
     private readonly NetServiceOptions _options;
     private readonly List<AcceptSlot> _slots = new List<AcceptSlot>();
     private readonly TaskCompletionSource<bool> _drained = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private readonly TaskCompletionSource<bool> _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private Socket? _listenSocket;
     private IPEndPoint? _localEndPoint;
@@ -68,41 +70,40 @@ internal sealed class Listener
             RegisterAccept(slot);
     }
 
-    /// <summary>리슨 소켓을 닫고 진행 중인 Accept/재시도가 모두 끝날 때까지 기다린다(스레드를 블로킹).</summary>
-    public void Stop(bool wait)
-    {
-        if (!BeginStop())
-            return;
-
-        if (!wait)
-        {
-            // 수락 스레드 위의 콜백에서 닫는 경우: 이 스레드가 돌아가야 슬롯이 반납되므로 정리를 뒤로 미룬다.
-            _ = _drained.Task.ContinueWith(_ => DisposeSlots(), TaskScheduler.Default);
-            return;
-        }
-
-        _drained.Task.Wait(NetConstants.DefaultCloseTimeoutMs);
-        DisposeSlots();
-    }
-
-    /// <summary>Stop() 의 비동기 버전. 스레드를 블로킹하지 않고 Accept/재시도가 끝나기를 기다린다.</summary>
-    public async Task StopAsync()
-    {
-        if (!BeginStop())
-            return;
-
-        await Task.WhenAny(_drained.Task, Task.Delay(NetConstants.DefaultCloseTimeoutMs)).ConfigureAwait(false);
-        DisposeSlots();
-    }
-
-    /// <summary>종료 플래그를 세우고 리슨 소켓을 닫는다. 이미 종료 중이면 false.</summary>
-    private bool BeginStop()
+    /// <summary>Close the listening socket once. Dispose accept slots only after every owner returns.</summary>
+    public void RequestStop()
     {
         if (Interlocked.Exchange(ref _closing, 1) != 0)
-            return false;
+            return;
 
         SocketUtils.CloseSocket(_listenSocket);
-        return true;
+        _ = _drained.Task.ContinueWith(_ =>
+        {
+            try
+            {
+                DisposeSlots();
+                _stopped.TrySetResult(true);
+            }
+            catch (Exception e)
+            {
+                _stopped.TrySetException(e);
+            }
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    public bool WaitStopped(int timeoutMs) => _stopped.Task.Wait(timeoutMs);
+
+    public async Task<bool> WaitStoppedAsync(int timeoutMs, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _stopped.Task.WaitAsync(TimeSpan.FromMilliseconds(timeoutMs), cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
     }
 
     private void DisposeSlots()
@@ -133,6 +134,11 @@ internal sealed class Listener
                 isPending = _listenSocket!.AcceptAsync(slot.Args);
             }
             catch (ObjectDisposedException)
+            {
+                Release();
+                return;
+            }
+            catch (SocketException) when (Volatile.Read(ref _closing) == 1)
             {
                 Release();
                 return;

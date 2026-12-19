@@ -121,6 +121,19 @@ public sealed class TimerWheel
         return true;
     }
 
+    /// <summary>모든 예약을 취소한다. 현재 실행 중인 콜백은 중단하지 않으며,
+    /// 반복 예약 및 같은 칸의 대기 콜백도 취소한다. 기존 핸들은 무효화된다.
+    /// 단일 소비자 스레드에서 호출하며 콜백 안에서도 호출할 수 있다.
+    /// 저장 배열은 재사용을 위해 유지한다.</summary>
+    public void Clear()
+    {
+        for (int n = 1; n < _nodeCount && _active != 0; ++n)
+        {
+            if (_callback[n] != null)
+                Cancel(new TimerHandle(n, _version[n]));
+        }
+    }
+
     /// <summary>
     /// 시각을 nowMs까지 진행하고 기한이 된 타이머를 실행한다. 실행한 개수를 돌려준다. 콜백 안에서 다시 부르면 예외.
     /// 오래 쉰 뒤 부르면(약 4096틱 이상) 빈 구간은 틱을 하나씩 돌지 않고 다음 만료 시점으로 건너뛴다.

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
@@ -24,6 +25,10 @@ public sealed class DurableOperationJournal : IDisposable
     private readonly HashSet<Guid> _ids = new();
     private readonly long _maxBytes;
     private bool _disposed, _faulted, _replaying;
+    private long _durableFlushes, _drainedResets;
+    /// <summary>Successful Flush(true) calls in this instance, including maintenance.</summary>
+    public long DurableFlushes => Interlocked.Read(ref _durableFlushes);
+    public long DrainedResets => Interlocked.Read(ref _drainedResets);
     private sealed record Entry(Guid Id, byte[] Payload);
 
     public DurableOperationJournal(string path, long maxBytes = 64 * 1024 * 1024)
@@ -36,6 +41,10 @@ public sealed class DurableOperationJournal : IDisposable
         _owner = new FileStream(_path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         try
         {
+            // A lone compaction file may be the only recoverable copy. Never
+            // discard it and create an empty journal if the authoritative file is missing.
+            if (File.Exists(CompactPath) && !File.Exists(_path))
+                throw new InvalidDataException("Journal main file is missing while a compaction file exists; preserve both for offline recovery.");
             File.Delete(CompactPath);       // 바꿔치기 전에 중단된 압축본. 본 파일이 항상 기준이다
             _stream = Open();
             Recover();
@@ -48,6 +57,14 @@ public sealed class DurableOperationJournal : IDisposable
     private FileStream Open() => new FileStream(_path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
 
     public int PendingCount { get { lock (_gate) return _pending.Count; } }
+    // Recovery diagnostics only; a truncated tail was not a complete verified frame.
+    public long RecoveredTailBytes { get; private set; }
+
+    private void TruncateRecoveredTail(long position)
+    {
+        RecoveredTailBytes += _stream.Length - position;
+        Truncate(position);
+    }
 
     private void Check()
     {
@@ -58,27 +75,41 @@ public sealed class DurableOperationJournal : IDisposable
     // Frame: 4-byte little-endian body length, kind, GUID, payload, SHA256(body).
     private void Recover()
     {
-        if (_stream.Length > _maxBytes) throw new InvalidDataException("Journal exceeds configured limit.");
-        using var reader = new BinaryReader(_stream, System.Text.Encoding.UTF8, true);
-        while (_stream.Position < _stream.Length)
+        // Exclusive file ownership makes the scan length stable until we
+        // deliberately truncate an incomplete tail (and then leave the loop).
+        long scanLength = _stream.Length;
+        if (scanLength > _maxBytes) throw new InvalidDataException("Journal exceeds configured limit.");
+        using var recoveryHasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        Span<byte> lengthBytes = stackalloc byte[4];
+        Span<byte> header = stackalloc byte[17];
+        Span<byte> digest = stackalloc byte[32];
+        Span<byte> computed = stackalloc byte[32];
+        while (_stream.Position < scanLength)
         {
             long start = _stream.Position;
-            if (_stream.Length - start < 4) { Truncate(start); break; }
-            int length = reader.ReadInt32();
+            if (scanLength - start < 4) { TruncateRecoveredTail(start); break; }
+            _stream.ReadExactly(lengthBytes);
+            int length = BinaryPrimitives.ReadInt32LittleEndian(lengthBytes);
             if (length < 17 || length > MaxPayloadBytes + 17)
             {
                 // 파일 크기만 늘고 내용이 기록되지 못한 꼬리(전원 장애)는 0으로 채워진다. 확정된 프레임이 없으므로 잘라낸다.
-                if (length == 0 && IsZeroFrom(start)) { Truncate(start); break; }
+                if (length == 0 && IsZeroFrom(start)) { TruncateRecoveredTail(start); break; }
                 throw new InvalidDataException("Invalid journal frame length.");
             }
-            if (_stream.Length - _stream.Position < length + 32L) { Truncate(start); break; }
-            byte[] body = reader.ReadBytes(length);
-            byte[] digest = reader.ReadBytes(32);
-            if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(body), digest)) throw new InvalidDataException("Journal checksum mismatch.");
-            Guid id = new Guid(body.AsSpan(1, 16));
+            if (scanLength - _stream.Position < length + 32L) { TruncateRecoveredTail(start); break; }
+            _stream.ReadExactly(header);
+            int payloadLength = length - header.Length;
+            byte[] payload = payloadLength == 0 ? Array.Empty<byte>() : new byte[payloadLength];
+            _stream.ReadExactly(payload);
+            _stream.ReadExactly(digest);
+            if (payloadLength == 0) SHA256.HashData(header, computed);
+            else ComputePayloadDigest(recoveryHasher, header, payload, computed);
+            if (!CryptographicOperations.FixedTimeEquals(computed, digest)) throw new InvalidDataException("Journal checksum mismatch.");
+            Guid id = new Guid(header.Slice(1, 16));
             if (id == Guid.Empty) throw new InvalidDataException("Invalid operation ID.");
-            if (body[0] == 1 && _ids.Add(id)) _pending.Enqueue(new Entry(id, body.AsSpan(17).ToArray()));
-            else if (body[0] == 2 && length == 17 && _pending.TryPeek(out var entry) && entry.Id == id) _pending.Dequeue();
+            // The exact-sized payload belongs to the journal; no second recovery copy.
+            if (header[0] == 1 && _ids.Add(id)) _pending.Enqueue(new Entry(id, payload));
+            else if (header[0] == 2 && length == 17 && _pending.TryPeek(out var entry) && entry.Id == id) _pending.Dequeue();
             else throw new InvalidDataException("Invalid journal operation sequence.");
         }
         if (_stream.Length + _pending.Count * 53L > _maxBytes)
@@ -99,7 +130,13 @@ public sealed class DurableOperationJournal : IDisposable
     {
         _stream.SetLength(position);
         _stream.Position = position;
-        _stream.Flush(true);
+        FlushDurably(_stream);
+    }
+
+    private void FlushDurably(FileStream stream)
+    {
+        stream.Flush(true);
+        Interlocked.Increment(ref _durableFlushes);
     }
 
     private void Append(byte kind, Guid id, ReadOnlySpan<byte> payload)
@@ -107,23 +144,47 @@ public sealed class DurableOperationJournal : IDisposable
         try
         {
             WriteFrame(_stream, kind, id, payload);
-            _stream.Flush(true);
+            FlushDurably(_stream);
         }
         catch { _faulted = true; throw; }
     }
 
     private static void WriteFrame(Stream stream, byte kind, Guid id, ReadOnlySpan<byte> payload)
     {
-        byte[] body = new byte[17 + payload.Length];
-        body[0] = kind;
-        id.TryWriteBytes(body.AsSpan(1, 16));
-        payload.CopyTo(body.AsSpan(17));
-        byte[] digest = SHA256.HashData(body);
-        using var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true);
-        writer.Write(body.Length);
-        writer.Write(body);
-        writer.Write(digest);
-        writer.Flush();
+        // Keep the exact legacy frame layout: length | kind + ID | payload | SHA256.
+        // Hash and write segments directly rather than allocating a second payload-sized
+        // body array. Only the small header and checksum live on the stack.
+        Span<byte> prefix = stackalloc byte[21];
+        BinaryPrimitives.WriteInt32LittleEndian(prefix, 17 + payload.Length);
+        prefix[4] = kind;
+        id.TryWriteBytes(prefix.Slice(5, 16));
+        Span<byte> digest = stackalloc byte[32];
+        ComputeDigest(prefix.Slice(4), payload, digest);
+        stream.Write(prefix);
+        stream.Write(payload);
+        stream.Write(digest);
+        // The caller flushes the complete frame (or replacement file) durably.
+        // Do not force an extra buffered flush for each frame during compaction.
+    }
+
+    internal static void ComputeDigest(ReadOnlySpan<byte> header, ReadOnlySpan<byte> payload, Span<byte> digest)
+    {
+        if (payload.IsEmpty)
+        {
+            SHA256.HashData(header, digest);
+            return;
+        }
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        ComputePayloadDigest(hash, header, payload, digest);
+    }
+
+    private static void ComputePayloadDigest(IncrementalHash hash, ReadOnlySpan<byte> header,
+        ReadOnlySpan<byte> payload, Span<byte> digest)
+    {
+        hash.AppendData(header);
+        hash.AppendData(payload);
+        if (!hash.TryGetHashAndReset(digest, out int written) || written != 32)
+            throw new CryptographicException("Invalid journal digest length.");
     }
 
     // 새 항목과, 남은 모든 항목의 확인 기록 자리까지 들어가는지.
@@ -142,7 +203,7 @@ public sealed class DurableOperationJournal : IDisposable
             using var output = new FileStream(CompactPath, FileMode.Create, FileAccess.Write, FileShare.None);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(CompactPath, File.GetUnixFileMode(_path));
             foreach (Entry entry in _pending) WriteFrame(output, 1, entry.Id, entry.Payload);
-            output.Flush(true);
+            FlushDurably(output);
         }
         catch
         {
@@ -208,16 +269,24 @@ public sealed class DurableOperationJournal : IDisposable
     }
 
     /// <summary>Reclaims a drained journal. Completed IDs are forgotten; durable downstream deduplication is required.</summary>
-    public bool TryResetDrained()
+    public bool TryResetDrained() => TryResetDrained(0);
+
+    /// <summary>Reset only a fully acknowledged file at or above the threshold.
+    /// An already empty file needs no disk flush; zero preserves eager reclamation.</summary>
+    public bool TryResetDrained(long minimumBytes)
     {
+        if (minimumBytes < 0) throw new ArgumentOutOfRangeException(nameof(minimumBytes));
         lock (_gate)
         {
             Check();
             if (_replaying || _pending.Count != 0) return false;
+            if (_stream.Length < minimumBytes) return false;
+            if (_stream.Length == 0) return true;
             try
             {
                 Truncate(0);
                 _ids.Clear();
+                Interlocked.Increment(ref _drainedResets);
                 return true;
             }
             catch { _faulted = true; throw; }

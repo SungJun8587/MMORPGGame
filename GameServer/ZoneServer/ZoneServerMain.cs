@@ -17,7 +17,7 @@ namespace Game.ZoneServer;
 /// <summary>
 /// 시작 순서: 데이터 로드/검증 → 존 생성 → 존 스레드 시작 → 링크 스레드 시작 → Gateway 접속.
 /// Gateway가 아직 떠 있지 않아도 Start()는 성공하며, 링크 스레드가 연결될 때까지 지수 백오프로 재접속한다.
-/// 정지 순서: 링크 스레드 → 클라이언트 서비스(세션 종료까지 대기) → 존. 서비스를 존보다 먼저 닫아야 Gateway 패킷이 정지한 존으로 Post되지 않는다.
+/// 정지 순서: 존 저장 배리어/ACK 대기 → 링크 스레드 → 클라이언트 서비스 → 존.
 /// </summary>
 public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
 {
@@ -34,7 +34,7 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
     // Zone-thread only: never fall back to a replacement link for client traffic.
     private readonly Dictionary<ulong, ZoneLinkSession> _clientRoutes = new();
     private readonly Dictionary<ulong, (ZoneLinkSession Link, ulong Epoch, ulong Revision)> _saveReceipts = new();
-    private readonly Dictionary<ulong, int> _retryEndpoints = new();
+    private readonly RecoveryRouteTable<ZoneLinkSession> _retryRoutes = new();
     private readonly object _linkLock = new object();
     private ZoneServerOptions _options = new ZoneServerOptions();
     private BattleZone? _zone;
@@ -89,6 +89,7 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
 
     public bool Start(ZoneServerOptions options)
     {
+        if (Volatile.Read(ref _shutdownRequested) != 0) return false;
         _dataVersion = null;
         try
         {
@@ -176,6 +177,9 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
         FieldZoneConfig zoneConfig = new FieldZoneConfig();
         zoneConfig.Zone.ZoneId = options.ZoneId;
         zoneConfig.Zone.TickIntervalMs = options.TickIntervalMs;
+        zoneConfig.Zone.MaxInboxSize = options.MaxInboxSize;
+        zoneConfig.Zone.MaxJobsPerTick = options.MaxJobsPerTick;
+        zoneConfig.Zone.MaxInboxWorkUs = options.MaxInboxWorkUs;
         zoneConfig.MinX = options.MinX;
         zoneConfig.MinY = options.MinY;
         zoneConfig.MaxX = options.MaxX;
@@ -457,7 +461,59 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
         return true;
     }
 
+    private readonly object _shutdownLock = new();
+    private bool _shutdownCompleted;
+    private int _shutdownRequested;
+    private const int ShutdownSaveTimeoutMs = 10_000; // Reserve time for existing transport teardown (20s host hook).
+
     public void Stop()
+    {
+        if (_zone?.IsZoneThread() == true)
+            throw new InvalidOperationException("Shutdown must run outside the zone tick.");
+        lock (_shutdownLock)
+        {
+            if (_shutdownCompleted) return;
+            Volatile.Write(ref _shutdownRequested, 1);
+            string? failure = null;
+            try
+            {
+                BattleZone? active = _zone;
+                if (active != null && !active.IsRunning)
+                    failure = "Zone tick stopped before shutdown save verification.";
+                else if (active != null)
+                {
+                    var completion = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    if (!active.PostControl(_ => active.BeginShutdownDrain(completion,
+                        _admissionAuthority != null && _admissionEntries.Count != 0,
+                        Volatile.Read(ref _unifiedStore) != null)))
+                        failure = "Zone rejected the shutdown save barrier.";
+                    else if (!completion.Task.Wait(ShutdownSaveTimeoutMs))
+                        failure = "Shutdown save ACK deadline expired; committed state is not verified.";
+                    else
+                    {
+                        failure = completion.Task.Result;
+                        if (failure == null) LogManager.Info("[ZoneServerMain] shutdown save ACK drain completed.");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                failure = "Shutdown save drain failed: " + ex.GetType().Name;
+            }
+            finally
+            {
+                try { StopTransportsAndZone(); }
+                finally { _shutdownCompleted = true; }
+            }
+            if (failure != null)
+            {
+                LogManager.Error("[ZoneServerMain] {0}", failure);
+                throw new InvalidOperationException(failure);
+            }
+        }
+    }
+
+    private void StopTransportsAndZone()
     {
         lock (_linkLock)
         {
@@ -629,8 +685,6 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
                 if (discarded != 0) LogManager.Warning("[ZoneServerMain] discarded unadmitted owned restores. zoneId={0}, count={1}; durable ownership unchanged", zoneId, discarded);
                 foreach (var key in _incomingRestores.Keys.Where(k => ReferenceEquals(k.Link, source)).ToArray()) _incomingRestores.Remove(key);
                 foreach (var key in _incomingNames.Keys.Where(k => ReferenceEquals(k.Link, source)).ToArray()) _incomingNames.Remove(key);
-                foreach (ulong sessionId in sessions)
-                    if (battle.TryGetRouteCharacter(sessionId, out ulong charId)) _retryEndpoints[charId] = source.SecondaryIndex;
                 uint removed = battle.HandleGatewaySessionReset(sessions);
                 foreach (ulong sessionId in sessions)
                     if (!battle.TryGetRouteCharacter(sessionId, out _) && _clientRoutes.TryGetValue(sessionId, out var owner) && ReferenceEquals(owner, source))
@@ -640,6 +694,11 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
                 foreach (var receipt in _saveReceipts)
                     if (ReferenceEquals(receipt.Value.Link, source)) sessions.Add(receipt.Key);
                 foreach (ulong charId in sessions) _saveReceipts.Remove(charId);
+                _retryRoutes.ForgetSource(source);
+                sessions.Clear();
+                foreach (var route in _ownedFinalLinks)
+                    if (ReferenceEquals(route.Value, source)) sessions.Add(route.Key);
+                foreach (ulong charId in sessions) _ownedFinalLinks.Remove(charId);
                 if (removed != 0)
                     LogManager.Warning("[ZoneServerMain] players removed after gateway link reset. zoneId={0}, count={1}, reason={2}", zoneId, removed, reason);
             }
@@ -884,7 +943,7 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
     }
 
     /// <summary>입장 요청을 존 입력 큐로 넘긴다. 큐가 가득 차 넘기지 못하면 즉시 실패 응답을 보낸다.</summary>
-    private bool IsCurrentRegisteredLink(ZoneLinkSession source) => source.IsRegistered && (source.SecondaryIndex < 0 ? ReferenceEquals(_link, source) : _stagingGameplay && ReferenceEquals(_secondary[source.SecondaryIndex].Link, source));
+    private bool IsCurrentRegisteredLink(ZoneLinkSession source) => source.IsConnected && source.IsRegistered && (source.SecondaryIndex < 0 ? ReferenceEquals(_link, source) : _stagingGameplay && ReferenceEquals(_secondary[source.SecondaryIndex].Link, source));
 
     private bool HandleEnterReq(ZoneLinkSession source, ReadOnlySpan<byte> packet)
     {
@@ -908,20 +967,19 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
             _clientRoutes[sessionId] = source;
             try
             {
-                if (_stagingGameplay)
+                var key = (source, charId);
+                long now = Environment.TickCount64;
+                if (_stagingGameplay && !battle.CanAcceptStagedEntry(charId, sessionId))
                 {
-                    var key = (source, charId);
-                    long now = Environment.TickCount64;
-                    if (!battle.CanAcceptStagedEntry(charId, sessionId))
-                    {
-                        _incomingRestores.Remove(key);
-                        _incomingNames.Remove(key);
-                        source.SendPacket(new ZoneEnterRes { ClientSessionId = sessionId, CharId = charId, Success = 0, Reason = (byte)ZoneEnterResult.ZoneError });
-                        return;
-                    }
-                    if (_incomingRestores.Remove(key, out var restore) && restore.Expires > now) battle.HandleRestore(restore.State);
-                    if (_incomingNames.Remove(key, out var name) && name.Expires > now) battle.HandleCharName(charId, name.Name);
+                    _incomingRestores.Remove(key);
+                    _incomingNames.Remove(key);
+                    source.SendPacket(new ZoneEnterRes { ClientSessionId = sessionId, CharId = charId, Success = 0, Reason = (byte)ZoneEnterResult.ZoneError });
+                    return;
                 }
+                // Even the single-Gateway compatibility mode must not consume a
+                // restore staged by an old connection or a reused endpoint slot.
+                if (_incomingRestores.Remove(key, out var restore) && restore.Expires > now) battle.HandleRestore(restore.State);
+                if (_incomingNames.Remove(key, out var name) && name.Expires > now) battle.HandleCharName(charId, name.Name);
                 battle.HandleEnter(sessionId, charId, heroId);
             }
             finally
@@ -1000,7 +1058,7 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
             if (!IsCurrentRegisteredLink(source) || !_saveReceipts.TryGetValue(ack.CharId, out var receipt)) return;
             if (!ReferenceEquals(receipt.Link, source) || receipt.Epoch != ack.OwnershipEpoch || receipt.Revision != ack.SaveRevision) return;
             _saveReceipts.Remove(ack.CharId);
-            _retryEndpoints.Remove(ack.CharId);
+            _retryRoutes.Complete(source, ack);
             ((BattleZone)z).HandleSaveAck(ack);
         });
         return true;
@@ -1103,28 +1161,91 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
         });
     }
 
+    private const int IncomingStageLimit = 4096;
+    private const long IncomingStageTtlMs = 15_000;
+    private long _nextIncomingSweepMs;
+
+    // Zone thread only; both primary and secondary links use the same scoped cache.
+    private void SweepIncomingStage(long now, bool force = false)
+    {
+        if (!force && now < _nextIncomingSweepMs) return;
+        _nextIncomingSweepMs = now + 1_000;
+        foreach (var key in _incomingRestores.Where(x => x.Value.Expires <= now).Select(x => x.Key).ToArray())
+            _incomingRestores.Remove(key);
+        foreach (var key in _incomingNames.Where(x => x.Value.Expires <= now).Select(x => x.Key).ToArray())
+            _incomingNames.Remove(key);
+    }
+
+    private void FenceInvalidStage(ZoneLinkSession source)
+    {
+        // Fence queued control callbacks before asynchronous socket teardown.
+        Volatile.Write(ref source.Registered, 0);
+        source.Disconnect(CloseReason.ProtocolError);
+    }
+
     private bool HandleStateRestore(ZoneLinkSession source, ReadOnlySpan<byte> packet)
     {
-        if (!ZoneStateRestore.TryRead(packet, out ZoneStateRestore req) || req.State.CharId == 0)
+        if (!ZoneStateRestore.TryRead(packet, out ZoneStateRestore req) || req.State.CharId == 0 ||
+            (req.State.OwnershipEpoch == 0) != (req.State.SaveRevision == 0))
             return false;
 
         PlayerState state = req.State;
         BattleZone? zone = _zone;
-        if (zone == null || !zone.PostControl(z => { if (!IsCurrentRegisteredLink(source)) return; if (!_stagingGameplay) { ((BattleZone)z).HandleRestore(state); return; } long now = Environment.TickCount64; foreach (var key in _incomingRestores.Where(x => x.Value.Expires <= now).Select(x => x.Key).ToArray()) _incomingRestores.Remove(key); if (_incomingRestores.Count >= 4096) { source.Disconnect(CloseReason.ProtocolError); return; } _incomingRestores[(source, state.CharId)] = (state, now + 15000); }))
+        if (zone == null || !zone.PostControl(_ =>
+        {
+            if (!IsCurrentRegisteredLink(source)) return;
+            long now = Environment.TickCount64;
+            SweepIncomingStage(now);
+            var key = (source, state.CharId);
+            if (_incomingRestores.TryGetValue(key, out var previous))
+            {
+                if (previous.Expires > now)
+                {
+                    RestoreVersionDecision decision;
+                    try { decision = RestoreVersionPolicy.Compare(state, previous.State); }
+                    catch (Exception) { decision = RestoreVersionDecision.Conflict; }
+                    if (decision == RestoreVersionDecision.IgnoreOlder) return;
+                    if (decision == RestoreVersionDecision.Conflict)
+                    {
+                        _incomingRestores.Remove(key);
+                        LogThrottle.Warning("zoneserver.restore-conflict", 1000,
+                            "[Recovery] conflicting equal-version restore. charId={0}", state.CharId);
+                        FenceInvalidStage(source);
+                        return;
+                    }
+                }
+                else _incomingRestores.Remove(key);
+            }
+            if (!_incomingRestores.ContainsKey(key) && _incomingRestores.Count >= IncomingStageLimit)
+            {
+                SweepIncomingStage(now, force: true);
+                if (_incomingRestores.Count >= IncomingStageLimit) { FenceInvalidStage(source); return; }
+            }
+            _incomingRestores[key] = (state, now + IncomingStageTtlMs);
+        }))
             LogThrottle.Warning("zoneserver.restore-dropped", 1000, "[ZoneServerMain] state restore dropped (zone stopped). charId={0}", state.CharId);
         return true;
     }
 
-    /// <summary>Gateway가 보낸 입장 캐릭터 이름을 존 입력 큐로 넘긴다. 바로 뒤의 입장 요청에서 ZonePlayer 에 담긴다.</summary>
     private bool HandleCharName(ZoneLinkSession source, ReadOnlySpan<byte> packet)
     {
-        if (!ZoneCharName.TryRead(packet, out ZoneCharName req) || req.CharId == 0)
-            return false;
-
+        if (!ZoneCharName.TryRead(packet, out ZoneCharName req) || req.CharId == 0) return false;
         ulong charId = req.CharId;
         string name = req.Name;
         BattleZone? zone = _zone;
-        if (zone == null || !zone.PostControl(z => { if (!IsCurrentRegisteredLink(source)) return; if (!_stagingGameplay) { ((BattleZone)z).HandleCharName(charId, name); return; } long now = Environment.TickCount64; foreach (var key in _incomingNames.Where(x => x.Value.Expires <= now).Select(x => x.Key).ToArray()) _incomingNames.Remove(key); if (_incomingNames.Count >= 4096) { source.Disconnect(CloseReason.ProtocolError); return; } _incomingNames[(source, charId)] = (name, now + 15000); }))
+        if (zone == null || !zone.PostControl(_ =>
+        {
+            if (!IsCurrentRegisteredLink(source)) return;
+            long now = Environment.TickCount64;
+            SweepIncomingStage(now);
+            var key = (source, charId);
+            if (!_incomingNames.ContainsKey(key) && _incomingNames.Count >= IncomingStageLimit)
+            {
+                SweepIncomingStage(now, force: true);
+                if (_incomingNames.Count >= IncomingStageLimit) { FenceInvalidStage(source); return; }
+            }
+            _incomingNames[key] = (name, now + IncomingStageTtlMs);
+        }))
             LogThrottle.Warning("zoneserver.charname-dropped", 1000, "[ZoneServerMain] char name dropped (zone stopped). charId={0}", charId);
         return true;
     }
@@ -1171,7 +1292,7 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
             return false;
 
         BattleZone? zone = _zone;
-        if (zone == null)
+        if (zone == null || Volatile.Read(ref _shutdownRequested) != 0)
             return true;
 
         RelayJob job = s_relayJobs.Rent();
@@ -1252,6 +1373,8 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
 
     public void ReleaseClientRoute(ulong clientSessionId) => _clientRoutes.Remove(clientSessionId);
 
+    public bool SupportsVersionedInterimSave => _admissionAuthority == null && Volatile.Read(ref _unifiedStore) == null;
+
     public bool TrySendClientState(ulong clientSessionId, ReadOnlySpan<byte> packet)
     {
         return _clientRoutes.TryGetValue(clientSessionId, out ZoneLinkSession? owner) && IsCurrentRegisteredLink(owner) && owner.Send(packet);
@@ -1293,19 +1416,15 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
     public bool TrySendState(ulong clientSessionId, in ZoneStateSave save)
     {
         if (!_clientRoutes.TryGetValue(clientSessionId, out ZoneLinkSession? owner)) return false;
-        if (!save.State.Interim) _retryEndpoints[save.State.CharId] = owner.SecondaryIndex;
-        bool sent = SendTrackedState(owner, save, true);
-        if (sent && save.State.OwnershipEpoch == 0) _retryEndpoints.Remove(save.State.CharId);
-        return sent;
+        if (!save.State.Interim && save.State.OwnershipEpoch != 0 && !_retryRoutes.Track(owner, save.State))
+            return false;
+        return SendTrackedState(owner, save, true);
     }
 
     public bool TryRetryState(in ZoneStateSave save)
     {
-        if (!_retryEndpoints.TryGetValue(save.State.CharId, out int endpoint)) return false;
-        ZoneLinkSession? owner = endpoint < 0 ? _link : _secondary[endpoint].Link;
-        bool sent = owner != null && SendTrackedState(owner, save, !save.State.Interim);
-        if (sent && (save.State.Interim || save.State.OwnershipEpoch == 0)) _retryEndpoints.Remove(save.State.CharId);
-        return sent;
+        ZoneLinkSession? owner = _retryRoutes.Find(save.State);
+        return owner != null && SendTrackedState(owner, save, true);
     }
 
     private bool SendTrackedState(ZoneLinkSession owner, in ZoneStateSave save, bool trackReceipt)
@@ -1355,6 +1474,7 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
 
     public void SendToClients(ReadOnlySpan<ulong> clientSessionIds, ReadOnlySpan<byte> packet)
     {
+        if (clientSessionIds.IsEmpty) return;
         if (clientSessionIds.Length == 1)
         {
             SendToClient(clientSessionIds[0], packet);
@@ -1362,36 +1482,66 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
         }
         int perPacket = ZonePacket.MaxMulticastRecipients(packet.Length, ProtocolConst.MaxServerPacketBytes);
         if (perPacket <= 0) return;
-        // Group by exact connection, not by a numeric session namespace.
-        // All route access is confined to the zone thread.
-        using var ownersLease = ListPool<ZoneLinkSession>.Lease();
-        List<ZoneLinkSession> owners = ownersLease.Value;
-        foreach (ulong id in clientSessionIds)
+        // Fast path: every recipient belongs to the same exact registered link.
+        // Routes are zone-thread owned, so the input span can be used directly.
+        // SendMulticastGroup still checks the current link before every chunk.
+        if (_clientRoutes.TryGetValue(clientSessionIds[0], out ZoneLinkSession? firstOwner)
+            && IsCurrentRegisteredLink(firstOwner))
         {
-            if (!_clientRoutes.TryGetValue(id, out ZoneLinkSession? owner) || !IsCurrentRegisteredLink(owner)) continue;
-            bool found = false;
-            foreach (ZoneLinkSession existing in owners)
+            bool sameOwner = true;
+            for (int i = 1; i < clientSessionIds.Length; ++i)
             {
-                if (ReferenceEquals(existing, owner))
+                if (!_clientRoutes.TryGetValue(clientSessionIds[i], out ZoneLinkSession? owner)
+                    || !ReferenceEquals(firstOwner, owner))
                 {
-                    found = true;
+                    sameOwner = false;
                     break;
                 }
             }
-            if (!found) owners.Add(owner);
+            if (sameOwner)
+            {
+                SendMulticastGroup(firstOwner, clientSessionIds, packet, perPacket);
+                return;
+            }
         }
-        using var lease = ListPool<ulong>.Lease();
-        List<ulong> recipients = lease.Value;
-        foreach (ZoneLinkSession owner in owners)
+
+        // Group by exact connection, not by a numeric session namespace.
+        // All route access is confined to the zone thread.
+        List<ZoneLinkSession> owners = ListPool<ZoneLinkSession>.Rent();
+        try
         {
-            recipients.Clear();
-            if (!IsCurrentRegisteredLink(owner)) continue;
             foreach (ulong id in clientSessionIds)
             {
-                if (OwnsClientRoute(owner, id)) recipients.Add(id);
+                if (!_clientRoutes.TryGetValue(id, out ZoneLinkSession? owner) || !IsCurrentRegisteredLink(owner)) continue;
+                bool found = false;
+                foreach (ZoneLinkSession existing in owners)
+                {
+                    if (ReferenceEquals(existing, owner))
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) owners.Add(owner);
             }
-            SendMulticastGroup(owner, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(recipients), packet, perPacket);
+            if (owners.Count == 0) return;
+            List<ulong> recipients = ListPool<ulong>.Rent();
+            try
+            {
+                foreach (ZoneLinkSession owner in owners)
+                {
+                    recipients.Clear();
+                    if (!IsCurrentRegisteredLink(owner)) continue;
+                    foreach (ulong id in clientSessionIds)
+                    {
+                        if (OwnsClientRoute(owner, id)) recipients.Add(id);
+                    }
+                    SendMulticastGroup(owner, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(recipients), packet, perPacket);
+                }
+            }
+            finally { ListPool<ulong>.Return(recipients); }
         }
+        finally { ListPool<ZoneLinkSession>.Return(owners); }
     }
 
     private void SendMulticastGroup(ZoneLinkSession owner, ReadOnlySpan<ulong> ids, ReadOnlySpan<byte> packet, int perPacket)
@@ -1444,6 +1594,17 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
 
         ZoneStats stats = zone.GetStats();
         MetricsSnapshot cur = zone.Metrics.Snapshot();
+        RecoveryHealthSnapshot recovery = zone.RecoveryHealth;
+        if (recovery.SampledAtMs != 0)
+            LogManager.Info("[Recovery] zoneId={0} holds={1} aged={2} versionedFinalPending={3} ownedFinalPending={4} oldestHoldMs={5} admissionPaused={6}",
+                _options.ZoneId, recovery.Orphans, recovery.AgedOrphans, recovery.VersionedFinalPending,
+                recovery.OwnedFinalPending, recovery.OldestOrphanMs, recovery.AdmissionPaused);
+        SaveHealthSnapshot save = zone.SaveHealth;
+        if (save.SampledAtMs != 0)
+            LogManager.Info("[SaveHealth] zoneId={0} dirty={1} awaitingAck={2} overdue={3} oldestDirtyMs={4} oldestAckWaitMs={5} attempts={6} retries={7} sendFailures={8} ackTimeouts={9} confirmedAcks={10} legacySent={11} unsupported={12} ackLastMs={13} ackMaxMs={14} sampleAgeMs={15}",
+                _options.ZoneId, save.Dirty, save.AwaitingAck, save.Overdue, save.OldestDirtyMs, save.OldestAckWaitMs,
+                save.Attempts, save.Retries, save.SendFailures, save.AckTimeouts, save.ConfirmedAcks, save.LegacySent,
+                save.Unsupported, save.AckLastMs, save.AckMaxMs, Math.Max(0, Environment.TickCount64 - save.SampledAtMs));
         double seconds = _prevMetricsAtMs == 0 ? 0.0 : (nowMs - _prevMetricsAtMs) / 1000.0;
 
         ulong[] buckets = stats.TickBuckets ?? new ulong[Game.ZoneCore.Zone.TickBucketCount];
@@ -1462,7 +1623,7 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
 
         if (_prevPhaseStats is ZoneStats previous && seconds > 0 && ticks > 0)
         {
-            LogManager.Info("[ZonePerformance] zoneId={0} seconds={1:F3} ticks={2} inboxAvgUs={3:F1} timerAvgUs={4:F1} simulationAvgUs={5:F1} pending={6} processed={7} failed={8} rejected={9} budgetLimited={10} skipped={11} overrun={12} allocatedBytes={13}",
+            LogManager.Info("[ZonePerformance] zoneId={0} seconds={1:F3} ticks={2} inboxAvgUs={3:F1} timerAvgUs={4:F1} simulationAvgUs={5:F1} pending={6} processed={7} failed={8} rejected={9} budgetLimited={10} skipped={11} overrun={12} allocatedBytes={13} peakPending={14} inboxTimeLimited={15}",
                 _options.ZoneId, seconds, ticks,
                 (double)ZoneMetrics.CounterDelta(stats.InboxUs, previous.InboxUs) / ticks,
                 (double)ZoneMetrics.CounterDelta(stats.TimerUs, previous.TimerUs) / ticks,
@@ -1474,7 +1635,9 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
                 ZoneMetrics.CounterDelta(stats.BudgetLimitedTicks, previous.BudgetLimitedTicks),
                 ZoneMetrics.CounterDelta(stats.SkippedTicks, previous.SkippedTicks),
                 ZoneMetrics.CounterDelta(stats.OverrunTicks, previous.OverrunTicks),
-                ZoneMetrics.CounterDelta(stats.TickAllocatedBytes, previous.TickAllocatedBytes));
+                ZoneMetrics.CounterDelta(stats.TickAllocatedBytes, previous.TickAllocatedBytes),
+                stats.PeakPendingJobs,
+                ZoneMetrics.CounterDelta(stats.InboxTimeLimitedTicks, previous.InboxTimeLimitedTicks));
         }
         _prevPhaseStats = stats;
 

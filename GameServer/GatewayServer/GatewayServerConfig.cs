@@ -11,17 +11,24 @@ public sealed class GatewayOptions
     public string ClientBindIp = "0.0.0.0";
     public ushort ClientPort = 7000;
     public int MaxClientSessions = 5000;
+    public int ClientMaxSessionsPerIp = 0; // 0: disabled for shared NAT / load testing
     public string ZoneBindIp = "127.0.0.1";
     public ushort ZonePort = 7100;
     public int MaxZoneSessions = 64;
     public uint HeartbeatIntervalMs = ProtocolConst.DefaultHeartbeatIntervalMs;    // 존 서버에 지시하는 하트비트 주기
     public uint HeartbeatTimeoutMs = ProtocolConst.DefaultHeartbeatTimeoutMs;      // 이 시간 동안 하트비트가 없으면 연결을 끊음
+    public uint NetworkDiagnosticsIntervalMs = 0; // opt-in periodic counters
+    public uint ClientMaxReceiveBytesPerSec = 0; // opt-in, complete framed bytes
     public uint ClientMaxPacketsPerSec = 120;               // 클라이언트 세션당 초당 수신 패킷 상한. 넘으면 연결을 끊는다. 0이면 제한 없음. 존 서버의 종류별 빈도 제한(RequestGuard) 합계보다 커야 한다
     public string MySqlConnectionString = "";              // 비우면 DB 없이 동작(상태는 Gateway 메모리에 잠깐만 보관). 값이 있으면 MySQL 에 저장/복원한다
     public uint SaveFlushIntervalMs = 1000;                // DB 로 내려 쓰는 최소 간격(그 사이 요청은 모아서, 같은 캐릭터는 최신 하나로)
     public bool ExperimentalOwnershipTransfer = false; // Existing versioned final receipts only.
     public string PlayerJournalPath = ""; // 선택적 동기 영속 저장; 단일 Gateway 전용
     public int ShutdownDrainTimeoutMs = 10000; // bounded final-state and persistence drain
+    public int MemorySaveMaxPending = Game.Persistence.WriteBehindPlayerStore.DefaultMemoryQueueCapacity; // unique pending/in-flight characters
+    public int JournalSaveQueueCapacity = Game.Persistence.WriteBehindPlayerStore.DefaultJournalQueueCapacity; // waiting requests, plus one in flight
+    public int JournalResetThresholdBytes = Game.Persistence.WriteBehindPlayerStore.DefaultJournalResetThresholdBytes; // 0 = eager reset
+    public int JournalRecoveryReceiptBatchSize = Game.Persistence.WriteBehindPlayerStore.DefaultJournalRecoveryReceiptBatchSize; // 1 = single deletes
     public int SaveBatchSize = 100;                        // 한 번에 내려 쓰는 최대 캐릭터 수
     public string SchemaDir = "";                          // 비우면 스키마를 건드리지 않는다. 폴더를 주면 시작할 때 그 안의 NNN_이름.sql 을 아직 적용하지 않은 것만 순서대로 적용한다(MySQL 사용 시). "embedded" 면 실행 파일에 내장된 스크립트를 쓴다
     public Game.Persistence.IPlayerStore? PlayerStore;     // 직접 넘기는 저장소(테스트용). 있으면 MySqlConnectionString 보다 우선
@@ -37,6 +44,7 @@ public sealed class GatewayOptions
     public bool SingleAccountSession = false; // Explicit per-instance override for tests and embedded hosts.
     public bool ProductionMode = false; // Explicit opt-in; rejects unsafe development settings.
     public bool AdminCommands = false;                     // 클라이언트 관리 창의 서버 목록 보기(Gateway 설정과 연결된 존 서버의 주소/상태, ServerListPackets.cs). 주소가 드러나므로 운영 서버에서는 끈다
+    public uint ClientMaxTotalSendQueueBytes = 0; // opt-in service-wide payload budget
     public uint ClientMaxSendQueueBytes = 1024 * 1024;     // 클라이언트 세션당 송신 대기 한도. 넘으면 끊는다(응답 없는 클라이언트가 메모리를 쌓지 못하게). 0이면 무제한
 }
 
@@ -63,6 +71,7 @@ public sealed class GatewayServerConfig : Game.ZoneCommon.IServerConfig<GatewayO
         r.ReadString("IP", ref o.ClientBindIp);
         r.ReadUInt("Port", ref clientPort, 1, 65535);
         r.ReadInt("MaxSessionCount", ref o.MaxClientSessions, 1, int.MaxValue);
+        r.ReadInt("ClientMaxSessionsPerIp", ref o.ClientMaxSessionsPerIp, 0, int.MaxValue);
         r.ReadInt("WorkerThreadCnt", ref WorkerThreadCnt, 0, 1024);
         r.ReadString("ZoneIP", ref o.ZoneBindIp);
         r.ReadUInt("ZonePort", ref zonePort, 1, 65535);
@@ -70,7 +79,10 @@ public sealed class GatewayServerConfig : Game.ZoneCommon.IServerConfig<GatewayO
         r.ReadInt("ZoneWorkerThreadCnt", ref ZoneWorkerThreadCnt, 0, 1024);
         r.ReadUInt("HeartbeatIntervalMs", ref o.HeartbeatIntervalMs, 1, uint.MaxValue);
         r.ReadUInt("HeartbeatTimeoutMs", ref o.HeartbeatTimeoutMs, 1, uint.MaxValue);
+        r.ReadUInt("NetworkDiagnosticsIntervalMs", ref o.NetworkDiagnosticsIntervalMs, 0, 3600000);
+        r.ReadUInt("ClientMaxReceiveBytesPerSec", ref o.ClientMaxReceiveBytesPerSec, 0, uint.MaxValue);
         r.ReadUInt("ClientMaxPacketsPerSec", ref o.ClientMaxPacketsPerSec, 0, uint.MaxValue);
+        r.ReadUInt("ClientMaxTotalSendQueueBytes", ref o.ClientMaxTotalSendQueueBytes, 0, uint.MaxValue);
         r.ReadUInt("ClientMaxSendQueueBytes", ref o.ClientMaxSendQueueBytes, 0, uint.MaxValue);
         r.ReadInt("ClientIdleTimeoutMs", ref o.ClientIdleTimeoutMs, 0, int.MaxValue);
         r.ReadString("ZoneAuthSecret", ref o.ZoneAuthSecret);
@@ -88,6 +100,10 @@ public sealed class GatewayServerConfig : Game.ZoneCommon.IServerConfig<GatewayO
         r.ReadUInt("SaveFlushIntervalMs", ref o.SaveFlushIntervalMs, 10, 3600000);
         r.ReadInt("ShutdownDrainTimeoutMs", ref o.ShutdownDrainTimeoutMs, 0, 120000);
         r.ReadInt("SaveBatchSize", ref o.SaveBatchSize, 1, 10000);
+        r.ReadInt("MemorySaveMaxPending", ref o.MemorySaveMaxPending, 1, 1000000);
+        r.ReadInt("JournalSaveQueueCapacity", ref o.JournalSaveQueueCapacity, 1, 1000000);
+        r.ReadInt("JournalResetThresholdBytes", ref o.JournalResetThresholdBytes, 0, Game.Persistence.WriteBehindPlayerStore.MaxJournalResetThresholdBytes);
+        r.ReadInt("JournalRecoveryReceiptBatchSize", ref o.JournalRecoveryReceiptBatchSize, 1, Game.Persistence.IJournalReceiptBatchCleanupStore.MaxBatchSize);
         o.ClientPort = (ushort)clientPort;
         o.ZonePort = (ushort)zonePort;
         return r.Validate();
@@ -104,6 +120,7 @@ public sealed class GatewayServerConfig : Game.ZoneCommon.IServerConfig<GatewayO
         w.Write("IP", o.ClientBindIp);
         w.Write("Port", (uint)o.ClientPort);
         w.Write("MaxSessionCount", o.MaxClientSessions);
+        w.Write("ClientMaxSessionsPerIp", o.ClientMaxSessionsPerIp);
         w.Write("WorkerThreadCnt", WorkerThreadCnt);
         w.Write("ZoneIP", o.ZoneBindIp);
         w.Write("ZonePort", (uint)o.ZonePort);
@@ -111,7 +128,10 @@ public sealed class GatewayServerConfig : Game.ZoneCommon.IServerConfig<GatewayO
         w.Write("ZoneWorkerThreadCnt", ZoneWorkerThreadCnt);
         w.Write("HeartbeatIntervalMs", o.HeartbeatIntervalMs);
         w.Write("HeartbeatTimeoutMs", o.HeartbeatTimeoutMs);
+        w.Write("NetworkDiagnosticsIntervalMs", o.NetworkDiagnosticsIntervalMs);
+        w.Write("ClientMaxReceiveBytesPerSec", o.ClientMaxReceiveBytesPerSec);
         w.Write("ClientMaxPacketsPerSec", o.ClientMaxPacketsPerSec);
+        w.Write("ClientMaxTotalSendQueueBytes", o.ClientMaxTotalSendQueueBytes);
         w.Write("ClientMaxSendQueueBytes", o.ClientMaxSendQueueBytes);
         w.Write("ClientIdleTimeoutMs", o.ClientIdleTimeoutMs);
         w.Write("ZoneAuthSecret", o.ZoneAuthSecret);
@@ -129,6 +149,10 @@ public sealed class GatewayServerConfig : Game.ZoneCommon.IServerConfig<GatewayO
         w.Write("SaveFlushIntervalMs", o.SaveFlushIntervalMs);
         w.Write("ShutdownDrainTimeoutMs", o.ShutdownDrainTimeoutMs);
         w.Write("SaveBatchSize", o.SaveBatchSize);
+        w.Write("MemorySaveMaxPending", o.MemorySaveMaxPending);
+        w.Write("JournalSaveQueueCapacity", o.JournalSaveQueueCapacity);
+        w.Write("JournalResetThresholdBytes", o.JournalResetThresholdBytes);
+        w.Write("JournalRecoveryReceiptBatchSize", o.JournalRecoveryReceiptBatchSize);
         return w.Save(path);
     }
 
@@ -138,9 +162,13 @@ public sealed class GatewayServerConfig : Game.ZoneCommon.IServerConfig<GatewayO
         LogManager.Info("--------------- [Gateway Server Setting] ---------------");
         LogManager.Info("ServerName : {0}", ServerName);
         LogManager.Info("Client : {0}:{1}, MaxSessionCount : {2}", o.ClientBindIp, o.ClientPort, o.MaxClientSessions);
+        LogManager.Info("ClientMaxSessionsPerIp : {0} (0=disabled)", o.ClientMaxSessionsPerIp);
         LogManager.Info("Zone : {0}:{1}, MaxSessionCount : {2}", o.ZoneBindIp, o.ZonePort, o.MaxZoneSessions);
         LogManager.Info("HeartbeatIntervalMs : {0}, HeartbeatTimeoutMs : {1}", o.HeartbeatIntervalMs, o.HeartbeatTimeoutMs);
+        LogManager.Info("ClientMaxReceiveBytesPerSec : {0} (0=disabled)", o.ClientMaxReceiveBytesPerSec);
         LogManager.Info("ClientMaxPacketsPerSec : {0}, ClientMaxSendQueueBytes : {1}", o.ClientMaxPacketsPerSec, o.ClientMaxSendQueueBytes);
+        LogManager.Info("Player save capacity : memoryKeys={0}, journalWaiting={1}", o.MemorySaveMaxPending, o.JournalSaveQueueCapacity);
+        LogManager.Info("Journal maintenance : resetThresholdBytes={0}, recoveryReceiptBatchSize={1}", o.JournalResetThresholdBytes, o.JournalRecoveryReceiptBatchSize);
         LogManager.Info("AdminCommands : {0}", o.AdminCommands);
         LogManager.Info("RequireAccountAuth : {0}, AuthTokenTtlSec : {1}, MaxCharactersPerAccount : {2}", o.RequireAccountAuth, o.AuthTokenTtlSec, o.MaxCharactersPerAccount);
     }

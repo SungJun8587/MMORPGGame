@@ -26,6 +26,7 @@ public sealed class ZoneConfig
     public uint MaxCatchUpTicks = 5;        // 연속 따라잡기 틱 상한
     public uint MaxInboxSize = 65536;       // 입력 큐 최대 적재 수
     public uint MaxJobsPerTick;             // 틱당 입력 작업 처리 상한 (0 = 무제한)
+    public uint MaxInboxWorkUs; // Soft per-tick inbox time budget; 0 disables.
     public uint TimerResolutionMs = 1;      // Windows 타이머 해상도(ms), 0이면 변경하지 않음
 
     public ZoneConfig Clone() => (ZoneConfig)MemberwiseClone();
@@ -41,6 +42,8 @@ public struct ZoneStats
     public ulong FailedJobs;        // 예외로 중단된 작업 수
     public int PendingJobs;         // Approximate queued jobs, excluding the running job.
     public ulong BudgetLimitedTicks;
+    public int PeakPendingJobs; // Peak observed reserved/queued jobs.
+    public ulong InboxTimeLimitedTicks;
     public ulong RejectedJobs;      // 큐 포화/정지로 거부된 Post 수
     public ulong LastTickUs;        // 마지막 틱 처리 시간(us)
     public ulong MaxTickUs;         // 시작 후 최대 틱 처리 시간(us)
@@ -83,6 +86,7 @@ public class Zone : IDisposable
     private volatile bool _running;                     // 틱 루프 동작 여부
     private volatile bool _accepting;                   // Post 수락 여부
     private volatile bool _threadAlive;                 // 틱 스레드가 시작되어 아직 끝나지 않았는지 (Stop()이 _running을 내린 뒤에도 정리 작업이 끝날 때까지 true)
+    private readonly object _lifecycleLock = new object();
     private readonly object _joinLock = new object();   // Stop()의 join 직렬화 (여러 스레드가 동시에 Stop()해도 join은 한 번만)
     private readonly object _sleepLock = new object();  // 틱 대기용 모니터. Stop 시 대기 중인 스레드를 깨운다
 
@@ -97,6 +101,8 @@ public class Zone : IDisposable
     private int _pendingJobs;                           // 아직 실행되지 않은 입력 작업 수 (MaxInboxSize 백프레셔용)
     private int _activePosters;                         // Post() 실행 중인 호출 수 (종료 시 큐를 닫기 전 대기용)
     private long _budgetLimitedTicks;
+    private long _inboxTimeLimitedTicks;
+    private int _peakPendingJobs;
     private long _rejectedJobs;                         // 통계: 거부 작업 (Post 호출 스레드들이 갱신)
 
     private long _nowMs;                                // 존 논리 시간(ms)
@@ -148,33 +154,35 @@ public class Zone : IDisposable
     /// <returns>시작했으면 true, 이미 시작했거나(정지 후 재시작 포함) 스레드 생성에 실패하면 false</returns>
     public bool Start()
     {
-        // 정지된 존은 입력 큐가 영구히 닫혀 있으므로 재시작을 허용하지 않는다.
-        if (Interlocked.Exchange(ref _started, 1) != 0)
-            return false;
-
-        _threadAlive = true;
-        _running = true;
-        _accepting = true;
-        Thread.MemoryBarrier();
-
-        try
+        lock (_lifecycleLock)
         {
-            _thread = new Thread(ThreadMain)
+            // 정지된 존은 입력 큐가 영구히 닫혀 있으므로 재시작을 허용하지 않는다.
+            if (Interlocked.Exchange(ref _started, 1) != 0)
+                return false;
+
+            _threadAlive = true;
+            _running = true;
+            _accepting = true;
+
+            try
             {
-                Name = "Zone-" + _config.ZoneId,
-                IsBackground = false,
-            };
-            _thread.Start();
-        }
-        catch (Exception)
-        {
-            _accepting = false;
-            _running = false;
-            _threadAlive = false;
-            return false;
-        }
+                _thread = new Thread(ThreadMain)
+                {
+                    Name = "Zone-" + _config.ZoneId,
+                    IsBackground = false,
+                };
+                _thread.Start();
+            }
+            catch (Exception)
+            {
+                _accepting = false;
+                _running = false;
+                _threadAlive = false;
+                return false;
+            }
 
-        return true;
+            return true;
+        }
     }
 
     /// <summary>
@@ -183,13 +191,17 @@ public class Zone : IDisposable
     /// </summary>
     public void Stop()
     {
-        _accepting = false;
-        Thread.MemoryBarrier();
-
-        lock (_sleepLock)
+        lock (_lifecycleLock)
         {
-            _running = false;
-            Monitor.PulseAll(_sleepLock);
+            Interlocked.Exchange(ref _started, 1);
+            _accepting = false;
+            Thread.MemoryBarrier();
+
+            lock (_sleepLock)
+            {
+                _running = false;
+                Monitor.PulseAll(_sleepLock);
+            }
         }
 
         if (IsZoneThread())
@@ -230,23 +242,44 @@ public class Zone : IDisposable
 
         bool posted = false;
 
-        if (_accepting)
+        try
         {
-            // DoubleBufferQueue는 크기 상한이 없으므로 대기 작업 수를 별도 카운터로 제한한다(제어 작업은 세되 제한하지 않는다).
-            if (!bypassLimit && (long)Interlocked.Increment(ref _pendingJobs) - 1 >= _config.MaxInboxSize)
+            if (_accepting)
             {
-                Interlocked.Decrement(ref _pendingJobs);
-            }
-            else
-            {
-                if (bypassLimit)
-                    Interlocked.Increment(ref _pendingJobs);
-                _inbox.Push(job);
-                posted = true;
+                // DoubleBufferQueue는 크기 상한이 없으므로 대기 작업 수를 별도 카운터로 제한한다(제어 작업은 세되 제한하지 않는다).
+                if (!bypassLimit && (long)Interlocked.Increment(ref _pendingJobs) - 1 >= _config.MaxInboxSize)
+                {
+                    Interlocked.Decrement(ref _pendingJobs);
+                }
+                else
+                {
+                    if (bypassLimit)
+                        Interlocked.Increment(ref _pendingJobs);
+                    try
+                    {
+                        int pending = Volatile.Read(ref _pendingJobs);
+                        int peak = Volatile.Read(ref _peakPendingJobs);
+                        while (pending > peak)
+                        {
+                            int seen = Interlocked.CompareExchange(ref _peakPendingJobs, pending, peak);
+                            if (seen == peak) break;
+                            peak = seen;
+                        }
+                        _inbox.Push(job);
+                        posted = true;
+                    }
+                    catch
+                    {
+                        Interlocked.Decrement(ref _pendingJobs);
+                        throw;
+                    }
+                }
             }
         }
-
-        Interlocked.Decrement(ref _activePosters);
+        finally
+        {
+            Interlocked.Decrement(ref _activePosters);
+        }
 
         if (!posted)
             Interlocked.Increment(ref _rejectedJobs);
@@ -332,6 +365,8 @@ public class Zone : IDisposable
             FailedJobs = (ulong)Volatile.Read(ref _failedJobs),
             PendingJobs = Math.Max(0, Volatile.Read(ref _pendingJobs)),
             BudgetLimitedTicks = (ulong)Volatile.Read(ref _budgetLimitedTicks),
+            PeakPendingJobs = Volatile.Read(ref _peakPendingJobs),
+            InboxTimeLimitedTicks = (ulong)Volatile.Read(ref _inboxTimeLimitedTicks),
             RejectedJobs = (ulong)Volatile.Read(ref _rejectedJobs),
             LastTickUs = (ulong)Volatile.Read(ref _lastTickUs),
             MaxTickUs = (ulong)Volatile.Read(ref _maxTickUs),
@@ -396,7 +431,7 @@ public class Zone : IDisposable
         Guarded("OnStart", OnStart);
 
         long freq = Stopwatch.Frequency;
-        long stepTicks = Math.Max(1L, (long)_config.TickIntervalMs * freq / 1000);
+        long stepTicks = Math.Max(1L, (long)((decimal)_config.TickIntervalMs * freq / 1000));
         long nextTick = Stopwatch.GetTimestamp() + stepTicks;
 
         while (_running)
@@ -408,7 +443,7 @@ public class Zone : IDisposable
                     long remain = nextTick - Stopwatch.GetTimestamp();
                     if (remain <= 0)
                         break;
-                    int waitMs = (int)Math.Min(int.MaxValue, (remain * 1000 + freq - 1) / freq);
+                    int waitMs = (int)Math.Min(int.MaxValue, Math.Ceiling(remain * (1000.0 / freq)));
                     Monitor.Wait(_sleepLock, Math.Max(1, waitMs));
                 }
             }
@@ -417,7 +452,7 @@ public class Zone : IDisposable
                 break;
 
             uint ran = 0;
-            while (Stopwatch.GetTimestamp() >= nextTick && ran < _config.MaxCatchUpTicks)
+            while (_running && ran < _config.MaxCatchUpTicks && Stopwatch.GetTimestamp() >= nextTick)
             {
                 RunTick();
                 nextTick += stepTicks;
@@ -426,7 +461,7 @@ public class Zone : IDisposable
 
             // 따라잡기 한도에 걸려 멈춘 경우에만 건너뛴다. (한도에 걸리지 않았는데 시계를 다시 읽어 판정하면, 방금 도래한 틱 하나를 잘못 건너뛸 수 있다.)
             long now = Stopwatch.GetTimestamp();
-            if (ran >= _config.MaxCatchUpTicks && now >= nextTick)
+            if (_running && ran >= _config.MaxCatchUpTicks && now >= nextTick)
             {
                 // 따라잡기 한도를 넘겨 여전히 밀려 있음: 남은 틱을 건너뛴다.
                 long skipped = (now - nextTick) / stepTicks + 1;
@@ -465,8 +500,8 @@ public class Zone : IDisposable
         Volatile.Write(ref _nowMs, (long)nowMs);
 
         long inboxStart = Stopwatch.GetTimestamp();
-        DrainInbox(_config.MaxJobsPerTick);
-        if (_config.MaxJobsPerTick != 0 && _drainPos < _drainBuf.Count)
+        DrainInbox(_config.MaxJobsPerTick, _config.MaxInboxWorkUs);
+        if (_drainPos < _drainBuf.Count)
             Interlocked.Increment(ref _budgetLimitedTicks);
 
         long timerStart = Stopwatch.GetTimestamp();
@@ -517,7 +552,7 @@ public class Zone : IDisposable
     /// 예산(budget)을 넘은 작업은 버퍼에 남겨 두었다가 다음 틱에 이어서 실행하며(순서 유지), 남은 작업이 있는 동안에는 새로 스왑하지 않는다.
     /// </summary>
     /// <param name="budget">이번 호출에서 실행할 최대 작업 수 (0 = 무제한)</param>
-    private void DrainInbox(uint budget)
+    private void DrainInbox(uint budget, uint timeBudgetUs = 0)
     {
         if (_drainPos >= _drainBuf.Count)
         {
@@ -526,6 +561,7 @@ public class Zone : IDisposable
         }
 
         uint ran = 0;
+        long started = timeBudgetUs == 0 ? 0 : Stopwatch.GetTimestamp();
 
         while (_drainPos < _drainBuf.Count && (budget == 0 || ran < budget))
         {
@@ -536,6 +572,13 @@ public class Zone : IDisposable
             Interlocked.Decrement(ref _pendingJobs);
             RunJob(job);
             ++ran;
+            // Never interrupt a running job; always allow at least one job per tick.
+            if (timeBudgetUs != 0 && _drainPos < _drainBuf.Count
+                && PhaseUs(started, Stopwatch.GetTimestamp()) >= timeBudgetUs)
+            {
+                Interlocked.Increment(ref _inboxTimeLimitedTicks);
+                break;
+            }
         }
     }
 

@@ -11,10 +11,15 @@ namespace GameViewer.App.Render
         bool TryDrawGround(Bitmap source, RectangleF destination);
     }
 
+    internal interface IGpuGroundResidentGfx
+    {
+        void DrawResident(uint texture, RectangleF destination);
+    }
+
     // Caller owns the current framebuffer, viewport, blend, depth and clip state.
     // Use premultiplied blending (ONE, ONE_MINUS_SRC_ALPHA), screen-space coordinates.
     // Flush external batches before calling; restore GL state before external draws.
-    internal sealed class GpuGroundBatch : IDisposable
+    internal sealed class GpuGroundBatch : IDisposable, IGpuGroundGfx, IGpuGroundResidentGfx
     {
         private readonly GpuTextureDomain domain;
         private readonly GpuGroundTextureCache cache;
@@ -75,6 +80,33 @@ namespace GameViewer.App.Render
             Drawn++;
             return true;
         }
+
+        // UC08B: draw an already resident, frame-borrowed RGBA texture.
+        // The LOD coordinator can reclaim it as soon as this callback returns.
+        internal void DrawResident(uint texture, RectangleF destination)
+        {
+            Check();
+            if (!active) throw new InvalidOperationException("Begin required");
+            if (texture == 0 || !float.IsFinite(destination.X) ||
+                !float.IsFinite(destination.Y) || !float.IsFinite(destination.Width) ||
+                !float.IsFinite(destination.Height) ||
+                destination.Width <= 0 || destination.Height <= 0)
+                throw new ArgumentException("Invalid resident ground draw.");
+            batch.Flush();
+            try
+            {
+                batch.Add(texture, destination, new RectangleF(0, 0, 1, 1));
+                batch.Flush();
+                Drawn++;
+            }
+            finally { Gl.BindTexture(Gl.TEXTURE_2D, 0); }
+        }
+
+        bool IGpuGroundGfx.TryDrawGround(Bitmap source, RectangleF destination)
+            => TryDrawGround(source, destination);
+
+        void IGpuGroundResidentGfx.DrawResident(uint texture, RectangleF destination)
+            => DrawResident(texture, destination);
 
         internal void Remove(Bitmap source)
         {

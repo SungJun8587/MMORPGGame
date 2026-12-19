@@ -166,9 +166,9 @@ public sealed class PendingRequests<TResponse> : IDisposable
         {
             reg = cancellationToken.Register(() =>
             {
-                // 토큰 취소는 OperationCanceledException 으로 전달해야 하므로 Cancel 이 예외를 먼저 넣기 전에 태스크를 취소 상태로 만든다.
-                tcs.TrySetCanceled(cancellationToken);
-                Cancel(id);
+                // 요청 제거에 성공한 작업만 Task의 최종 상태를 결정한다.
+                if (Remove(id, out _))
+                    tcs.TrySetCanceled(cancellationToken);
             });
             tcs.Task.ContinueWith(_ => reg.Dispose(), TaskScheduler.Default);
         }
@@ -176,9 +176,9 @@ public sealed class PendingRequests<TResponse> : IDisposable
         // 등록하는 사이에 취소됐으면 보내지 않는다.
         if (cancellationToken.IsCancellationRequested)
         {
-            Remove(id, out _);
+            if (Remove(id, out _))
+                tcs.TrySetCanceled(cancellationToken);
             reg.Dispose();
-            tcs.TrySetCanceled(cancellationToken);
             return tcs.Task;
         }
 
@@ -278,6 +278,8 @@ public sealed class PendingRequests<TResponse> : IDisposable
             if (_disposed) return;
             _disposed = true;
             rest = new List<Entry>(_entries.Values);
+            foreach (Entry entry in rest)
+                _wheel.Cancel(entry.Timer);
             _entries.Clear();
             _byOwner.Clear();
             _expired.Clear();

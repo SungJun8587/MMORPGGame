@@ -7,8 +7,6 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XlsxConverter", "XlsxConver
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Util", "..\..\Library\Core\Util\Core.Util.csproj", "{F6D6B831-1EB1-4A51-9BAA-FC98C6203569}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XlsxConverter.Tests", "..\GameTest\XlsxConverter.Test\XlsxConverter.Tests.csproj", "{A25C1506-9A80-46CF-A3C0-3628C38029A4}"
-EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -26,9 +24,5 @@ Global
 		{F6D6B831-1EB1-4A51-9BAA-FC98C6203569}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{F6D6B831-1EB1-4A51-9BAA-FC98C6203569}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{F6D6B831-1EB1-4A51-9BAA-FC98C6203569}.Release|Any CPU.Build.0 = Release|Any CPU
-		{A25C1506-9A80-46CF-A3C0-3628C38029A4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{A25C1506-9A80-46CF-A3C0-3628C38029A4}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{A25C1506-9A80-46CF-A3C0-3628C38029A4}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{A25C1506-9A80-46CF-A3C0-3628C38029A4}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

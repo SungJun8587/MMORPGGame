@@ -26,6 +26,7 @@ public abstract class Session : INetSession
 
     private Socket? _socket;
     private NetService? _service;
+    private PeerConnectionLimiter.Lease? _peerAdmission;
 
     private readonly RecvBuffer _recvBuffer;
     private readonly SocketAsyncEventArgs _recvArgs = new SocketAsyncEventArgs();
@@ -278,15 +279,30 @@ public abstract class Session : INetSession
             Disconnect(CloseReason.IdleTimeout);
     }
 
-    internal void Attach(NetService service, Socket socket, long sessionId)
+    internal void Attach(NetService service, Socket socket, long sessionId, PeerConnectionLimiter.Lease? peerAdmission = null)
     {
         _service = service;
         _socket = socket;
         SessionId = sessionId;
-        _send.Init(service.Options.MaxSendQueueBytes);
+        _send.Init(service.Options.MaxSendQueueBytes, service.SendBudget);
         _zeroByteRecv = service.Options.ZeroByteRecv;
         _gracefulTimeoutMs = service.Options.GracefulCloseTimeoutMs;
         _idleIncludesSend = service.Options.IdleIncludesSend;
+        _peerAdmission = peerAdmission;
+    }
+
+    internal void ReleasePeerAdmission() => Interlocked.Exchange(ref _peerAdmission, null)?.Dispose();
+
+    // Only the accept owner may call this, before Start and before any I/O or connected callback.
+    internal void AbortBeforeStart()
+    {
+        if (Interlocked.Exchange(ref _finalized, 1) != 0)
+            return;
+
+        _jobs.CloseIfOwned();
+        SocketUtils.CloseSocket(_socket);
+        _send.Close();
+        ReleaseSocketBuffers();
     }
 
     /// <summary>연결 수립 후 호출: 연결 상태로 전환하고 수신을 시작한다.</summary>
@@ -338,8 +354,8 @@ public abstract class Session : INetSession
         _jobs.CloseIfOwned();
 
         SocketUtils.CloseSocket(_socket);
-        _recvArgs.Dispose();
-        _sendArgs.Dispose();
+        _send.Close();
+        ReleaseSocketBuffers();
         _service?.RemoveSession(this);
     }
 
@@ -465,6 +481,7 @@ public abstract class Session : INetSession
         }
 
         Interlocked.Add(ref _bytesReceived, numOfBytes);
+        _service?.RecordReceived(numOfBytes);
 
         bool hadData = _recvBuffer.DataSize > 0;
 
@@ -509,6 +526,9 @@ public abstract class Session : INetSession
         if (_zeroByteRecv)
         {
             _zeroByteDone = false;
+            // Detach the completed receive before returning its array to the pool.
+            if (_recvBuffer.DataSize == 0)
+                args.SetBuffer(Memory<byte>.Empty);
             _recvBuffer.ReleaseIfEmpty();
         }
 
@@ -652,6 +672,7 @@ public abstract class Session : INetSession
         }
 
         Interlocked.Add(ref _bytesSent, numOfBytes);
+        _service?.RecordSent(numOfBytes);
 
         if (_idleIncludesSend)
             _idle.Touch(NetClock.NowMs);
@@ -681,6 +702,11 @@ public abstract class Session : INetSession
         }
 
         int total = _sendBatchBytes;
+        // The batch is fully sent; no socket operation still uses these arrays.
+        _sendArgs.BufferList = null;
+        _sendArgs.SetBuffer(null, 0, 0);
+        _sendUsesBufferList = false;
+        _segments.Clear();
         _sending.Clear();
         _send.Complete(total);
 
@@ -797,11 +823,23 @@ public abstract class Session : INetSession
         _jobs.CloseIfOwned();
 
         // 진행 중인 I/O 가 없으므로 수신 버퍼를 풀에 안전하게 반납할 수 있다.
-        _recvBuffer.Release();
-        _recvArgs.Dispose();
-        _sendArgs.Dispose();
+        ReleaseSocketBuffers();
         _service?.OnSessionClosed(Interlocked.Read(ref _bytesReceived), Interlocked.Read(ref _bytesSent));
         _service?.RemoveSession(this);
+    }
+
+    // Only called after I/O has drained, or when connection establishment failed.
+    private void ReleaseSocketBuffers()
+    {
+        _recvArgs.Completed -= OnIoCompleted;
+        _sendArgs.Completed -= OnIoCompleted;
+        _recvArgs.SetBuffer(null, 0, 0);
+        _sendArgs.BufferList = null;
+        _sendArgs.SetBuffer(null, 0, 0);
+        _segments.Clear();
+        _recvArgs.Dispose();
+        _sendArgs.Dispose();
+        _recvBuffer.Release();
     }
 
     // SessionTable 이 쓰는 내부 표면(공개 API 를 늘리지 않으려고 명시적으로 구현한다).

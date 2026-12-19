@@ -23,6 +23,8 @@ public abstract partial class FieldZoneBase
     private static readonly Comparison<SkillHit> s_hitOrder =
         (a, b) => a.DistSq != b.DistSq ? a.DistSq.CompareTo(b.DistSq) : a.Id.CompareTo(b.Id);
 
+    private static readonly IComparer<SkillHit> s_hitComparer = Comparer<SkillHit>.Create(s_hitOrder);
+
     // CollectHits 방문 상태. 방문 콜백 안에서는 다시 CollectHits가 불리지 않으므로 필드로 둬도 안전하고, 매 시전 할당을 없앤다.
     private ZoneEntity? _collectCaster;
     private SkillTemplate? _collectSkill;
@@ -335,9 +337,14 @@ public abstract partial class FieldZoneBase
             _collectHits = null;
         }
 
-        hits.Sort(s_hitOrder);
-        if (hits.Count > skill.MaxTargets)
-            hits.RemoveRange((int)skill.MaxTargets, hits.Count - (int)skill.MaxTargets);
+        // CollectVisit keeps the best K hits sorted for validated skill limits.
+        // Preserve the old behavior for out-of-contract large limits.
+        if (skill.MaxTargets > SkillRules.MaxSkillTargets)
+        {
+            hits.Sort(s_hitOrder);
+            if (hits.Count > skill.MaxTargets)
+                hits.RemoveRange((int)skill.MaxTargets, hits.Count - (int)skill.MaxTargets);
+        }
     }
 
     /// <summary>CollectHits의 범위 방문 콜백. 상태는 _collect* 필드로 받는다.</summary>
@@ -374,7 +381,27 @@ public abstract partial class FieldZoneBase
         if (_collectBlockMap != null && !_collectBlockMap.IsSegmentClear(origin, e._pos))
             return;     // 벽에 가려진 대상에게는 닿지 않는다
 
-        _collectHits!.Add(new SkillHit { DistSq = distSq, Id = e.Id });
+        List<SkillHit> hits = _collectHits!;
+        var hit = new SkillHit { DistSq = distSq, Id = e.Id };
+        uint limit = skill.MaxTargets;
+        if (limit > SkillRules.MaxSkillTargets)
+        {
+            hits.Add(hit);
+            return;
+        }
+        if (limit == 0)
+            return;
+
+        // Keep only the nearest K, ordered by the original distance/ID comparer.
+        int count = hits.Count;
+        if (count == limit && s_hitOrder(hit, hits[count - 1]) >= 0)
+            return;
+        int index = hits.BinarySearch(hit, s_hitComparer);
+        if (index < 0)
+            index = ~index;
+        if (count == limit)
+            hits.RemoveAt(count - 1);
+        hits.Insert(index, hit);
     }
 
     /// <summary>모은 대상에게 피해와 상태 효과를 적용한다. 앞선 피해의 훅에서 사망/퇴장한 대상은 건너뛴다.</summary>
@@ -762,64 +789,70 @@ public abstract partial class FieldZoneBase
         ulong nowMs = NowMs;
 
         _statusScratch.Clear();
-        for (int i = 0; i < _statusHolders.Count; ++i)
-            _statusScratch.Add(_statusHolders[i].Id);
+        _statusScratch.AddRange(_statusHolders);
 
         Span<(int Amount, ulong CasterId, bool Heal)> ticks = stackalloc (int, ulong, bool)[(int)SkillRules.MaxStatusesPerEntity * MaxTicksPerStatus];
         Span<uint> ended = stackalloc uint[(int)SkillRules.MaxStatusesPerEntity];
 
-        for (int idx = 0; idx < _statusScratch.Count; ++idx)
+        try
         {
-            ZoneEntity? entity = FindEntityBase(_statusScratch[idx]);
-            if (entity == null || entity._statuses.Count == 0)
-                continue;
-
-            int tickCount = 0;
-            for (int i = 0; i < entity._statuses.Count; ++i)
+            for (int idx = 0; idx < _statusScratch.Count; ++idx)
             {
-                ActiveStatus s = entity._statuses[i];
-                if ((s.Kind != EStatusKind.Dot && s.Kind != EStatusKind.Hot) || s.TickMs == 0)
+                ZoneEntity entity = _statusScratch[idx];
+                if (!entity._inZone || entity._statuses.Count == 0)
                     continue;
-                for (int n = 0; n < MaxTicksPerStatus && s.NextTickMs <= nowMs && s.NextTickMs <= s.EndMs; ++n)
+
+                int tickCount = 0;
+                for (int i = 0; i < entity._statuses.Count; ++i)
                 {
-                    ticks[tickCount++] = (s.Amount, s.CasterId, s.Kind == EStatusKind.Hot);
-                    s.NextTickMs += s.TickMs;
+                    ActiveStatus s = entity._statuses[i];
+                    if ((s.Kind != EStatusKind.Dot && s.Kind != EStatusKind.Hot) || s.TickMs == 0)
+                        continue;
+                    for (int n = 0; n < MaxTicksPerStatus && s.NextTickMs <= nowMs && s.NextTickMs <= s.EndMs; ++n)
+                    {
+                        ticks[tickCount++] = (s.Amount, s.CasterId, s.Kind == EStatusKind.Hot);
+                        s.NextTickMs += s.TickMs;
+                    }
+                }
+
+                int endedCount = 0;
+                for (int i = 0; i < entity._statuses.Count;)
+                {
+                    ActiveStatus s = entity._statuses[i];
+                    bool ticksLeft = (s.Kind == EStatusKind.Dot || s.Kind == EStatusKind.Hot) && s.TickMs != 0 && s.NextTickMs <= s.EndMs;
+                    if (s.EndMs <= nowMs && !ticksLeft)
+                    {
+                        ended[endedCount++] = s.Id;
+                        entity._statuses.RemoveAt(i);
+                    }
+                    else
+                    {
+                        ++i;
+                    }
+                }
+
+                if (endedCount != 0)
+                {
+                    if (entity._statuses.Count == 0)
+                        RemoveStatusHolder(entity);
+                    RecomputeStatMods(entity);
+                }
+
+                for (int i = 0; i < endedCount; ++i)
+                    HandleStatusEnded(entity, ended[i], StatusEndReason.Expired);
+
+                for (int i = 0; i < tickCount && !entity._dead; ++i)
+                {
+                    if (ticks[i].Heal)
+                        Heal(entity, ticks[i].Amount, FindEntityBase(ticks[i].CasterId));
+                    else
+                        DealDamage(entity, FindEntityBase(ticks[i].CasterId), ticks[i].Amount);
                 }
             }
-
-            int endedCount = 0;
-            for (int i = 0; i < entity._statuses.Count;)
-            {
-                ActiveStatus s = entity._statuses[i];
-                bool ticksLeft = (s.Kind == EStatusKind.Dot || s.Kind == EStatusKind.Hot) && s.TickMs != 0 && s.NextTickMs <= s.EndMs;
-                if (s.EndMs <= nowMs && !ticksLeft)
-                {
-                    ended[endedCount++] = s.Id;
-                    entity._statuses.RemoveAt(i);
-                }
-                else
-                {
-                    ++i;
-                }
-            }
-
-            if (endedCount != 0)
-            {
-                if (entity._statuses.Count == 0)
-                    RemoveStatusHolder(entity);
-                RecomputeStatMods(entity);
-            }
-
-            for (int i = 0; i < endedCount; ++i)
-                HandleStatusEnded(entity, ended[i], StatusEndReason.Expired);
-
-            for (int i = 0; i < tickCount && !entity._dead; ++i)
-            {
-                if (ticks[i].Heal)
-                    Heal(entity, ticks[i].Amount, FindEntityBase(ticks[i].CasterId));
-                else
-                    DealDamage(entity, FindEntityBase(ticks[i].CasterId), ticks[i].Amount);
-            }
+        }
+        finally
+        {
+            _statusScratch.Clear();
         }
     }
 }

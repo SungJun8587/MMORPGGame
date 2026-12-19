@@ -30,7 +30,13 @@ internal sealed class SendQueue
     private long _pendingBytes;
     private long _maxBytes;
 
-    public void Init(long maxBytes) => _maxBytes = maxBytes;
+    private SendBudget? _budget;
+
+    public void Init(long maxBytes, SendBudget? budget = null)
+    {
+        _maxBytes = maxBytes;
+        _budget = budget;
+    }
 
     /// <summary>큐에 있거나 전송 중인(아직 완료 처리되지 않은) 바이트 수.</summary>
     public long PendingBytes => Interlocked.Read(ref _pendingBytes);
@@ -48,30 +54,21 @@ internal sealed class SendQueue
             return EnqueueResult.Rejected;
 
         int size = buffer.WriteSize;
-        // 상한 검사와 예약을 한 번의 CAS 로 한다. Add 후 롤백하면 한도 근처에서 동시에 들어온 송신이 서로의
-        // 일시적 증가분 때문에 정상인데도 Overflow 로 판정될 수 있다(그러면 세션이 닫힌다).
-        long cur = Interlocked.Read(ref _pendingBytes);
-        while (true)
+        lock (_lock)
         {
+            if (_closeAfterSend || _closed)
+                return EnqueueResult.Rejected;
+
+            // Producers and Close share this lock; Complete only decreases the count.
+            long cur = Interlocked.Read(ref _pendingBytes);
             if (cur > long.MaxValue - size || (_maxBytes > 0 && cur > _maxBytes - size))
                 return EnqueueResult.Overflow;
 
-            long seen = Interlocked.CompareExchange(ref _pendingBytes, cur + size, cur);
-            if (seen == cur)
-                break;
-            cur = seen;
-        }
-
-        lock (_lock)
-        {
-            // 락 안에서 다시 확인한다: 종료 예약/닫힘 뒤에는 송신 루프가 새로 시작되지 않아야 한다.
-            if (_closeAfterSend || _closed)
-            {
-                Interlocked.Add(ref _pendingBytes, -size);
-                return EnqueueResult.Rejected;
-            }
-
-            _queue.Enqueue(buffer);
+            if (_budget != null && !_budget.TryReserve(size))
+                return EnqueueResult.Overflow;
+            try { _queue.Enqueue(buffer); }
+            catch { _budget?.Release(size); throw; }
+            Interlocked.Add(ref _pendingBytes, size);
             if (!_running)
             {
                 _running = true;
@@ -90,7 +87,7 @@ internal sealed class SendQueue
         lock (_lock)
         {
             idleNow = false;
-            if (_closeAfterSend)
+            if (_closeAfterSend || _closed)
                 return false;
 
             _closeAfterSend = true;
@@ -132,7 +129,11 @@ internal sealed class SendQueue
     }
 
     /// <summary>전송을 마친 바이트를 대기 합계에서 뺀다.</summary>
-    public void Complete(int bytes) => Interlocked.Add(ref _pendingBytes, -bytes);
+    public void Complete(int bytes)
+    {
+        Interlocked.Add(ref _pendingBytes, -bytes);
+        _budget?.Release(bytes);
+    }
 
     /// <summary>송신 루프가 오류로 끝났을 때 소유권을 반납한다.</summary>
     public void ReleaseOwnership()
@@ -151,6 +152,7 @@ internal sealed class SendQueue
             while (_queue.TryDequeue(out SendBuffer? buffer))
                 dropped += buffer.WriteSize;
             Interlocked.Add(ref _pendingBytes, -dropped);
+            _budget?.Release(dropped);
         }
     }
 }

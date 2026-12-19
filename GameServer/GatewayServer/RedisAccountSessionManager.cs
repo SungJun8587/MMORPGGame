@@ -19,7 +19,8 @@ internal sealed class RedisAccountSessionManager
         internal readonly RedisDistributedLease Lease;
         internal int Releasing;
         internal ulong AccountId;
-        internal Task Supervisor = Task.CompletedTask;
+        internal readonly TaskCompletionSource<bool> SupervisorCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal Task Supervisor => SupervisorCompleted.Task;
         internal Entry(RedisDistributedLease lease) => Lease = lease;
     }
     internal RedisAccountSessionManager(IRedisCommandSender redis, uint world, CancellationToken shutdown)
@@ -37,8 +38,15 @@ internal sealed class RedisAccountSessionManager
         }
         var entry = new Entry(lease) { AccountId = accountId };
         if (!_entries.TryAdd(owner, entry)) { await lease.ReleaseAsync().ConfigureAwait(false); return false; }
-        entry.Supervisor = SuperviseAsync(entry);
+        _ = RunSupervisorAsync(entry);
         return true;
+    }
+
+    // Publish a stable completion task before the entry becomes visible.
+    private async Task RunSupervisorAsync(Entry entry)
+    {
+        try { await SuperviseAsync(entry).ConfigureAwait(false); }
+        finally { entry.SupervisorCompleted.TrySetResult(true); }
     }
 
     private async Task SuperviseAsync(Entry entry)

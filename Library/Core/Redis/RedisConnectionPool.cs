@@ -123,7 +123,17 @@ public sealed class RedisConnectionPool : IDisposable
             clients.Add(new RedisClient());
 
         var results = new byte[poolSize];
-        ConnectClientsParallel(clients, results, host, port, dbIndex, _userId, _password, null);
+        try
+        {
+            ConnectClientsParallel(clients, results, host, port, dbIndex, _userId, _password, null);
+        }
+        catch
+        {
+            foreach (RedisClient client in clients)
+                client.Dispose();
+            Clear();
+            throw;
+        }
 
         int connected = 0;
         lock (_lock)
@@ -153,7 +163,15 @@ public sealed class RedisConnectionPool : IDisposable
             LogManager.Error("RedisConnectionPool.Init: {0}/{1} 커넥션만 연결됨 - 나머지는 재연결 스레드가 이어서 시도", connected, poolSize);
 
         _initialized = true;
-        StartReconnectLoop();
+        try
+        {
+            StartReconnectLoop();
+        }
+        catch
+        {
+            Clear();
+            throw;
+        }
         return true;
     }
 
@@ -417,7 +435,7 @@ public sealed class RedisConnectionPool : IDisposable
             Monitor.PulseAll(_reconnectLock);
 
         // 만료/무응답 콜백은 재연결 스레드에서 불린다. 그 안에서 정리하면 자기 자신은 기다리지 않는다(루프는 IsRetired 로 빠져나간다).
-        if (thread != Thread.CurrentThread)
+        if (thread != Thread.CurrentThread && (thread.ThreadState & ThreadState.Unstarted) == 0)
             thread.Join();
         _reconnectThread = null;
     }

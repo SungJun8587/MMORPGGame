@@ -43,6 +43,12 @@ namespace GameViewer.App.Render
         private AtlasFile _atlas;
         private Bitmap[] _atlasPages;
         // Immutable atlas data shared by concurrently alive scenes. The last lease owns disposal.
+
+        private readonly LandscapeScaleCache _baseScale = new LandscapeScaleCache();
+        private double _dbgCollectMs, _dbgBakeSumMs, _dbgBakeMaxMs;
+        private int _dbgBakeCount;
+        private static double DbgMs(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+
         private sealed class AtlasLease
         {
             public AtlasFile Data;
@@ -690,7 +696,8 @@ namespace GameViewer.App.Render
             int ratio = _terrainTilePx / MapBaker.TilePx;
             _terrainKeepChunks = KeepChunks / (ratio * ratio);
             _terrainMaxChunks = MaxChunks / (ratio * ratio);
-            _asyncTerrain = _terrainTilePx != MapBaker.TilePx && GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableHqAsync;
+            //_asyncTerrain = _terrainTilePx != MapBaker.TilePx && GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableHqAsync;
+            _asyncTerrain = GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableHqAsync;
             _provider = TilePixels;
             MapBaker.ChunkCount(map, MapBaker.ChunkTiles, out _chunksX, out _chunksY);
             if (map.ZoneId == 1 && map.Width * map.TileSize == 500 && map.Height * map.TileSize == 500)
@@ -1641,6 +1648,9 @@ namespace GameViewer.App.Render
         private void ReleaseSceneImage(Bitmap image)
         {
             if (image == null) return;
+
+            _baseScale.Remove(image);
+
             try {
                 if (_sceneImageCache != null && _sceneImageCache.TryGetTarget(out var cache))
                     cache.ReleaseCachedImage(image);
@@ -2718,7 +2728,12 @@ namespace GameViewer.App.Render
             _landscape?.Update(v, firstFrame);
             long rqUpdated = System.Diagnostics.Stopwatch.GetTimestamp();
             int visible = Math.Max(0, x1 - x0 + 1) * Math.Max(0, y1 - y0 + 1);
+
+            //CollectTerrain(x0, y0, x1, y1);
+            long dbgC0 = System.Diagnostics.Stopwatch.GetTimestamp();
             CollectTerrain(x0, y0, x1, y1);
+            _dbgCollectMs += DbgMs(System.Diagnostics.Stopwatch.GetTimestamp() - dbgC0);
+
             if (visible == 0) { VisibleGroundReady = true; Trim(_terrainKeepChunks); return; }
             bool spring = _map.ZoneId == 1;
             bool previewOnly = spring && visible > _terrainMaxChunks;
@@ -2764,7 +2779,12 @@ namespace GameViewer.App.Render
                 else
                 {
                     long key = ((long)nearestY << 32) | (uint)nearestX;
+                    //_chunks[key] = new Baked { Bmp = Bake(nearestX, nearestY) };
+                    long dbgB0 = System.Diagnostics.Stopwatch.GetTimestamp();
                     _chunks[key] = new Baked { Bmp = Bake(nearestX, nearestY) };
+                    double dbgBms = DbgMs(System.Diagnostics.Stopwatch.GetTimestamp() - dbgB0);
+                    _dbgBakeCount++; _dbgBakeSumMs += dbgBms; _dbgBakeMaxMs = Math.Max(_dbgBakeMaxMs, dbgBms);
+
                     bakedAny = true;
                     if (_visibleBaseTotal > 0) ++_visibleBaseReady;
                     holes |= missing > 1;
@@ -2784,6 +2804,8 @@ namespace GameViewer.App.Render
                 ? InterpolationMode.HighQualityBicubic : InterpolationMode.HighQualityBilinear;
             CompositingMode oldComposite = g.CompositingMode;
             SmoothingMode oldSmoothing = g.SmoothingMode;
+
+            _baseScale.Begin(v);
             try
             {
             g.CompositingMode = CompositingMode.SourceCopy;
@@ -2812,7 +2834,20 @@ namespace GameViewer.App.Render
                     if (sx1 <= sx0 || sy1 <= sy0) continue;
                     if (g is GpuGroundGfxAdapter adapter)
                         adapter.DrawBaseChunk(b.Bmp, new RectangleF(sx0, sy0, sx1 - sx0, sy1 - sy0));
-                    else g.DrawImage(b.Bmp, new RectangleF(sx0, sy0, sx1 - sx0, sy1 - sy0), new RectangleF(0, 0, b.Bmp.Width, b.Bmp.Height), GraphicsUnit.Pixel, _wrapAttr);
+                    //else g.DrawImage(b.Bmp, new RectangleF(sx0, sy0, sx1 - sx0, sy1 - sy0), new RectangleF(0, 0, b.Bmp.Width, b.Bmp.Height), GraphicsUnit.Pixel, _wrapAttr);
+                    else
+                    {
+                        var dest = new RectangleF(sx0, sy0, sx1 - sx0, sy1 - sy0);
+                        Bitmap sc = g is GdiGfx ? _baseScale.Get(b.Bmp, (int)dest.Width, (int)dest.Height, g.InterpolationMode) : null;
+                        if (sc != null)
+                        {
+                            InterpolationMode prev = g.InterpolationMode;
+                            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                            g.DrawImage(sc, dest, new RectangleF(0, 0, sc.Width, sc.Height), GraphicsUnit.Pixel, _baseScale.EdgeSampling);
+                            g.InterpolationMode = prev;
+                        }
+                        else g.DrawImage(b.Bmp, dest, new RectangleF(0, 0, b.Bmp.Width, b.Bmp.Height), GraphicsUnit.Pixel, _wrapAttr);
+                    }
                 }
             }
             // Authored layers can contain transparency; never draw them with SourceCopy.
@@ -2862,11 +2897,13 @@ namespace GameViewer.App.Render
             TrimPreviews(64);
             long rqEnd = System.Diagnostics.Stopwatch.GetTimestamp();
             long rqNow = Environment.TickCount64;
-            if (GameViewer.Core.Config.EngineConfig.Current.Diagnostics.EnablePerformanceLog && rqNow >= _rqGroundNextReport) {
+            if (GameViewer.Core.Config.EngineConfig.Current.Diagnostics.EnablePerformanceLog && rqNow >= _rqGroundNextReport)
+            {
                 _rqGroundNextReport = rqNow + 5000;
                 double f = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 LandscapeDiagnostics.Write(FormattableString.Invariant(
-                    $"RQ04 ground backend={g.GetType().Name} coveredBase={rqCoveredBase} updateMs={(rqUpdated-rqStart)*f:F2} prepareMs={(rqBaseStart-rqUpdated)*f:F2} baseMs={(rqLandscapeStart-rqBaseStart)*f:F2} landscapeMs={(rqLandscapeEnd-rqLandscapeStart)*f:F2} tailMs={(rqEnd-rqLandscapeEnd)*f:F2}"));
+                    $"RQ04 ground backend={g.GetType().Name} coveredBase={rqCoveredBase} updateMs={(rqUpdated - rqStart) * f:F2} prepareMs={(rqBaseStart - rqUpdated) * f:F2} baseMs={(rqLandscapeStart - rqBaseStart) * f:F2} landscapeMs={(rqLandscapeEnd - rqLandscapeStart) * f:F2} tailMs={(rqEnd - rqLandscapeEnd) * f:F2} collectMs={_dbgCollectMs:F2} bakes={_dbgBakeCount} bakeSumMs={_dbgBakeSumMs:F1} bakeMaxMs={_dbgBakeMaxMs:F1}"));
+                _dbgCollectMs = _dbgBakeSumMs = _dbgBakeMaxMs = 0; _dbgBakeCount = 0;
             }
         }
 
@@ -4592,6 +4629,7 @@ namespace GameViewer.App.Render
             if (_terrainDisposed) return;
             _terrainDisposed = true;
             _landscape?.Dispose(); _landscape = null;
+            _baseScale.Dispose();
             _terrainCancel.Cancel();
             // The worker owns no disposable resources; observe faults even after zone exit.
             var pending = _pendingTerrain;

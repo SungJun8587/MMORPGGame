@@ -96,35 +96,6 @@ public sealed partial class BattleZone
     private void SendSkillOpResult(ZonePlayer player, SkillOp op, SkillOpResult result, uint skillId)
         => SendPacket(player, new ZcSkillOpResNotify { Op = (byte)op, Result = (byte)result, SkillId = skillId });
 
-    /// <summary>변경된 상태를 바로 저장하도록 Gateway 로 보낸다(구매는 접속이 끊겨도 남아야 한다). 도착 지점은 담지 않는다.</summary>
-    private void SaveNow(ZonePlayer player)
-    {
-        player.SaveDirty = true;
-        PlayerState st = SnapshotOf(player);
-        st.ArrivalZone = 0;
-        st.Interim = true;
-        bool sent;
-        if (player.TransferId != Guid.Empty)
-        {
-            ZoneOwnedSave owned = new ZoneOwnedSave { State = st, TransferId = player.TransferId, Release = false };
-            Span<byte> packet = stackalloc byte[ZoneOwnedSave.PacketSize];
-            owned.Write(packet);
-            sent = _link.TrySendClientState(player.ClientSessionId, packet);
-        }
-        else
-            sent = _link.TrySendState(player.ClientSessionId, new ZoneStateSave { State = st });
-        if (sent)
-        {
-            if (st.OwnershipEpoch == 0)
-                player.SaveDirty = false;
-            else
-            {
-                player.LastSentSaveRevision = st.SaveRevision;
-                player.LastSentMutationRevision = player.MutationRevision;
-            }
-        }
-    }
-
     private void HandleSkillBuy(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
         if (!AcceptParsedRequest(player, ZcSkillBuyReq.TryRead(packet, out ZcSkillBuyReq req)))

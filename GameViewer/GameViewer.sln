@@ -29,12 +29,18 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.Generated", "..\GameSe
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XlsxConverter", "..\GameServer\XlsxConverter\XlsxConverter.csproj", "{4E81CB2B-80D8-11BD-20F7-15D8C8724B6C}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Core.Graphics.Chunked", "..\Library\Core\Graphics\Chunked\Core.Graphics.Chunked.csproj", "{5786BDB3-119F-56F6-84AD-074FA6B68AB8}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
 		Release|Any CPU = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{5786BDB3-119F-56F6-84AD-074FA6B68AB8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5786BDB3-119F-56F6-84AD-074FA6B68AB8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5786BDB3-119F-56F6-84AD-074FA6B68AB8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5786BDB3-119F-56F6-84AD-074FA6B68AB8}.Release|Any CPU.Build.0 = Release|Any CPU
 		{1D75AF26-831F-4F23-844B-5ACF5F4DAF6B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{1D75AF26-831F-4F23-844B-5ACF5F4DAF6B}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{1D75AF26-831F-4F23-844B-5ACF5F4DAF6B}.Release|Any CPU.ActiveCfg = Release|Any CPU

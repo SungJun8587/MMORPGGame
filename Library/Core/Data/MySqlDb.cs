@@ -14,6 +14,13 @@ using MySqlConnector;
 
 namespace Core.Data;
 
+/// <summary>Opt-in caller-visible marker: CommitAsync was entered, so rollback cannot be assumed.</summary>
+public sealed class TransactionCommitUncertainException : Exception
+{
+    public TransactionCommitUncertainException(Exception innerException)
+        : base("Transaction commit outcome is uncertain.", innerException) { }
+}
+
 public sealed class MySqlDb : IDisposable
 {
     private readonly string _tag;
@@ -21,6 +28,7 @@ public sealed class MySqlDb : IDisposable
     private readonly MySqlDataSource _ds;
     private readonly RetryPolicy _retry;
     private readonly CircuitBreaker _breaker;
+    private int _disposed;
 
     /// <summary>작업 소요 시간/오류/재시도 계측과 느린 쿼리 기록(db_* 지표).</summary>
     public DbMetrics Metrics { get; }
@@ -53,7 +61,17 @@ public sealed class MySqlDb : IDisposable
         return new string(c);
     }
 
-    public void Dispose() => _ds.Dispose();
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            _ds.Dispose();
+    }
+
+    private void ThrowIfDisposed()
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+            throw new ObjectDisposedException(nameof(MySqlDb));
+    }
 
     /// <summary>다시 시도할 만한 오류인가. MySQL 오류 번호(DbErrors) 또는 연결/입출력 오류.</summary>
     public static bool IsTransient(Exception ex)
@@ -122,6 +140,7 @@ public sealed class MySqlDb : IDisposable
     /// <summary>시도 하나를 회로를 거쳐 실행한다. 열려 있으면 접속하지 않고 거절한다.</summary>
     private async Task<T> Guarded<T>(Func<Task<T>> attempt, CancellationToken ct)
     {
+        ThrowIfDisposed();
         if (!_breaker.TryAllow(out var permit))
         {
             Metrics.Reject();
@@ -175,11 +194,15 @@ public sealed class MySqlDb : IDisposable
 
     /// <summary>재시도 없이 연결 하나를 빌린다(마이그레이션처럼 한 연결에서 세션 상태가 필요한 작업용). 호출자가 닫는다.</summary>
     public async Task<MySqlConnection> OpenAsync(CancellationToken ct)
-        => await _ds.OpenConnectionAsync(ct).ConfigureAwait(false);       // 회로를 거치지 않는다
+    {
+        ThrowIfDisposed();
+        return await _ds.OpenConnectionAsync(ct).ConfigureAwait(false); // 회로를 거치지 않는다
+    }
 
     /// <summary>스크립트 실행용 연결(재시도/회로/풀링 없음). 사용자 변수(@name)를 SQL 에 쓸 수 있도록 AllowUserVariables 를 켜서 연다. 호출자가 닫는다.</summary>
     public async Task<MySqlConnection> OpenScriptConnectionAsync(CancellationToken ct)
     {
+        ThrowIfDisposed();
         MySqlConnectionStringBuilder b = new MySqlConnectionStringBuilder(_connectionString) { AllowUserVariables = true, Pooling = false };       // 풀링하지 않는다: 닫으면 세션과 그 락이 바로 사라지고 유휴 연결이 남지 않는다
         MySqlConnection conn = new MySqlConnection(b.ConnectionString);
         try
@@ -224,7 +247,7 @@ public sealed class MySqlDb : IDisposable
 
     /// <summary>트랜잭션 하나로 작업을 하고 커밋한다. op 는 계측/느린 쿼리 로그에 남는 작업 이름이다. 일시적 오류면 롤백하고 새 연결/새 트랜잭션으로 통째로 다시 한다.</summary>
     /// <param name="isolation">Unspecified 면 서버 기본값(보통 REPEATABLE READ). 여러 행을 지우고 다시 넣는 저장은 ReadCommitted 를 주면 갭 락이 줄어 동시 트랜잭션끼리 교착이 덜 난다(바이너리 로그가 STATEMENT 형식이면 쓸 수 없다).</param>
-    public Task InTransactionAsync(string op, Func<MySqlConnection, MySqlTransaction, CancellationToken, Task> work, CancellationToken ct, IsolationLevel isolation = IsolationLevel.Unspecified)
+    public Task InTransactionAsync(string op, Func<MySqlConnection, MySqlTransaction, CancellationToken, Task> work, CancellationToken ct, IsolationLevel isolation = IsolationLevel.Unspecified, bool reportUncertainCommit = false)
     {
         // 커밋 요청을 보낸 뒤의 실패는 서버가 이미 커밋했는지 알 수 없다. 그때 work 를 다시 실행하면 같은 변경이 두 번 적용될 수 있으므로
         // 재시도하지 않고 예외를 그대로 올린다(호출자가 결과를 확인해야 한다).
@@ -245,6 +268,11 @@ public sealed class MySqlDb : IDisposable
                 await tx.CommitAsync(t).ConfigureAwait(false);
                 failed = false;
                 return true;
+            }
+            catch (Exception e) when (commitSent && reportUncertainCommit)
+            {
+                // Include disposal failures after sending COMMIT. Do not retry here.
+                throw new TransactionCommitUncertainException(e);
             }
             finally
             {

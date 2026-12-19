@@ -1,4 +1,5 @@
-﻿using System;
+﻿#nullable enable annotations
+using System;
 using System.Collections.Generic;
 using Core.Graphics.Chunked;
 
@@ -178,27 +179,53 @@ namespace Core.Gfx.ChunkTextures
             }
         }
 
+        internal ChunkGpuCache[] Peers { get; set; } = Array.Empty<ChunkGpuCache>();
+
+        // Non-pinning probe; caller must protect and revalidate before drawing.
+        public bool IsResident(ChunkKey key)
+        {
+            Verify();
+            if (_invalid.Contains(key) || !_map.TryGetValue(key, out var node)) return false;
+            using var cpu = _cpu.Acquire(key);
+            return cpu == null || cpu.ContentRevision == node.Value.Revision;
+        }
+
+        private long Reclaimable()
+        {
+            long bytes = 0;
+            foreach (var e in _lru)
+                if (!Protected(e.Key)) bytes += e.Bytes;
+            return bytes;
+        }
+
+        private void Reclaim(ref long needed)
+        {
+            for (var n = _lru.Last; n != null && needed > 0;)
+            {
+                var prev = n.Previous;
+                if (!Protected(n.Value.Key))
+                {
+                    needed -= n.Value.Bytes;
+                    Remove(n);
+                    _evictions++;
+                }
+                n = prev;
+            }
+        }
+
         private bool EnsureSpace(long bytes)
         {
             var s = _pool.GetMemorySnapshot();
             long needed = bytes - (s.BudgetBytes - s.ActiveBytes - s.QuarantineBytes);
             if (needed > 0)
             {
-                long reclaim = 0;
-                for (var n = _lru.Last; n != null && reclaim < needed; n = n.Previous)
-                    if (!Protected(n.Value.Key)) reclaim += n.Value.Bytes;
+                long reclaim = Reclaimable();
+                foreach (var peer in Peers)
+                    if (peer != this) reclaim += peer.Reclaimable();
                 if (reclaim < needed) { _budgetRejects++; return false; }
-                for (var n = _lru.Last; n != null && needed > 0;)
-                {
-                    var prev = n.Previous;
-                    if (!Protected(n.Value.Key))
-                    {
-                        needed -= n.Value.Bytes;
-                        Remove(n);
-                        _evictions++;
-                    }
-                    n = prev;
-                }
+                Reclaim(ref needed);
+                foreach (var peer in Peers)
+                    if (peer != this && needed > 0) peer.Reclaim(ref needed);
             }
 
             return true;

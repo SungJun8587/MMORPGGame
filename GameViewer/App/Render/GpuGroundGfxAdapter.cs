@@ -14,6 +14,23 @@ namespace GameViewer.App.Render
         private readonly IGpuGroundGfx target;
         private readonly Matrix transform = new Matrix();
         private bool disposed;
+        // UC08CD: caller-owned bridges, in authored layer order. Only attach to
+        // a disposable offscreen pass whose result is checked via Accepted.
+        internal Func<int, ViewState, Action<uint, RectangleF>, bool> UnifiedLayerDraw { get; set; }
+        internal bool HasUnifiedLayers => UnifiedLayerDraw != null;
+        internal void DrawUnifiedLayer(int index, ViewState view)
+        {
+            if (!Accepted && Rejection != "unified layer incomplete") return;
+            var e = transform.Elements;
+            if (!(target is IGpuGroundResidentGfx batch) || e[0] != 1 || e[1] != 0 ||
+                e[2] != 0 || e[3] != 1 || CompositingMode != CompositingMode.SourceOver)
+            { Reject("unsupported unified layer state"); return; }
+            if (!UnifiedLayerDraw(index, view, (texture, dest) =>
+            {
+                dest.Offset(e[4], e[5]);
+                batch.DrawResident(texture, dest);
+            })) Reject("unified layer incomplete");
+        }
         // RQ09C: defer LOD state changes until the entire GPU pass is accepted.
         private readonly System.Collections.Generic.List<Action> lodChanges =
             new System.Collections.Generic.List<Action>();

@@ -35,7 +35,9 @@ public sealed class TimerHeap<T> where T : class
             return false;
 
         // 취소는 힙에서 바로 빼지 않으므로(지연 삭제), 오래 걸린 타이머를 자주 취소하면 죽은 항목이 쌓인다. 살아 있는 수보다 많이 쌓이면 한 번에 정리한다.
-        if (_heap.Count > CompactMinHeapSize && _heap.Count > 4 * _live.Count)
+        if (_live.Count == 0)
+            _heap.Clear();
+        else if (_heap.Count > CompactMinHeapSize && _heap.Count > 4L * _live.Count)
             Compact();
         return true;
     }

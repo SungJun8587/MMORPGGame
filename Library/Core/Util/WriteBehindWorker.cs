@@ -32,6 +32,10 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
     private readonly int _pollMs;
     private readonly WriteBehindQueue<TKey, TValue> _queue;
     private readonly Comparison<TValue>? _compareVersion;
+    private readonly Func<TValue, TValue, bool>? _compatibleEqualVersion;
+    private readonly bool _rejectOlder;
+    private long _versionRejected;
+    public long VersionRejected => Interlocked.Read(ref _versionRejected);
     private readonly BackoffState _backoff;
     private readonly object _lock = new object();
     private readonly Dictionary<TKey, TValue> _inflight = new Dictionary<TKey, TValue>();      // 저장하러 꺼냈지만 아직 끝나지 않은 것
@@ -57,15 +61,19 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
     /// <param name="retryBackoffMs">실패 뒤 첫 대기 시간. 실패가 이어지면 두 배씩 늘어난다.</param>
     /// <param name="maxBackoffMs">대기 시간 상한.</param>
     /// <param name="compareVersion">Optional pure comparison under the worker lock. Older queued/inflight values are ignored; equal versions retain last-arrival semantics. No committed watermark is retained.</param>
+    /// <param name="compatibleEqualVersion">Optional pure equality policy; false rejects a colliding queued/inflight version before copying.</param>
+    /// <param name="rejectOlder">Reject rather than silently ignore older versions when a comparison is supplied.</param>
     /// <param name="isOutage">이 오류는 저장소 장애(예: 서킷 열림)라서 시도 횟수에 세지 않고 버리지도 않는다는 판정. 묶음이 이런 오류로 실패하면 건별로 나누지 않고 통째로 되돌리고, 건별 저장 중에 나면 남은 건을 되돌리고 멈춘다. null 이면 모든 실패를 센다.</param>
     /// <param name="maxPending">아직 내려 쓰지 못한 키 수의 상한. 기본은 제한 없음.</param>
     public WriteBehindWorker(string name, Action<IReadOnlyList<KeyValuePair<TKey, TValue>>, CancellationToken> saveBatch, Action<TKey, TValue, CancellationToken> saveOne,
-        int flushIntervalMs = 1000, int batchSize = 100, int maxAttempts = 5, int shutdownTimeoutMs = 10000, int retryBackoffMs = 1000, int maxBackoffMs = 30000, Func<Exception, bool>? isOutage = null, Comparison<TValue>? compareVersion = null, int maxPending = int.MaxValue)
+        int flushIntervalMs = 1000, int batchSize = 100, int maxAttempts = 5, int shutdownTimeoutMs = 10000, int retryBackoffMs = 1000, int maxBackoffMs = 30000, Func<Exception, bool>? isOutage = null, Comparison<TValue>? compareVersion = null, int maxPending = int.MaxValue, Func<TValue, TValue, bool>? compatibleEqualVersion = null, bool rejectOlder = false)
     {
         if (maxPending < 1) throw new ArgumentOutOfRangeException(nameof(maxPending));
         _maxPending = maxPending;
         _isOutage = isOutage;
         _compareVersion = compareVersion;
+        _compatibleEqualVersion = compatibleEqualVersion;
+        _rejectOlder = rejectOlder;
         _queue = new WriteBehindQueue<TKey, TValue>();
         _name = name;
         _saveBatch = saveBatch ?? throw new ArgumentNullException(nameof(saveBatch));
@@ -111,7 +119,21 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
     public long MaxFlushMs => Interlocked.Read(ref _maxFlushMs);
 
     /// <summary>값을 저장 대기열에 넣는다(바로 돌아온다). 같은 키의 앞선 대기는 이 값으로 대체된다. 종료 중이거나, 새 키인데 maxPending 에 닿았으면 false.</summary>
-    public bool Enqueue(TKey key, TValue value)
+    public bool Enqueue(TKey key, TValue value) => EnqueueCore(key, value, null);
+
+    /// <summary>
+    /// Checks capacity and version before copying a mutable input. The snapshot factory
+    /// must produce an independent value with the same version; it runs under the worker
+    /// lock and must not reenter the worker, block or acquire another lock.
+    /// The caller must keep the input stable until this method returns.
+    /// </summary>
+    public bool EnqueueSnapshot(TKey key, TValue value, Func<TValue, TValue> snapshotFactory)
+    {
+        ArgumentNullException.ThrowIfNull(snapshotFactory);
+        return EnqueueCore(key, value, snapshotFactory);
+    }
+
+    private bool EnqueueCore(TKey key, TValue value, Func<TValue, TValue>? snapshotFactory)
     {
         lock (_lock)
         {
@@ -119,8 +141,26 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
                 return false;
             if (_compareVersion != null)
             {
-                if (_queue.TryGet(key, out TValue queued) && _compareVersion(value, queued) < 0) return true;
-                if (_inflight.TryGetValue(key, out var active) && _compareVersion(value, active) < 0) return true;
+                if (_queue.TryGet(key, out TValue queued))
+                {
+                    int cmp = _compareVersion(value, queued);
+                    if (cmp < 0 && !_rejectOlder) return true;
+                    if (cmp < 0 || (cmp == 0 && _compatibleEqualVersion != null && !_compatibleEqualVersion(value, queued)))
+                    {
+                        Interlocked.Increment(ref _versionRejected);
+                        return false;
+                    }
+                }
+                if (_inflight.TryGetValue(key, out var active))
+                {
+                    int cmp = _compareVersion(value, active);
+                    if (cmp < 0 && !_rejectOlder) return true;
+                    if (cmp < 0 || (cmp == 0 && _compatibleEqualVersion != null && !_compatibleEqualVersion(value, active)))
+                    {
+                        Interlocked.Increment(ref _versionRejected);
+                        return false;
+                    }
+                }
             }
             // 합계가 상한에 닿았을 때만 정확한 키 수(Pending: 양쪽에 있는 키는 한 번)를 센다.
             if (_queue.Count + (long)_inflight.Count >= _maxPending && !_queue.TryGet(key, out _) && !_inflight.ContainsKey(key) && Pending >= _maxPending)
@@ -128,7 +168,9 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
                 Interlocked.Increment(ref _rejected);
                 return false;
             }
-            _queue.Enqueue(key, value, TimeUtil.MonotonicNowMillis());
+            // No snapshot is allocated for rejected or superseded requests.
+            TValue snapshot = snapshotFactory == null ? value : snapshotFactory(value);
+            _queue.Enqueue(key, snapshot, TimeUtil.MonotonicNowMillis());
             _attempts.Remove(key);
             return true;
         }

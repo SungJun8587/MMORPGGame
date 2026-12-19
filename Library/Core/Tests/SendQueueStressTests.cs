@@ -6,6 +6,19 @@ namespace Core.Tests;
 public sealed class SendQueueStressTests
 {
     [Fact]
+    public void ClosedQueueRejectsEvenOversizedBuffer()
+    {
+        var queue = new SendQueue();
+        queue.Init(4);
+        queue.Close();
+        Assert.Equal(SendQueue.EnqueueResult.Rejected,
+            queue.Enqueue(SendBufferManager.Create(new byte[8]), out bool start));
+        Assert.False(start);
+        Assert.False(queue.TryBeginCloseAfterSend(out _));
+        Assert.Equal(0L, queue.PendingBytes);
+    }
+
+    [Fact]
     public async Task ConcurrentEnqueueAndCloseLeavesNoPendingBytes()
     {
         for (int round = 0; round < 50; round++)

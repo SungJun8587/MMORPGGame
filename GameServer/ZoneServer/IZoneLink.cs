@@ -20,6 +20,9 @@ public interface IZoneLink
         return true;
     }
 
+    // Admission modes with a final-only wire cannot accept versioned interim saves.
+    bool SupportsVersionedInterimSave => true;
+
     // Active player saves must use the same route as client control traffic.
     bool TrySendClientState(ulong clientSessionId, ReadOnlySpan<byte> packet) => TrySendToGateway(packet);
 
@@ -30,13 +33,9 @@ public interface IZoneLink
         return TrySendClientState(clientSessionId, packet);
     }
 
-    // Recovery is currently restricted to the single configured Gateway endpoint.
-    bool TryRetryState(in ZoneStateSave save)
-    {
-        Span<byte> packet = stackalloc byte[ZoneStateSave.PacketSize];
-        save.Write(packet);
-        return TrySendToGateway(packet);
-    }
+    // Versioned final recovery requires the exact original connection.
+    // The default cannot prove this route: fail closed.
+    bool TryRetryState(in ZoneStateSave save) => false;
 
     // Owned final saves require an explicitly tracked original Gateway route.
     // Unsupported implementations must fail closed, never send to a replacement owner.

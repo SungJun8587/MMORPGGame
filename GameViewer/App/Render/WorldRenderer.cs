@@ -36,6 +36,11 @@ namespace GameViewer.App.Render
         private readonly List<int> _mapVisible = new List<int>(256);
         /// <summary>이 존의 맵 파일 장면. 있으면 기존 절차적 바위/나무/장식 대신 맵의 오브젝트를 그린다(SceneRenderer 가 정한다).</summary>
         public MapScene Map;
+
+        private readonly double[] _dbgSubBefore = new double[8];
+        private double _dbgWorstMs; private int _dbgWorstKind; private string _dbgWorstWhat;
+        private static double DbgMs(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+
         // Y 가 같으면 종류, 번호, X, 엔티티 번호 순으로 가른다(불안정 정렬이 프레임마다 앞뒤를 바꿔 깜빡이지 않게).
         private static readonly Comparison<Drawable> ByY = delegate (Drawable a, Drawable b)
         {
@@ -108,6 +113,11 @@ namespace GameViewer.App.Render
         public void DrawScene(IGfx g, ViewerSession s, ViewState v, long now)
         {
             _subT = System.Diagnostics.Stopwatch.GetTimestamp();
+
+            long dbgFrame0 = _subT;
+            System.Array.Copy(SubMs, _dbgSubBefore, 8);
+            _dbgWorstMs = 0; _dbgWorstKind = -1; _dbgWorstWhat = null;
+
             WorldModel w = s.World;
             _creatures.LocalHeroId = w.SelfId;
             _creatures.WeaponTier = w.EquipKnown ? w.MyEquip[0] : 0;
@@ -241,6 +251,9 @@ namespace GameViewer.App.Render
             for (int i = 0; i < _sorted.Count; ++i)
             {
                 Drawable dr = _sorted[i];
+
+                long dbgD0 = System.Diagnostics.Stopwatch.GetTimestamp();
+
                 if (dr.Kind == 8) { Map.DrawNorthwestForeground(g, v, dr.Index, heroX, heroY, now); Sub(3); continue; }
                 bool local = v.BeginLocal(dr.X, dr.WY);
                 try
@@ -260,7 +273,19 @@ namespace GameViewer.App.Render
                     else if (dr.Kind == 5) { _npc.DrawFigure(g, v, d.Npcs[dr.Index], now, v.HoverNpcId == d.Npcs[dr.Index].Id, ValleyLift(dr.X, dr.WY), Map?.ValleyWalk?.ContactDepthScale(dr.X, dr.WY, .52f) ?? 1f); Sub(5); }
                     else { DrawEntity(g, s, dr.Ent, v, now, dr.X, dr.WY); Sub(5); }
                 }
-                finally { if (local) v.EndLocal(); }
+                //finally { if (local) v.EndLocal(); }
+                finally
+                {
+                    if (local) v.EndLocal();
+                    double dbgMs = DbgMs(System.Diagnostics.Stopwatch.GetTimestamp() - dbgD0);
+                    if (dbgMs > _dbgWorstMs)
+                    {
+                        _dbgWorstMs = dbgMs; _dbgWorstKind = dr.Kind;
+                        _dbgWorstWhat = dr.Kind == 1 && dr.Ent != null ? "ent tpl=" + dr.Ent.TemplateId + " mon=" + dr.Ent.IsMonster
+                            : dr.Kind == 4 && Map != null ? "obj " + Map.ObjectAt(dr.Index).Template
+                            : "idx=" + dr.Index;
+                    }
+                }
             }
 
             DrawItemFlies(g, s, v, now);
@@ -282,6 +307,11 @@ namespace GameViewer.App.Render
                 finally { if (loc) v.EndLocal(); }
             }
             Sub(7);
+
+            double dbgTotal = DbgMs(System.Diagnostics.Stopwatch.GetTimestamp() - dbgFrame0);
+            if (dbgTotal > 80)
+                LandscapeDiagnostics.Write(FormattableString.Invariant(
+                    $"WORLD-SLOW totalMs={dbgTotal:F1} sub=[{SubMs[0] - _dbgSubBefore[0]:F1},{SubMs[1] - _dbgSubBefore[1]:F1},{SubMs[2] - _dbgSubBefore[2]:F1},{SubMs[3] - _dbgSubBefore[3]:F1},{SubMs[4] - _dbgSubBefore[4]:F1},{SubMs[5] - _dbgSubBefore[5]:F1},{SubMs[6] - _dbgSubBefore[6]:F1},{SubMs[7] - _dbgSubBefore[7]:F1}] worstMs={_dbgWorstMs:F1} kind={_dbgWorstKind} what={_dbgWorstWhat}"));
         }
 
         // ------------------------------------------------------------------ 내 판다 펫

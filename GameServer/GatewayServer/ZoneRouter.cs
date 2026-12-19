@@ -44,7 +44,7 @@ public sealed class ZoneNode
 }
 
 /// <summary>
-/// 등록/해제는 드물고 조회는 입장 요청·패킷 중계마다 일어나므로 읽기/쓰기 락으로 보호한다.
+/// 등록/해제는 드물고 조회는 입장 요청·패킷 중계마다 일어나므로 쓰기 락과 불변 스냅샷으로 보호한다.
 /// 입장 정원은 노드의 카운터(TryReserveSlot/ReleaseSlot)로 락 없이 CAS 처리한다.
 /// </summary>
 public sealed class ZoneRouter
@@ -52,7 +52,7 @@ public sealed class ZoneRouter
     private static long s_nodeSeq;      // ZoneNode.Seq 발급용 (프로세스 전역, 0은 "없음"으로 비워 둔다)
 
     private readonly ReaderWriterLockSlim _lock = new ReaderWriterLockSlim();
-    private readonly Dictionary<uint, ZoneNode> _nodes = new Dictionary<uint, ZoneNode>();
+    private Dictionary<uint, ZoneNode> _nodes = new Dictionary<uint, ZoneNode>();
 
     /// <summary>
     /// 존 서버를 등록한다. 같은 zoneId가 살아있는 다른 세션으로 이미 등록돼 있으면 거부하고,
@@ -81,7 +81,8 @@ public sealed class ZoneRouter
                 Session = session,
                 LastHeartbeatMs = nowMs,
             };
-            _nodes[zoneId] = n;
+            var next = new Dictionary<uint, ZoneNode>(_nodes) { [zoneId] = n };
+            Volatile.Write(ref _nodes, next);
             node = n;
             return ZoneRegisterResult.Ok;
         }
@@ -99,7 +100,9 @@ public sealed class ZoneRouter
         {
             if (!_nodes.TryGetValue(zoneId, out ZoneNode? n) || !ReferenceEquals(n.Session, session))
                 return false;
-            _nodes.Remove(zoneId);
+            var next = new Dictionary<uint, ZoneNode>(_nodes);
+            next.Remove(zoneId);
+            Volatile.Write(ref _nodes, next);
             return true;
         }
         finally
@@ -110,30 +113,12 @@ public sealed class ZoneRouter
 
     public ZoneNode? Find(uint zoneId)
     {
-        _lock.EnterReadLock();
-        try
-        {
-            return _nodes.TryGetValue(zoneId, out ZoneNode? n) ? n : null;
-        }
-        finally
-        {
-            _lock.ExitReadLock();
-        }
+        return Volatile.Read(ref _nodes).TryGetValue(zoneId, out ZoneNode? n) ? n : null;
     }
 
     /// <summary>현재 등록된 노드의 복사본(감시/모니터링용).</summary>
     public List<ZoneNode> Snapshot()
-    {
-        _lock.EnterReadLock();
-        try
-        {
-            return new List<ZoneNode>(_nodes.Values);
-        }
-        finally
-        {
-            _lock.ExitReadLock();
-        }
-    }
+        => new List<ZoneNode>(Volatile.Read(ref _nodes).Values);
 
     /// <summary>정원이 남아 있으면 한 자리를 예약한다(CAS).</summary>
     public static bool TryReserveSlot(ZoneNode node)

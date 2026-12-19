@@ -45,7 +45,9 @@ internal sealed class SessionTable<T> where T : class, INetSession
 
     public bool Add(T session) => _sessions.TryAdd(session.SessionId, session);
 
-    public bool Remove(T session) => _sessions.TryRemove(session.SessionId, out _);
+    public bool Remove(T session)
+        => ((ICollection<KeyValuePair<long, T>>)_sessions).Remove(
+            new KeyValuePair<long, T>(session.SessionId, session));
 
     public void DisconnectAll(CloseReason reason)
     {
@@ -96,16 +98,20 @@ internal sealed class SessionTable<T> where T : class, INetSession
 
         for (int i = 0; i < ready.Count; i += BroadcastChunk)
         {
-            ThreadPool.UnsafeQueueUserWorkItem(static work =>
-            {
-                for (int k = 0; k < work.Count; ++k)
-                    work.Sessions[work.Start + k].StartSend();
-            }, new BroadcastWork(ready, i, Math.Min(BroadcastChunk, ready.Count - i)), preferLocal: false);
+            var work = new BroadcastWork(ready, i, Math.Min(BroadcastChunk, ready.Count - i));
+            if (!ThreadPool.UnsafeQueueUserWorkItem(static item => item.Run(), work, preferLocal: false))
+                work.Run();
         }
     }
 
     private sealed class BroadcastWork
     {
+        public void Run()
+        {
+            for (int k = 0; k < Count; ++k)
+                Sessions[Start + k].StartSend();
+        }
+
         public readonly List<T> Sessions;
         public readonly int Start;
         public readonly int Count;

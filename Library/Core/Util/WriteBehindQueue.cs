@@ -74,7 +74,11 @@ public sealed class WriteBehindQueue<TKey, TValue> where TKey : notnull
         {
             if (!_map.Remove(key, out Entry? e)) return false;
             e.Dead = true;
-            if (_order.Count > 2 * _map.Count + 64)
+            // A tombstone preserves ordering metadata, not the discarded payload.
+            e.Value = default!;
+            if (_map.Count == 0)
+                _order.Clear();
+            else if (_order.Count > 2L * _map.Count + 64)
                 Compact();
             return true;
         }

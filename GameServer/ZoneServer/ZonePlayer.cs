@@ -1,4 +1,5 @@
 ﻿// ZonePlayer.cs : 존에 입장한 클라이언트 한 명(캐릭터)의 엔티티.
+using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Game.ZoneCore;
@@ -148,6 +149,7 @@ public sealed class ZonePlayer : ZoneEntity
     /// <summary>위반 점수가 한계에 이르러 현재 패킷 처리가 끝나면 추방할 예정이면 true.</summary>
     /// <summary>마지막 저장 뒤에 경험치/재화/아이템/스킬/판다가 바뀌었는지. 주기 저장이 이 표시가 켜진 플레이어만 보낸다.</summary>
     private bool _saveDirty;
+    internal AutoSaveSchedule SaveSchedule;
     internal ulong MutationRevision { get; private set; }
     internal ulong LastSentMutationRevision { get; set; }
     internal ulong LastSentSaveRevision { get; set; }
@@ -156,7 +158,12 @@ public sealed class ZonePlayer : ZoneEntity
         get => _saveDirty;
         set
         {
-            if (value) MutationRevision = checked(MutationRevision + 1);
+            if (value)
+            {
+                MutationRevision = checked(MutationRevision + 1);
+                SaveSchedule.MarkDirty(Environment.TickCount64, Id);
+            }
+            else SaveSchedule.Clear();
             _saveDirty = value;
         }
     }

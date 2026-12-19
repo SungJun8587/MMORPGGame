@@ -34,13 +34,16 @@ public enum PlayerSaveResult
     Unchanged,
     DuplicateVersion,
     StaleVersion,
-    InvalidOwnership
+    InvalidOwnership,
+    ConflictingVersion,
+    UnverifiedVersion,
+    DuplicateOperation
 }
 
-/// <summary>Optional direct persistence result API. Equal versions assume immutable snapshots; no payload equality is proven.</summary>
+/// <summary>Optional direct persistence result API. Versioned duplicate success requires proof that the full snapshot matches.</summary>
 public interface IPlayerSaveResultStore
 {
     Task<PlayerSaveResult> SaveWithResultAsync(PlayerState state, CancellationToken ct);
-    /// <summary>One result per character, for the highest version selected from the batch (last on ties).</summary>
+    /// <summary>One result per character, for the highest version selected from the batch. Conflicting equal-version payloads are rejected; legacy ties use the last snapshot.</summary>
     Task<IReadOnlyDictionary<ulong, PlayerSaveResult>> SaveBatchWithResultsAsync(IReadOnlyList<PlayerState> states, CancellationToken ct);
 }

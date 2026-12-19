@@ -40,6 +40,19 @@ internal sealed class ServiceCore
     private long _totalRejected;
     private long _closedBytesReceived;
     private long _closedBytesSent;
+    private long _liveReceived, _liveSent;
+
+    public void RecordReceived(int bytes) => Interlocked.Add(ref _liveReceived, bytes);
+    public void RecordSent(int bytes) => Interlocked.Add(ref _liveSent, bytes);
+
+    public NetworkCounters GetCounters(long pending, long budgetRejected)
+    {
+        long disconnected = Interlocked.Read(ref _totalDisconnected);
+        long connected = Interlocked.Read(ref _totalConnected);
+        return new NetworkCounters(connected, disconnected,
+            Interlocked.Read(ref _totalRejected), Interlocked.Read(ref _liveReceived),
+            Interlocked.Read(ref _liveSent), pending, budgetRejected);
+    }
 
     public ServiceCore(ISocketServiceOptions options)
     {

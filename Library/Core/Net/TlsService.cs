@@ -48,6 +48,9 @@ public sealed class TlsServiceOptions : ISocketServiceOptions
     /// <summary>세션당 송신 대기 최대 바이트. 넘으면 SendQueueOverflow 로 끊는다. 0 이하이면 무제한.</summary>
     public long MaxSendQueueBytes { get; init; } = 16 * 1024 * 1024;
 
+    /// <summary>Service-wide outstanding payload limit; zero disables the limit.</summary>
+    public long MaxTotalSendQueueBytes { get; init; }
+
     public bool NoDelay { get; init; } = true;
 
     /// <summary>TCP KeepAlive 사용 여부. FIN 없이 사라진 상대(전원 차단 등)를 감지한다. 유휴 제한(IdleTimeoutMs)을 쓰지 않을 때 특히 필요하다.</summary>
@@ -99,6 +102,8 @@ public abstract class TlsSession : INetSession
     private Socket? _socket;
     private SslStream? _ssl;
 
+    private readonly object _connectionGate = new object();
+    private bool _disconnectRequested;
     private int _connected;
     private int _finalized;
     private int _pendingIo;
@@ -246,8 +251,12 @@ public abstract class TlsSession : INetSession
 
     public void Disconnect(CloseReason reason = CloseReason.Local)
     {
-        Interlocked.CompareExchange(ref _closeReason, (int)reason, 0);
-        Interlocked.Exchange(ref _connected, 0);
+        lock (_connectionGate)
+        {
+            _disconnectRequested = true;
+            Interlocked.CompareExchange(ref _closeReason, (int)reason, 0);
+            Interlocked.Exchange(ref _connected, 0);
+        }
 
         // 소켓을 닫으면 진행 중인 읽기/쓰기/핸드셰이크가 예외로 끝나고, 그 뒤 정리 단계로 이어진다.
         SocketUtils.CloseSocket(_socket);
@@ -281,7 +290,7 @@ public abstract class TlsSession : INetSession
         _service = service;
         _socket = socket;
         SessionId = sessionId;
-        _send.Init(service.Options.MaxSendQueueBytes);
+        _send.Init(service.Options.MaxSendQueueBytes, service.SendBudget);
         _zeroByteRecv = service.Options.ZeroByteRecv;
         _idleIncludesSend = service.Options.IdleIncludesSend;
         _gracefulTimeoutMs = service.Options.GracefulCloseTimeoutMs;
@@ -313,7 +322,17 @@ public abstract class TlsSession : INetSession
         {
             // 서비스 종료로 소켓이 이미 닫혔으면 스트림 생성부터 실패하므로, 정리 경로 안에서 만든다.
             var stream = new NetworkStream(_socket!, ownsSocket: false);
-            var ssl = new SslStream(stream, leaveInnerStreamOpen: false);
+            SslStream ssl;
+            try
+            {
+                ssl = new SslStream(stream, leaveInnerStreamOpen: false);
+            }
+            catch
+            {
+                // Ownership has not transferred to SslStream yet.
+                stream.Dispose();
+                throw;
+            }
             _ssl = ssl;
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -332,18 +351,24 @@ public abstract class TlsSession : INetSession
             throw;
         }
 
-        // 핸드셰이크 도중 서비스 종료 등으로 Disconnect 되었다면 연결 상태로 만들지 않는다.
-        if (Volatile.Read(ref _closeReason) != 0)
+        // Serialize publication with Disconnect, including a request with reason None.
+        bool started;
+        lock (_connectionGate)
+        {
+            started = !_disconnectRequested;
+            if (started)
+            {
+                _idle.Start(NetClock.NowMs);
+                Interlocked.Increment(ref _pendingIo); // receive loop lifetime
+                Interlocked.Exchange(ref _connected, 1);
+            }
+        }
+        if (!started)
         {
             FailHandshake();
             throw new OperationCanceledException("핸드셰이크 완료 전에 연결이 종료되었습니다.");
         }
 
-        long now = NetClock.NowMs;
-        _idle.Start(now);
-
-        Interlocked.Increment(ref _pendingIo);   // 수신 루프 몫
-        Interlocked.Exchange(ref _connected, 1);
         _service!.OnSessionStarted();
 
         using (CallbackScope.Enter(_service))
@@ -401,6 +426,7 @@ public abstract class TlsSession : INetSession
                 long now = NetClock.NowMs;
                 _idle.Touch(now);
                 Interlocked.Add(ref _bytesReceived, numOfBytes);
+                _service?.RecordReceived(numOfBytes);
 
                 bool hadData = _recvBuffer.DataSize > 0;
 
@@ -528,6 +554,7 @@ public abstract class TlsSession : INetSession
                 _sendBatch.Clear();
                 _send.Complete(total);
                 Interlocked.Add(ref _bytesSent, total);
+                _service?.RecordSent(total);
 
                 if (_idleIncludesSend)
                     _idle.Touch(NetClock.NowMs);
@@ -701,12 +728,22 @@ public abstract class TlsService : IDisposable, IAsyncDisposable
         EndPoint = endPoint ?? throw new ArgumentNullException(nameof(endPoint));
         _sessionFactory = sessionFactory ?? throw new ArgumentNullException(nameof(sessionFactory));
         Options = options ?? throw new ArgumentNullException(nameof(options));
+        SendBudget = new SendBudget(Options.MaxTotalSendQueueBytes);
         _core = new ServiceCore(Options);
     }
 
     public IPEndPoint EndPoint { get; }
 
     public TlsServiceOptions Options { get; }
+
+    internal SendBudget SendBudget { get; }
+    public long TotalPendingSendBytes => SendBudget.Pending;
+    public long TotalSendBudgetRejections => SendBudget.Rejected;
+
+    /// <summary>Constant-cost, independently sampled service counters.</summary>
+    public NetworkCounters GetCounters() => _core.GetCounters(SendBudget.Pending, SendBudget.Rejected);
+    internal void RecordReceived(int bytes) => _core.RecordReceived(bytes);
+    internal void RecordSent(int bytes) => _core.RecordSent(bytes);
 
     /// <summary>현재 관리 중인 세션 수(핸드셰이크 중인 연결 포함).</summary>
     public int SessionCount => _sessions.Count;

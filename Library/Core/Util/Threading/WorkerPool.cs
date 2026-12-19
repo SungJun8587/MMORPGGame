@@ -61,6 +61,15 @@ public sealed class WorkerPool : IDisposable, IWorkExecutor
         return _queue.Push(work);
     }
 
+    /// <summary>큐 공간을 기다리지 않고 제출한다. false이면 호출자가 작업을 처리하거나 폐기해야 한다.</summary>
+    public bool TryPost(Action work)
+    {
+        if (work == null)
+            throw new ArgumentNullException(nameof(work));
+
+        return _queue.TryPush(work);
+    }
+
     /// <summary>워커를 멈추고 합류시킨다. 여러 번 불러도 안전하다.</summary>
     /// <param name="drain">true면 큐에 남은 작업을 모두 실행한 뒤 종료, false면 남은 작업을 버린다.</param>
     public void Stop(bool drain = true) => Stop(drain, Timeout.Infinite);

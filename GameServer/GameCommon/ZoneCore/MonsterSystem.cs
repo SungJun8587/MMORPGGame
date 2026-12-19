@@ -137,6 +137,9 @@ public sealed class MonsterSystem
     private readonly Dictionary<(int X, int Y), HashSet<ulong>> _reservationCells = new();
     private readonly Dictionary<ulong, (int X0, int Y0, int X1, int Y1)> _reservationBounds = new();
     private readonly HashSet<ulong> _wideReservations = new();
+    // Bound idle bucket retention; active reservation cells are never limited.
+    private const int MaxPooledReservationBuckets = 1024;
+    private const int MaxPooledReservationBucketCapacity = 256;
     private readonly Stack<HashSet<ulong>> _reservationBucketPool = new();
     private readonly HashSet<ulong> _reservationCandidates = new();
     public ulong AiReservationCandidates { get; private set; }
@@ -171,7 +174,9 @@ public sealed class MonsterSystem
                 if (bucket.Count == 0)
                 {
                     _reservationCells.Remove(key);
-                    _reservationBucketPool.Push(bucket);
+                    if (_reservationBucketPool.Count < MaxPooledReservationBuckets &&
+                        bucket.EnsureCapacity(0) <= MaxPooledReservationBucketCapacity)
+                        _reservationBucketPool.Push(bucket);
                 }
             }
     }
@@ -331,7 +336,7 @@ public sealed class MonsterSystem
         foreach (ulong id in _reservationBounds.Keys)
             if (!_moveReservations.ContainsKey(id)) ++failures;
         AiReservationInvariantFailures += failures;
-        Console.WriteLine(FormattableString.Invariant($"[MonsterAI] zone={_zone.ZoneId} active={_active.Count} reservations={AiReservationCount} cells={AiReservationCellCount} reindexes={AiReservationReindexes} meanUs={AiMeanUpdateMicroseconds:F2} peakThink={AiPeakThinkPerUpdate} candidates={AiReservationCandidates} conflicts={AiReservationConflicts} waits={AiCrowdWaits} auditMismatch={AiReservationAuditMismatches} invariantFailures={AiReservationInvariantFailures}"));
+        Console.WriteLine(FormattableString.Invariant($"[MonsterAI] zone={_zone.ZoneId} active={_active.Count} reservations={AiReservationCount} cells={AiReservationCellCount} reindexes={AiReservationReindexes} meanUs={AiMeanUpdateMicroseconds:F2} peakThink={AiPeakThinkPerUpdate} notDue={AiNotDueCount} emptyTarget={AiEmptyTargetCount} emptyActive={AiEmptyActiveUpdates} candidates={AiReservationCandidates} conflicts={AiReservationConflicts} waits={AiCrowdWaits} auditMismatch={AiReservationAuditMismatches} invariantFailures={AiReservationInvariantFailures}"));
     }
 
     // Proper interior crossing; endpoint clearance is handled separately.
@@ -374,6 +379,9 @@ public sealed class MonsterSystem
     // Zone-thread counters; read on the owning zone thread.
     public ulong AiUpdateCount { get; private set; }
     public ulong AiThinkCount { get; private set; }
+    public ulong AiNotDueCount { get; private set; }
+    public ulong AiEmptyTargetCount { get; private set; }
+    public ulong AiEmptyActiveUpdates { get; private set; }
     public ulong AiClearanceQueries { get; private set; }
     public ulong AiPathSearchCount { get; private set; }
     public long AiUpdateTimestampTicks { get; private set; }
@@ -701,17 +709,24 @@ public sealed class MonsterSystem
             }
             AuditReservationIndex(nowMs);
 
+            if (_active.Count == 0)
+            {
+                ++AiEmptyActiveUpdates;
+                return;
+            }
+
+            ulong interval = _config.ThinkIntervalMs;
             for (int i = 0; i < _active.Count;)
             {
                 Monster monster = _active[i];
                 if (nowMs < monster._nextThinkMs)
                 {
+                    ++AiNotDueCount;
                     ++i;
                     continue;
                 }
 
                 // Keep a stable ID phase for idle distributed monsters, without catch-up loops.
-                ulong interval = _config.ThinkIntervalMs;
                 if (UsesDistributedHome(monster) && monster.State == MonsterState.Idle)
                 {
                     ulong phase = monster.Id % interval;
@@ -1359,6 +1374,14 @@ public sealed class MonsterSystem
     /// <returns>대상 엔티티, 없으면 null (이때 monster._targetId는 0)</returns>
     private ZoneEntity? PickTarget(Monster monster)
     {
+        // No threat entries means no valid target, including a taunt target.
+        if (monster._aggroCount == 0)
+        {
+            ++AiEmptyTargetCount;
+            monster._targetId = 0;
+            return null;
+        }
+
         ZoneEntity? best = null;
         long bestThreat = -1;
         ZoneEntity? current = null;

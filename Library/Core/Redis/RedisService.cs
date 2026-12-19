@@ -103,26 +103,29 @@ public sealed class RedisService : IRedisCommandSender, IDisposable
         }
 
         var newPools = new Dictionary<short, RedisConnectionPool>(nodes.Count);
-        foreach (RedisNode node in nodes)
+        bool ready = false;
+        try
         {
-            var pool = new RedisConnectionPool();
-            if (!pool.Init(node.Host, node.Port, node.DbIndex, poolSize, RedisConst.DefaultReconnectIntervalSec, node.UserId, node.Password))
+            foreach (RedisNode node in nodes)
             {
-                // 실패 원인을 바로 알 수 있도록 노드 정보를 남긴다. 기존 상태는 그대로 유지된다.
-                LogManager.Error("RedisService.Init: failed to initialize Redis pool. {0}", node);
-                pool.Dispose();
-                foreach (RedisConnectionPool created in newPools.Values)
-                    created.Dispose();
-
-                return false;
+                var pool = new RedisConnectionPool();
+                // Init 예외가 발생해도 finally에서 정리할 수 있도록 먼저 등록한다.
+                newPools.Add(node.Id, pool);
+                if (!pool.Init(node.Host, node.Port, node.DbIndex, poolSize, RedisConst.DefaultReconnectIntervalSec, node.UserId, node.Password))
+                {
+                    LogManager.Error("RedisService.Init: failed to initialize Redis pool. {0}", node);
+                    return false;
+                }
             }
-
-            newPools.Add(node.Id, pool);
+            ReplaceSubscribers(new List<RedisNode>(nodes));
+            ready = true;
         }
-
-        // 전부 연결 성공 — 이제 테이블을 교체한다. 이전 Init()에서 만든 구독 연결은 노드 정보가 바뀔 수 있으므로 닫고,
-        // 구독 연결은 첫 Subscribe() 호출 때 새로 만들어진다.
-        ReplaceSubscribers(new List<RedisNode>(nodes));
+        finally
+        {
+            if (!ready)
+                foreach (RedisConnectionPool pool in newPools.Values)
+                    pool.Dispose();
+        }
 
         Dictionary<short, RedisConnectionPool> oldPools = Interlocked.Exchange(ref _poolMap, newPools);
         Volatile.Write(ref _defaultNodeId, nodes[0].Id);
