@@ -10,6 +10,7 @@ public static class Program
 {
     public static int Main(string[] argv)
     {
+        if (argv.Length != 0 && argv[0].StartsWith("recovery-", StringComparison.Ordinal)) return RecoveryMaintenance.Run(argv);
         if (argv.Length != 0 && argv[0] == "multi-gateway-probe") return MultiGatewayProbe.Run(argv);
         return ServerMain.Run<ZoneServerOptions>(
         argv,
@@ -33,6 +34,7 @@ public static class Program
         if (name.Length != 0)
             o.ServerName = name;
         ok &= args.ReadString("gateway-ip", ref o.GatewayIp);
+        ok &= args.ReadString("recovery-dir", ref o.RecoveryDirectory);
         ok &= args.ReadUShort("gateway-port", ref o.GatewayPort, 1, 65535);
         ok &= args.ReadUInt("register-timeout-ms", ref o.RegisterTimeoutMs, 0, 600000);
         ok &= args.ReadUInt("duplicate-retry-ms", ref o.DuplicateRetryMs, 0, 3600000);

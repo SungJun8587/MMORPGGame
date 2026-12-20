@@ -15,6 +15,8 @@ namespace GameViewer.App
     {
         private readonly GameCanvas _canvas;
         private readonly ManualResetEvent _stop = new ManualResetEvent(false);
+        // UC08CD25: wake the pacer as soon as a slow UI frame finishes.
+        private readonly AutoResetEvent _frameCompleted = new AutoResetEvent(false);
         private Thread _frameThread;
         private int _pending;
         private int _targetFps;
@@ -72,20 +74,32 @@ namespace GameViewer.App
         [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint ms);
         [DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint ms);
 
-        // Absolute deadlines avoid accumulating timer rounding errors. Only one UI callback may be queued.
+        // UC08CD25: completion-aware pacing. The old absolute-deadline loop could
+        // wait until the *next* 33 ms boundary after a 35-45 ms render, producing
+        // ~50-66 ms gaps. A finished frame can now start its successor immediately
+        // if the target period has already elapsed; no parallel UI frames are queued.
         private void FrameLoop()
         {
             double period = 0;
             double next = Stopwatch.GetTimestamp();
+            WaitHandle[] waits = { _stop, _frameCompleted };
             while (!_stop.WaitOne(0))
             {
+                // Never queue a second frame while the UI thread is painting.
+                // Waiting on completion also avoids repeatedly posting/skipping
+                // deadlines while the UI thread is busy.
+                if (Volatile.Read(ref _pending) != 0)
+                {
+                    if (WaitHandle.WaitAny(waits, 50) == 0) break;
+                    continue;
+                }
+
                 long now = Stopwatch.GetTimestamp();
                 double desired = Stopwatch.Frequency / (double)(Volatile.Read(ref _minimized) != 0 ? 30 : _targetFps);
                 if (period != desired) { period = desired; next = now; }
                 if (now < next)
                 {
                     double remainingMs = (next - now) * 1000.0 / Stopwatch.Frequency;
-                    // Sleep for the coarse part; yield near the deadline rather than rounding up.
                     if (remainingMs >= 1.5)
                     {
                         if (_stop.WaitOne(Math.Max(1, (int)Math.Floor(remainingMs - 0.5)))) break;
@@ -93,19 +107,16 @@ namespace GameViewer.App
                     else Thread.Yield();
                     continue;
                 }
+
+                // Account for deadlines missed by expensive rendering, but do
+                // not add another idle period after the frame has completed.
                 long due = (long)Math.Floor((now - next) / period) + 1;
-                next += due * period;
                 if (due > 1) Interlocked.Add(ref _skipped, due - 1);
+                next = now + period;
                 if (Interlocked.CompareExchange(ref _pending, 1, 0) != 0)
-                {
-                    Interlocked.Increment(ref _skipped);
                     continue;
-                }
                 Interlocked.Exchange(ref _queuedAt, now);
-                try
-                {
-                    BeginInvoke(_frameCallback);
-                }
+                try { BeginInvoke(_frameCallback); }
                 catch (InvalidOperationException)
                 {
                     Interlocked.Exchange(ref _pending, 0);
@@ -117,7 +128,11 @@ namespace GameViewer.App
         private void DispatchFrame()
         {
             try { if (!_stopped) RunFrame(Interlocked.Read(ref _queuedAt)); }
-            finally { Interlocked.Exchange(ref _pending, 0); }
+            finally
+            {
+                Interlocked.Exchange(ref _pending, 0);
+                _frameCompleted.Set();
+            }
         }
 
         private int _ticks;
@@ -154,6 +169,7 @@ namespace GameViewer.App
                 _stop.Set();
                 _frameThread?.Join(); // Worker only posts asynchronously; it never waits for the UI.
                 _stop.Dispose();
+                _frameCompleted.Dispose();
                 if (_periodRaised) { try { timeEndPeriod(1); } catch (Exception) { } }
             }
             base.Dispose(disposing);

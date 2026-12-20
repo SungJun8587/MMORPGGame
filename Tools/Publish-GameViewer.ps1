@@ -10,10 +10,10 @@ foreach ($file in @('GameViewer.App.exe','GameViewer.json','GameData/Hero.json',
 }
 $expected = Join-Path ([IO.Path]::GetTempPath()) ("mmorpg-public-" + [Guid]::NewGuid().ToString('N'))
 try {
-    & python (Join-Path $root 'Tools/Export-ClientData.py') --source (Join-Path $root 'GameData') --output $expected
+    & python (Join-Path $root 'GameTool/Scripts/Data/Export/Export-ClientData.py') --source (Join-Path $root 'GameData') --output $expected
     if ($LASTEXITCODE -ne 0) { throw 'Public data verification failed.' }
     $actual = Join-Path $dest 'GameData'
-    & python (Join-Path $root 'Tools/GameDataManifest.py') verify --root $actual --scope client
+    & python (Join-Path $root 'GameTool/Scripts/Data/Manifest/GameDataManifest.py') verify --root $actual --scope client
     if ($LASTEXITCODE -ne 0) { throw 'Published manifest verification failed.' }
     $files = @(Get-ChildItem -LiteralPath $expected -Recurse -File)
     if (@(Get-ChildItem -LiteralPath $actual -Recurse -File).Count -ne $files.Count) { throw 'Unexpected published GameData files.' }
@@ -26,8 +26,8 @@ try {
     if (Test-Path -LiteralPath $expected) { Remove-Item -LiteralPath $expected -Recurse -Force }
 }
 $assets = Join-Path $dest 'Assets'
-& python (Join-Path $root 'Tools/AssetManifest.py') generate --root $assets
+& python (Join-Path $root 'GameTool/Scripts/Data/Manifest/AssetManifest.py') generate --root $assets
 if ($LASTEXITCODE -ne 0) { throw 'Asset manifest generation failed; discard output.' }
-& python (Join-Path $root 'Tools/AssetManifest.py') verify --root $assets
+& python (Join-Path $root 'GameTool/Scripts/Data/Manifest/AssetManifest.py') verify --root $assets
 if ($LASTEXITCODE -ne 0) { throw 'Asset manifest verification failed; discard output.' }
 Write-Host "Published: $dest"

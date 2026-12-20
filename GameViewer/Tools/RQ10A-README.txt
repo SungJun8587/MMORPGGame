@@ -1,2 +1,0 @@
-RQ10A: Apply after RQ09F and RQ08B. MapScene.cs based on RQ08B; RQ09F LandscapeGround.cs unchanged.
-Zone1 grass IDs 1/2 only. Adds bounded +/-2.5% world-space tonal micro detail to existing grass variation pass. Weight ramps from 0 at 8 px/tile to 1 at 32 px/tile. Existing edge mask and opaque green pixel filter retained. Shared sync, worker and preview path. Disk cache fingerprint suffix updated; old cache files not deleted. No new draw calls or assets. Additional two float arrays and axis trig per bake; Windows build, visual and FPS tests not performed.

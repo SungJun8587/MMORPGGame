@@ -1,1 +1,0 @@
-RQ08A: Apply after RQ07C. Zone1 grass IDs 1/2 adjacent to stone ID 4 only. Visual shoulder width 12.5-27.5% of tile, max stone mix 35%. All three bake paths, disk cache key updated. No collision or asset changes. Windows build and visual testing required. Diagonal-only adjacency not handled. Old disk cache retained.

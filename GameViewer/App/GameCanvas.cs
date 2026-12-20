@@ -53,6 +53,44 @@ namespace GameViewer.App
         private double _perfReadMs, _perfCopyMs, _perfResolveMs;
         private int _perfGc0, _perfGc1, _perfGc2;
         private bool _perfStarted;
+        // UC08CD24: sampled movement/presentation correlation; diagnostics only, no rendering changes.
+        private int _chunkMotionSamples, _chunkMotionMoving, _chunkMotionSlow;
+        private double _chunkMotionGapSum, _chunkMotionGapMax, _chunkMotionDrawSum, _chunkMotionPresentSum;
+        private double _chunkMotionMovingGapSum, _chunkMotionStillGapSum, _chunkMotionMovingDrawSum;
+        private int _chunkMotionGpuFrames, _chunkMotionGdiFrames;
+        private long _chunkMotionLastPaintEnd, _chunkMotionLastTickCount;
+        private float _chunkMotionLastCamX, _chunkMotionLastCamY;
+        private bool _chunkMotionHasCamera;
+        private void ObserveChunkMotion(long paintEnd, double drawMs, double presentMs, bool gpuGround)
+        {
+            if (!PerfLog || !_groundShown || _session?.State != SessionState.InZone) return;
+            float cx = _view.CamX, cy = _view.CamY;
+            bool moved = _chunkMotionHasCamera &&
+                (Math.Abs(cx - _chunkMotionLastCamX) > 0.01f || Math.Abs(cy - _chunkMotionLastCamY) > 0.01f);
+            _chunkMotionLastCamX = cx; _chunkMotionLastCamY = cy; _chunkMotionHasCamera = true;
+            double gapMs = _chunkMotionLastPaintEnd == 0 ? 0 :
+                (paintEnd - _chunkMotionLastPaintEnd) * 1000.0 / Stopwatch.Frequency;
+            _chunkMotionLastPaintEnd = paintEnd;
+            if (gapMs <= 0 || gapMs > 1000) return; // Ignore initial/reset frame.
+            ++_chunkMotionSamples;
+            _chunkMotionGapSum += gapMs;
+            _chunkMotionGapMax = Math.Max(_chunkMotionGapMax, gapMs);
+            _chunkMotionDrawSum += drawMs;
+            _chunkMotionPresentSum += presentMs;
+            if (gapMs >= 50) ++_chunkMotionSlow;
+            if (moved) { ++_chunkMotionMoving; _chunkMotionMovingGapSum += gapMs; _chunkMotionMovingDrawSum += drawMs; }
+            else _chunkMotionStillGapSum += gapMs;
+            if (gpuGround) ++_chunkMotionGpuFrames; else ++_chunkMotionGdiFrames;
+            if (_chunkMotionSamples < 128) return;
+            int n = _chunkMotionSamples, still = n - _chunkMotionMoving;
+            long ticks = _diagnosticTicks - _chunkMotionLastTickCount;
+            WritePerformanceLog(FormattableString.Invariant($"UC08CD24 MOTION-PACING frames={n} moving={_chunkMotionMoving} still={still} gapAvgMs={_chunkMotionGapSum/n:F2} gapMaxMs={_chunkMotionGapMax:F2} slow50={_chunkMotionSlow} movingGapMs={(_chunkMotionMoving > 0 ? _chunkMotionMovingGapSum/_chunkMotionMoving : 0):F2} stillGapMs={(still > 0 ? _chunkMotionStillGapSum/still : 0):F2} drawAvgMs={_chunkMotionDrawSum/n:F2} movingDrawMs={(_chunkMotionMoving > 0 ? _chunkMotionMovingDrawSum/_chunkMotionMoving : 0):F2} presentAvgMs={_chunkMotionPresentSum/n:F2} gpuGroundFrames={_chunkMotionGpuFrames} cpuGroundFrames={_chunkMotionGdiFrames} ticks={ticks} camX={cx:F2} camY={cy:F2}"));
+            _chunkMotionSamples = _chunkMotionMoving = _chunkMotionSlow = 0;
+            _chunkMotionGapSum = _chunkMotionGapMax = _chunkMotionDrawSum = _chunkMotionPresentSum = 0;
+            _chunkMotionMovingGapSum = _chunkMotionStillGapSum = _chunkMotionMovingDrawSum = 0;
+            _chunkMotionGpuFrames = _chunkMotionGdiFrames = 0;
+            _chunkMotionLastTickCount = _diagnosticTicks;
+        }
         private readonly double[] _perfIntervals = new double[4096];
         private int _perfIntervalCount, _perfIntervalOverflow, _perfOver33, _perfOver50;
         private double _perfIntervalMax;
@@ -1315,6 +1353,7 @@ namespace GameViewer.App
                 double presentMs = (perfEnd-presentStart)*1000.0/Stopwatch.Frequency;
                 RecordRqFrame(paintMs, presentMs, false);
                 SamplePaint(paintMs, presentMs, GC.GetAllocatedBytesForCurrentThread()-perfAllocStart, perfEnd);
+                ObserveChunkMotion(perfEnd, (presentStart-perfStart)*1000.0/Stopwatch.Frequency, presentMs, hadGpuGround);
             }
             else _perfStarted = false;
         }
@@ -1387,13 +1426,61 @@ namespace GameViewer.App
         private double _gpuGroundAttemptMs;
         private long _gpuGroundReportAt;
         private string _gpuGroundLastReport = "-";
+        // UC08CD6: Observe texture-cache progress without changing the GL ownership
+        // or bypassing the CPU fallback when the GPU frame is incomplete.
+        private long _gpuGroundLastUploads = -1;
+        private long _gpuGroundLastEvictions = -1;
+        private int _gpuGroundStalledAttempts;
+        private string _gpuGroundWaitReason = "-";
+
+        private static long ReadGpuGroundCounter(string report, string key)
+        {
+            if (string.IsNullOrEmpty(report)) return -1;
+            string prefix = key + "=";
+            int start = report.IndexOf(prefix, StringComparison.Ordinal);
+            if (start < 0) return -1;
+            start += prefix.Length;
+            long value = 0;
+            bool found = false;
+            while (start < report.Length && report[start] >= '0' && report[start] <= '9')
+            {
+                found = true;
+                value = Math.Min(long.MaxValue / 10, value) * 10 + (report[start++] - '0');
+            }
+            return found ? value : -1;
+        }
+
+        private static string ClassifyGpuGroundWait(string report)
+        {
+            if (string.IsNullOrEmpty(report)) return "unknown";
+            long deferred = ReadGpuGroundCounter(report, "deferred");
+            long pending = ReadGpuGroundCounter(report, "pending");
+            long bytes = ReadGpuGroundCounter(report, "cacheBytes");
+            // The renderer reports "reason=texture deferred" on every incomplete
+            // warm-up pass. Classify this before the generic draw-rejected case:
+            // otherwise the adaptive retry policy never sees upload progress.
+            if (report.IndexOf("reason=texture deferred", StringComparison.Ordinal) >= 0)
+            {
+                long capacity = ReadGpuGroundCounter(report, "cacheLimit");
+                long protectedMisses = ReadGpuGroundCounter(report, "protectedDeferrals");
+                if ((capacity > 0 && bytes >= capacity * 9 / 10) || protectedMisses > 0)
+                    return "texture-cache-pressure";
+                return "textures-pending";
+            }
+            if (deferred > 0 || pending > 0) return "textures-pending";
+            if (report.IndexOf("reason=", StringComparison.Ordinal) >= 0 &&
+                report.IndexOf("reason=-", StringComparison.Ordinal) < 0)
+                return "draw-rejected";
+            return "render-incomplete";
+        }
+
 
         private void ReportGpuGround(long now)
         {
             if (!PerfLog || now - _gpuGroundReportAt < 5000) return;
             _gpuGroundReportAt = now;
             WritePerformanceLog(FormattableString.Invariant(
-                $"RQ04E4 GPU attempts={_gpuGroundAttempts} accepted={_gpuGroundAccepted} cooldown={_gpuGroundCooldown} errors={_gpuGroundErrors} avgAttemptMs={_gpuGroundAttemptMs / Math.Max(1L, _gpuGroundAttempts):F2} retryRemainingMs={Math.Max(0L, _gpuGroundRetryAt - now)} last={_gpuGroundLastReport}"));
+                $"RQ04E4 GPU attempts={_gpuGroundAttempts} accepted={_gpuGroundAccepted} cooldown={_gpuGroundCooldown} errors={_gpuGroundErrors} avgAttemptMs={_gpuGroundAttemptMs / Math.Max(1L, _gpuGroundAttempts):F2} retryRemainingMs={Math.Max(0L, _gpuGroundRetryAt - now)} wait={_gpuGroundWaitReason} stalled={_gpuGroundStalledAttempts} last={_gpuGroundLastReport}"));
         }
 
         private bool TryLiveGround(MapScene map, ViewState view, bool first, Color clear, float dx, float dy)
@@ -1404,6 +1491,9 @@ namespace GameViewer.App
                 _gpuGroundRetryOwner = new WeakReference<MapScene>(map);
                 _gpuGroundRetryAt = 0;
                 _gpuGroundRejectStreak = 0;
+                _gpuGroundStalledAttempts = 0;
+                _gpuGroundLastUploads = _gpuGroundLastEvictions = -1;
+                _gpuGroundWaitReason = "-";
             }
             long now = Now;
             if (now < _gpuGroundRetryAt)
@@ -1423,15 +1513,30 @@ namespace GameViewer.App
                     _gpuGroundAccepted++;
                     _gpuGroundRejectStreak = 0;
                     _gpuGroundRetryAt = 0;
+                    _gpuGroundStalledAttempts = 0;
+                    _gpuGroundWaitReason = "-";
                     return true;
                 }
 
                 _gpuGroundFrame = null;
                 _gpuGroundRejectStreak = Math.Min(30, _gpuGroundRejectStreak + 1);
-                // Allow initial texture uploads to warm up without a long pause.
-                // Persistent rejections back off, while CPU rendering remains authoritative.
-                int delay = _gpuGroundRejectStreak <= 24 ? 50 :
-                    Math.Min(2000, 100 * (1 << (_gpuGroundRejectStreak - 25)));
+                // Texture uploads happen inside TryGround. If they advance, keep
+                // polling quickly; if they stall, stop spending CPU time on a
+                // known-incomplete GPU pass. The GDI fallback remains authoritative.
+                long uploads = ReadGpuGroundCounter(report, "uploads");
+                long evictions = ReadGpuGroundCounter(report, "evictions");
+                bool progressed = (uploads >= 0 && _gpuGroundLastUploads >= 0 && uploads > _gpuGroundLastUploads) ||
+                                  (evictions >= 0 && _gpuGroundLastEvictions >= 0 && evictions > _gpuGroundLastEvictions);
+                _gpuGroundLastUploads = uploads;
+                _gpuGroundLastEvictions = evictions;
+                _gpuGroundWaitReason = ClassifyGpuGroundWait(report);
+                _gpuGroundStalledAttempts = progressed ? 0 : Math.Min(30, _gpuGroundStalledAttempts + 1);
+                int delay;
+                if (_gpuGroundWaitReason == "textures-pending" || _gpuGroundWaitReason == "texture-cache-pressure")
+                    delay = progressed ? 50 : Math.Min(1000, 75 + 75 * _gpuGroundStalledAttempts);
+                else
+                    delay = _gpuGroundRejectStreak <= 24 ? 100 :
+                        Math.Min(2000, 100 * (1 << (_gpuGroundRejectStreak - 25)));
                 _gpuGroundRetryAt = now + delay;
                 if (_gpuGroundRejectStreak == 1 || _gpuGroundRejectStreak == 25)
                     System.Diagnostics.Trace.WriteLine($"RQ04E3F GPU ground rejected: {report}; retryMs={delay}");
@@ -1474,10 +1579,43 @@ namespace GameViewer.App
             return false; // CPU ground remains authoritative in diagnostic mode.
         }
 
+        // UC08CD3-DIAG: Explain why the live GPU ground path was not entered.
+        // Diagnostic only: do not change GL startup, fallback, or frame ordering.
+        private long _gpuGroundGateReportAt = -5000;
+        private string _gpuGroundGateLast = "";
+
+        private void ReportGpuGroundGate(IGfx g)
+        {
+            if (!PerfLog || _phase != Phase.Playing || _session == null || _session.AccountUi) return;
+            var graphics = GameViewer.Core.Config.EngineConfig.Current.Graphics;
+            string reason;
+            if (!(g is GdiGfx)) reason = "non-gdi-draw-target";
+            else if (!graphics.EnableGpuGroundRendering) reason = "gpu-ground-disabled";
+            else if (_gpuGroundLiveFailed) reason = "live-ground-permanently-failed";
+            else if (!_groundShown) reason = "initial-ground-not-shown";
+            else if (!MapZone) reason = "not-map-zone";
+            else if (_gl == null)
+                reason = _glFailed ? "gl-initialization-failed" :
+                    !Forest.ZoneGl.Enabled ? "zone-gl-disabled" :
+                    _cfg.Renderer == "skia" ? "renderer-skia" :
+                    !IsHandleCreated ? "window-handle-missing" :
+                    !_worldFramePresented ? "waiting-first-world-frame" : "gl-not-created";
+            else if (_zoneLoad != null) reason = "zone-loading";
+            else if (Now < _gpuGroundRetryAt) reason = "gpu-ground-cooldown";
+            else reason = "gpu-ground-eligible";
+
+            long now = Now;
+            if (reason == _gpuGroundGateLast && now - _gpuGroundGateReportAt < 5000) return;
+            _gpuGroundGateLast = reason;
+            _gpuGroundGateReportAt = now;
+            WritePerformanceLog($"UC08CD3 GPU-GATE reason={reason} gl={_gl != null} glFailed={_glFailed} zoneGlEnabled={Forest.ZoneGl.Enabled} renderer={_cfg.Renderer} handle={IsHandleCreated} worldFramePresented={_worldFramePresented} groundShown={_groundShown} mapZone={MapZone} zoneLoading={_zoneLoad != null} liveFailed={_gpuGroundLiveFailed} gpuGroundEnabled={graphics.EnableGpuGroundRendering} gpuProbeEnabled={graphics.EnableGpuGroundProbe} attempts={_gpuGroundAttempts} accepted={_gpuGroundAccepted} wait={_gpuGroundWaitReason} stalled={_gpuGroundStalledAttempts} last={_gpuGroundLastReport}");
+        }
+
         private void DrawPlayingFrame(IGfx g)
         {
             ApplyZone1CameraSafety(Now);
             _gpuGroundFrame = null;
+            ReportGpuGroundGate(g);
             if (g is GdiGfx && !_gpuGroundLiveFailed && _groundShown && _gl != null && MapZone &&
                 GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableGpuGroundRendering)
                 _renderer.DrawCore(g, _session, _pilot, _view, _session.World.RenderTime(Now), TryLiveGround);
@@ -2985,12 +3123,14 @@ namespace GameViewer.App
         private void TryEnableGl()
         {
             if (_gl != null || _glFailed || !Forest.ZoneGl.Enabled || _cfg.Renderer == "skia" || !IsHandleCreated) return;
+            if (PerfLog) WritePerformanceLog("UC08CD3 GL-INIT attempting");
             string err;
             Forest.ZoneGl z;
             try { z = Forest.ZoneGl.TryCreate(Handle, out err); }
             catch (Exception ex) { z = null; err = ex.Message; }
-            if (z == null) { _glFailed = true; RenderDiagnostic("Zone GL initialization failed", new InvalidOperationException(err ?? "Unknown GL error")); Console.Error.WriteLine("3D 존 화면을 쓸 수 없어 2D 로 진행합니다: " + err); return; }
+            if (z == null) { _glFailed = true; if (PerfLog) WritePerformanceLog("UC08CD3 GL-INIT failed: " + (err ?? "unknown")); RenderDiagnostic("Zone GL initialization failed", new InvalidOperationException(err ?? "Unknown GL error")); Console.Error.WriteLine("3D 존 화면을 쓸 수 없어 2D 로 진행합니다: " + err); return; }
             _gl = z;
+            if (PerfLog) WritePerformanceLog("UC08CD3 GL-INIT success: " + z.Info);
             SetStyle(ControlStyles.OptimizedDoubleBuffer, false); DoubleBuffered = false;      // GL 이 직접 그리므로 WinForms 의 이중 버퍼 복사가 덮어쓰지 않게
             var camera = GameViewer.Core.Config.EngineConfig.Current.Camera;
             if (camera.Pitch is float pv) _zcam.ElevationRad = pv * (float)Math.PI / 180f;

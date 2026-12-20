@@ -420,13 +420,22 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
         LogManager.Info("[ZoneServerMain] monsters spawned. zoneId={0}, count={1}", options.ZoneId, spawned);
 
         _zoneGeneration = Guid.NewGuid();
-        if (!StartAdmission(zone)) { zone.Shutdown(); return false; }
+        try { zone.OpenRecoveryJournal(options.RecoveryDirectory); }
+        catch (Exception ex)
+        {
+            LogManager.Error("[Recovery] cannot open recovery evidence. zoneId={0}, error={1}", options.ZoneId, ex.GetType().Name);
+            zone.CloseRecoveryJournal();
+            zone.Shutdown();
+            return false;
+        }
+        if (!StartAdmission(zone)) { zone.CloseRecoveryJournal(); zone.Shutdown(); return false; }
         _zone = zone;
         if (!zone.Start())
         {
             _zone = null;
             StopAdmission();
             zone.Shutdown();
+            zone.CloseRecoveryJournal();
             return false;
         }
 
@@ -502,7 +511,7 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
             }
             finally
             {
-                try { StopTransportsAndZone(); }
+                try { StopTransportsAndZone(failure != null); }
                 finally { _shutdownCompleted = true; }
             }
             if (failure != null)
@@ -513,7 +522,7 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
         }
     }
 
-    private void StopTransportsAndZone()
+    private void StopTransportsAndZone(bool preserveActive)
     {
         lock (_linkLock)
         {
@@ -544,8 +553,25 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
 
         BattleZone? zone = _zone;
         _zone = null;
-        zone?.Shutdown();
-        StopAdmission();
+        try
+        {
+            if (zone != null)
+            {
+                zone.Shutdown();
+                if (!zone.PersistRecoveryAtStop(preserveActive))
+                    throw new InvalidOperationException("Recovery journal could not confirm all local checkpoints.");
+                if (zone.UnresolvedJournalRecords != 0)
+                {
+                    LogManager.Warning("[Recovery] unresolved records retained on disk: {0}", zone.UnresolvedJournalRecords);
+                    throw new InvalidOperationException("Unresolved recovery snapshots retained; inspect before restarting.");
+                }
+            }
+        }
+        finally
+        {
+            try { zone?.CloseRecoveryJournal(); }
+            finally { StopAdmission(); }
+        }
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -1596,7 +1622,7 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
         MetricsSnapshot cur = zone.Metrics.Snapshot();
         RecoveryHealthSnapshot recovery = zone.RecoveryHealth;
         if (recovery.SampledAtMs != 0)
-            LogManager.Info("[Recovery] zoneId={0} holds={1} aged={2} versionedFinalPending={3} ownedFinalPending={4} oldestHoldMs={5} admissionPaused={6}",
+            LogManager.Info("[Recovery] zoneId={0} holds={1} aged={2} versionedFinalPending={3} ownedFinalPending={4} oldestHoldMs={5} admissionPaused={6} restored={7} journalFault={8}",
                 _options.ZoneId, recovery.Orphans, recovery.AgedOrphans, recovery.VersionedFinalPending,
                 recovery.OwnedFinalPending, recovery.OldestOrphanMs, recovery.AdmissionPaused);
         SaveHealthSnapshot save = zone.SaveHealth;

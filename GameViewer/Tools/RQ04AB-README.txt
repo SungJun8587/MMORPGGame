@@ -1,1 +1,0 @@
-RQ04A/B: GDI authored chunk screen-size cache (48 MiB, one build/frame, 4 MiB per entry). Other backends unchanged. RQ04 ground log splits normal DrawGround path. Compare screenshots and performance; revert both files if regressions. Windows build and runtime not tested.

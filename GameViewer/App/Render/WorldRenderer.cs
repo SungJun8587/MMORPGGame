@@ -34,11 +34,17 @@ namespace GameViewer.App.Render
         private readonly BiomePools _pools;
         private readonly List<Drawable> _sorted = new List<Drawable>(512);
         private readonly List<int> _mapVisible = new List<int>(256);
+        // Visible NPC indices are reused for the figure and overhead passes.
+        private readonly List<int> _visibleNpcs = new List<int>(64);
         /// <summary>이 존의 맵 파일 장면. 있으면 기존 절차적 바위/나무/장식 대신 맵의 오브젝트를 그린다(SceneRenderer 가 정한다).</summary>
         public MapScene Map;
 
         private readonly double[] _dbgSubBefore = new double[8];
         private double _dbgWorstMs; private int _dbgWorstKind; private string _dbgWorstWhat;
+        private uint _worldProfileFrame;
+        // UC08CD20: sampled per-kind cost and counts; no per-object stopwatch on ordinary frames.
+        private readonly double[] _sampleKindMs = new double[9];
+        private readonly int[] _sampleKindCount = new int[9];
         private static double DbgMs(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
         // Y 가 같으면 종류, 번호, X, 엔티티 번호 순으로 가른다(불안정 정렬이 프레임마다 앞뒤를 바꿔 깜빡이지 않게).
@@ -59,6 +65,8 @@ namespace GameViewer.App.Render
             public int Index;
             public Entity Ent;
             public long DepartureMs;
+            // UC08CD27: reuse the pose computed for depth sorting during entity drawing.
+            public BodyPose Pose;
         }
 
         public WorldRenderer(Resources res)
@@ -117,6 +125,13 @@ namespace GameViewer.App.Render
             long dbgFrame0 = _subT;
             System.Array.Copy(SubMs, _dbgSubBefore, 8);
             _dbgWorstMs = 0; _dbgWorstKind = -1; _dbgWorstWhat = null;
+            // Per-object stopwatch calls are diagnostic only. Sample every 16th frame.
+            bool profileObjects = (++_worldProfileFrame & 127u) == 0;
+            if (profileObjects)
+            {
+                Array.Clear(_sampleKindMs, 0, _sampleKindMs.Length);
+                Array.Clear(_sampleKindCount, 0, _sampleKindCount.Length);
+            }
 
             WorldModel w = s.World;
             _creatures.LocalHeroId = w.SelfId;
@@ -164,8 +179,8 @@ namespace GameViewer.App.Render
                 if (!e.Dead && !e.IsItem)
                 {
                     AssetSet baked = e.IsMonster ? AssetSprites.Find(true, e.TemplateId) : null;
-                    BodyPose sortPose = AttackPose.Compute(e, now, baked != null && baked.AttackBody != null);
-                    dr.Y = ProjectedDepth(x + sortPose.OffX, y + sortPose.OffY * 0.6f);
+                    dr.Pose = AttackPose.Compute(e, now, baked != null && baked.AttackBody != null);
+                    dr.Y = ProjectedDepth(x + dr.Pose.OffX, y + dr.Pose.OffY * 0.6f);
                 } dr.Kind = 1; dr.Ent = e; _sorted.Add(dr);      // 시체는 항상 살아있는 것 뒤
             }
             foreach (WorldModel.DepartureVisual ghost in w.Departures)
@@ -173,10 +188,12 @@ namespace GameViewer.App.Render
                 if (now - ghost.StartMs >= WorldModel.DepartureFadeMs || ghost.X < wx0 || ghost.X > wx1 || ghost.Y < wy0 || ghost.Y > wy1) continue;
                 _sorted.Add(new Drawable { X = ghost.X, WY = ghost.Y, Y = ProjectedDepth(ghost.X, ghost.Y), Kind = 7, Ent = ghost.Actor, DepartureMs = ghost.StartMs });
             }
+            _visibleNpcs.Clear();
             for (int i = 0; i < d.Npcs.Count; ++i)
             {
                 NpcRow np = d.Npcs[i];
                 if (np.X < wx0 || np.X > wx1 || np.Y < wy0 || np.Y > wy1) continue;
+                _visibleNpcs.Add(i);
                 Drawable dr = new Drawable(); dr.X = np.X; dr.WY = np.Y; dr.Y = ProjectedDepth(np.X, np.Y); dr.Kind = 5; dr.Index = i; _sorted.Add(dr);
             }
             PetFollow pet = w.Pet;
@@ -228,7 +245,7 @@ namespace GameViewer.App.Render
                 Drawable dr = new Drawable(); dr.X = it.X; dr.WY = it.Y; dr.Y = it.Y; dr.Kind = 2; dr.Index = i; _sorted.Add(dr);
             }
             if (Map != null)
-                for (int i = 0; i < Map.NorthwestForegroundCount; ++i)
+                for (int i = 0, count = Map.NorthwestForegroundCount; i < count; ++i)
                 {
                     var b = Map.NorthwestForegroundBounds(i);
                     if (b[0]+b[2] < wx0 || b[0] > wx1 || b[1]+b[3] < wy0 || b[1] > wy1) continue;
@@ -238,6 +255,11 @@ namespace GameViewer.App.Render
                     _sorted.Add(new Drawable { X = b[0]+b[2]*.5f, WY = b[4], Y = depth, Kind = 8, Index = i });
                 }
             _sorted.Sort(ByY);
+            // UC08CD26: one hero-position sample per frame for distant-monster
+            // animation throttling. Previously every eligible monster called PosAt.
+            bool hasHeroAnchor = w.Self != null;
+            float heroAnchorX = 0f, heroAnchorY = 0f;
+            if (hasHeroAnchor) w.Self.PosAt(now, out heroAnchorX, out heroAnchorY);
             float heroX = float.NaN, heroY = float.NaN;
             if (w.Self != null && !w.Self.Dead)
             {
@@ -252,7 +274,7 @@ namespace GameViewer.App.Render
             {
                 Drawable dr = _sorted[i];
 
-                long dbgD0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                long dbgD0 = profileObjects ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
 
                 if (dr.Kind == 8) { Map.DrawNorthwestForeground(g, v, dr.Index, heroX, heroY, now); Sub(3); continue; }
                 bool local = v.BeginLocal(dr.X, dr.WY);
@@ -271,14 +293,19 @@ namespace GameViewer.App.Render
                     else if (dr.Kind == 2) { _decor.Draw(g, v, _decor.Item(dr.Index)); Sub(4); }
                     else if (dr.Kind == 3) { DrawPet(g, w, v, now); Sub(5); }
                     else if (dr.Kind == 5) { _npc.DrawFigure(g, v, d.Npcs[dr.Index], now, v.HoverNpcId == d.Npcs[dr.Index].Id, ValleyLift(dr.X, dr.WY), Map?.ValleyWalk?.ContactDepthScale(dr.X, dr.WY, .52f) ?? 1f); Sub(5); }
-                    else { DrawEntity(g, s, dr.Ent, v, now, dr.X, dr.WY); Sub(5); }
+                    else { DrawEntity(g, s, dr.Ent, v, now, dr.X, dr.WY, dr.Pose, hasHeroAnchor, heroAnchorX, heroAnchorY); Sub(5); }
                 }
                 //finally { if (local) v.EndLocal(); }
                 finally
                 {
                     if (local) v.EndLocal();
-                    double dbgMs = DbgMs(System.Diagnostics.Stopwatch.GetTimestamp() - dbgD0);
-                    if (dbgMs > _dbgWorstMs)
+                    double dbgMs = profileObjects ? DbgMs(System.Diagnostics.Stopwatch.GetTimestamp() - dbgD0) : 0.0;
+                    if (profileObjects && dr.Kind >= 0 && dr.Kind < _sampleKindMs.Length)
+                    {
+                        _sampleKindMs[dr.Kind] += dbgMs;
+                        ++_sampleKindCount[dr.Kind];
+                    }
+                    if (profileObjects && dbgMs > _dbgWorstMs)
                     {
                         _dbgWorstMs = dbgMs; _dbgWorstKind = dr.Kind;
                         _dbgWorstWhat = dr.Kind == 1 && dr.Ent != null ? "ent tpl=" + dr.Ent.TemplateId + " mon=" + dr.Ent.IsMonster
@@ -294,9 +321,10 @@ namespace GameViewer.App.Render
             Sub(6);
             DrawOverheads(g, s, v, now);
             _npcPlateBounds.Clear();
-            for (int i = 0; i < d.Npcs.Count; ++i)
+            // Preserve the original NPC order while avoiding a second full NPC scan.
+            for (int visibleIndex = 0; visibleIndex < _visibleNpcs.Count; ++visibleIndex)
             {
-                NpcRow np = d.Npcs[i];
+                NpcRow np = d.Npcs[_visibleNpcs[visibleIndex]];
                 bool loc = v.BeginLocal(np.X, np.Y);
                 try
                 {
@@ -309,6 +337,11 @@ namespace GameViewer.App.Render
             Sub(7);
 
             double dbgTotal = DbgMs(System.Diagnostics.Stopwatch.GetTimestamp() - dbgFrame0);
+            // Lightweight periodic world profile, including normal (<80ms) frames.
+            // Reuse existing phase counters; do not introduce per-object timers.
+            if ((_worldProfileFrame & 127u) == 0)
+                LandscapeDiagnostics.Write(FormattableString.Invariant(
+                    $"UC08CD19 WORLD-PROFILE totalMs={dbgTotal:F2} collectSortMs={SubMs[2] - _dbgSubBefore[2]:F2} mapObjects={_mapVisible.Count} sorted={_sorted.Count} visibleNpcs={_visibleNpcs.Count} blocksMs={SubMs[0] - _dbgSubBefore[0]:F2} groundFxMs={SubMs[1] - _dbgSubBefore[1]:F2} propsMs={SubMs[3] - _dbgSubBefore[3]:F2} decorMs={SubMs[4] - _dbgSubBefore[4]:F2} entitiesMs={SubMs[5] - _dbgSubBefore[5]:F2} airFxMs={SubMs[6] - _dbgSubBefore[6]:F2} overheadsMs={SubMs[7] - _dbgSubBefore[7]:F2} objMs={_sampleKindMs[4]:F2} objCount={_sampleKindCount[4]} entityDrawMs={_sampleKindMs[1]:F2} entityCount={_sampleKindCount[1]} foregroundMs={_sampleKindMs[8]:F2} foregroundCount={_sampleKindCount[8]} worstMs={_dbgWorstMs:F2} worstKind={_dbgWorstKind} worst={_dbgWorstWhat}"));
             if (dbgTotal > 80)
                 LandscapeDiagnostics.Write(FormattableString.Invariant(
                     $"WORLD-SLOW totalMs={dbgTotal:F1} sub=[{SubMs[0] - _dbgSubBefore[0]:F1},{SubMs[1] - _dbgSubBefore[1]:F1},{SubMs[2] - _dbgSubBefore[2]:F1},{SubMs[3] - _dbgSubBefore[3]:F1},{SubMs[4] - _dbgSubBefore[4]:F1},{SubMs[5] - _dbgSubBefore[5]:F1},{SubMs[6] - _dbgSubBefore[6]:F1},{SubMs[7] - _dbgSubBefore[7]:F1}] worstMs={_dbgWorstMs:F1} kind={_dbgWorstKind} what={_dbgWorstWhat}"));
@@ -563,9 +596,12 @@ namespace GameViewer.App.Render
             finally { _creatures.Alpha = 1f; }
         }
 
-        private void DrawEntity(IGfx g, ViewerSession s, Entity e, ViewState v, long now, float x, float y)
+        private void DrawEntity(IGfx g, ViewerSession s, Entity e, ViewState v, long now, float x, float y, BodyPose pose, bool hasHeroAnchor, float heroAnchorX, float heroAnchorY)
         {
-            float sx = v.ToScreenX(x), sy = v.ToScreenY(y) - (Map != null ? v.Px(GroundLift(x, y)) : 0f);
+            // Reuse the anchor ground projection for both the visible body and animated foot.
+            // GroundLift may query bridge and valley geometry; it need not run twice per entity.
+            float anchorLift = Map != null ? GroundLift(x, y) : 0f;
+            float sx = v.ToScreenX(x), sy = v.ToScreenY(y) - v.Px(anchorLift);
             Look look = CreatureRenderer.LookOf(e);
             float pr = v.Px(e.IsPlayer && ZoneTheme.CurrentZoneId == 1 ? GameViewer.Core.Config.CameraSettings.VisualMultiplier(GameViewer.Core.Config.EngineConfig.Current.Camera.Zone1HeroMultiplier, 1.368421f) : 1.0f);
             float reach = v.Px(Math.Max(look.H, look.HalfW)) + 40;
@@ -598,12 +634,12 @@ namespace GameViewer.App.Render
                 return;
             }
 
-            AssetSet bakedSet = e.IsMonster ? AssetSprites.Find(true, e.TemplateId) : null;
-            BodyPose pose = AttackPose.Compute(e, now, bakedSet != null && bakedSet.AttackBody != null);
+            // UC08CD27: pose is already computed for depth sorting in DrawScene.
             // Sample the valley at the animated foot, not only the network anchor.
             float footX = x + pose.OffX;
             float footY = y + pose.OffY * 0.6f;
-            float footCorrection = GroundLift(footX, footY) - GroundLift(x, y);
+            float footCorrection = (pose.OffX == 0f && pose.OffY == 0f)
+                ? 0f : GroundLift(footX, footY) - anchorLift;
             float groundY = sy + v.Px(pose.OffY) * 0.6f - v.Px(footCorrection);
             float bx = sx + v.Px(pose.OffX), by = groundY - v.Px(pose.Lift);
 
@@ -624,14 +660,15 @@ namespace GameViewer.App.Render
 
             bool hurt = now - e.HitFlashMs < AttackPose.FlashMs(e);
             long bodyNow = now;
-            if (e.IsMonster && !e.IsBoss && !selected && v.HoverId != e.Id && !hurt && !e.Moving && v.Scale < 9.0 && s.World.Self != null && AttackPose.SwipeProgress(e, now) < 0f && AttackPose.ShotProgress(e, now) < 0f)
+            // Compute attack progress once and reuse it for throttling and the visible effects.
+            float swipe = AttackPose.SwipeProgress(e, now);
+            float shot = AttackPose.ShotProgress(e, now);
+            if (e.IsMonster && !e.IsBoss && !selected && v.HoverId != e.Id && !hurt && !e.Moving && v.Scale < 9.0 && hasHeroAnchor && swipe < 0f && shot < 0f)
             {
-                s.World.Self.PosAt(now, out float hx, out float hy);
-                float dx0 = x - hx, dy0 = y - hy;
+                float dx0 = x - heroAnchorX, dy0 = y - heroAnchorY;
                 if (dx0 * dx0 + dy0 * dy0 > 3600f) bodyNow = now - now % 125;
             }
 
-            float swipe = AttackPose.SwipeProgress(e, now);
             if (swipe >= 0f && !MonsterFx.Has(e)) DrawSwipe(g, e, v, look, sx, sy, swipe, true);
             _monFx.Draw(g, e, v, look, bx, by, now, false);
             // 보스 연출: 등장(빛기둥에서 내려옴) / 페이즈 변신(웅크렸다 부풀며 붉게)
@@ -675,7 +712,6 @@ namespace GameViewer.App.Render
             _monFx.Draw(g, e, v, look, bx, groundY, now, true);
             { AssetSet hs = AssetSprites.Find(false, e.TemplateId); if (hs != null && hs.Frames != null) HeroWeapons.Draw(g, e, v, look, bx, by, now); }        // 이미지 영웅은 무기 동작 프레임이 없어 따로 그린다(3D 영웅은 무기가 모델에 붙어 있다)
             CastLight.DrawFront(g, _fx, e, v, look, bx, by, now);
-            float shot = AttackPose.ShotProgress(e, now);
             if (shot >= 0f) DrawShotFlash(g, e, v, look, sx, sy, shot);
 
             if (e.InvulnUntilMs > now)

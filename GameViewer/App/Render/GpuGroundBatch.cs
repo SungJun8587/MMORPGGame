@@ -28,8 +28,8 @@ namespace GameViewer.App.Render
         internal long Drawn { get; private set; }
         internal long Deferred { get; private set; }
 
-        internal string CacheReport => $"cacheBytes={cache.Bytes} hits={cache.Hits} misses={cache.Misses} uploads={cache.Uploads} evictions={cache.Evictions} deferrals={cache.Deferrals} pending={cache.Pending}";
-        internal GpuGroundBatch(long limitBytes = 128L * 1024 * 1024, long uploadBytes = 8L * 1024 * 1024, int maxUploads = 2)
+        internal string CacheReport => $"cacheBytes={cache.Bytes} hits={cache.Hits} misses={cache.Misses} uploads={cache.Uploads} evictions={cache.Evictions} deferrals={cache.Deferrals} pending={cache.Pending} cacheLimit={cache.Limit} protectedDeferrals={cache.ProtectedDeferrals} unsupportedDeferrals={cache.UnsupportedDeferrals} budgetDeferrals={cache.BudgetDeferrals} uploadFailures={cache.UploadFailures} drainMs={cache.LastUploadMs:F2} drainInspected={cache.LastDrainInspected} drainAttempted={cache.LastDrainAttempted} drainUploaded={cache.LastDrainUploaded} adaptiveUploads={cache.AdaptiveUploads}";
+        internal GpuGroundBatch(long limitBytes = 256L * 1024 * 1024, long uploadBytes = 8L * 1024 * 1024, int maxUploads = 2)
         {
             domain = GpuTextureDomain.CaptureCurrent()
                 ?? throw new InvalidOperationException("Current GL context required");

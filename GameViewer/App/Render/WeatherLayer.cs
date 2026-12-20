@@ -23,7 +23,74 @@ namespace GameViewer.App.Render
 
         private static float Sin(double x) { return (float)Math.Sin(x); }
         private static int A(float a) { return Resources.Clamp((int)a); }
-        private static float Hash(int i, int s) { return Noise.Hash01(i, s * 7 + 3, 0x5Bu); }
+        // UC08CD22: weather particles reuse stable, deterministic noise samples.
+        // Only the original Hash(i,s) path is cached; time/zone-dependent hashes
+        // (lightning and rain splash cycle) are intentionally not cached.
+        private const int NoiseCacheSize = 384;
+        private static readonly float[][] StableNoise = BuildStableNoise();
+        private static float[][] BuildStableNoise()
+        {
+            var table = new float[37][];
+            // Only channels used by the weather particle loops are initialized.
+            int[] channels = { 1, 2, 3, 4, 5, 6, 11, 12, 21, 31, 32, 33, 34, 35, 36 };
+            foreach (int channel in channels)
+            {
+                var values = new float[NoiseCacheSize];
+                for (int i = 0; i < values.Length; ++i)
+                    values[i] = Noise.Hash01(i, channel * 7 + 3, 0x5Bu);
+                table[channel] = values;
+            }
+            return table;
+        }
+        private static float Hash(int i, int s)
+        {
+            return (uint)s < (uint)StableNoise.Length && (uint)i < NoiseCacheSize && StableNoise[s] != null
+                ? StableNoise[s][i]
+                : Noise.Hash01(i, s * 7 + 3, 0x5Bu);
+        }
+        // UC08CD23: Reuse gradient brushes for identical geometry and colors.
+        // The original GfxBrush factory records the gradient line for alternate
+        // IGfx backends, so keep using that factory on cache misses.
+        private const int GradientSlots = 12;
+        private readonly GradientEntry[] _gradients = new GradientEntry[GradientSlots];
+        private int _gradientNext;
+        private int _gradientHits, _gradientMisses;
+
+        private sealed class GradientEntry
+        {
+            public RectangleF Bounds;
+            public int First, Second;
+            public bool Horizontal;
+            public LinearGradientBrush Brush;
+        }
+
+        private LinearGradientBrush Gradient(RectangleF bounds, Color first, Color second, bool horizontal)
+        {
+            int a = first.ToArgb(), b = second.ToArgb();
+            for (int i = 0; i < _gradients.Length; i++)
+            {
+                GradientEntry entry = _gradients[i];
+                if (entry != null && entry.First == a && entry.Second == b &&
+                    entry.Horizontal == horizontal && entry.Bounds == bounds)
+                {
+                    _gradientHits++;
+                    return entry.Brush;
+                }
+            }
+            _gradientMisses++;
+            int slot = _gradientNext++ % GradientSlots;
+            _gradients[slot]?.Brush.Dispose();
+            var brush = GfxBrush.Linear(bounds, first, second, horizontal ? 0f : 90f);
+            _gradients[slot] = new GradientEntry
+            {
+                Bounds = bounds, First = a, Second = b,
+                Horizontal = horizontal, Brush = brush
+            };
+            return brush;
+        }
+
+        private int _profileFrame;
+        private static double ProfileMs(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         private static float Saturate(float v) { return v < 0f ? 0f : (v > 1f ? 1f : v); }
 
         /// <summary>한 번에 그릴 입자 수의 기준(화질별).</summary>
@@ -41,24 +108,43 @@ namespace GameViewer.App.Render
             int W = v.Width, H = v.Height;
             GfxQuality q = v.Settings.Quality;
 
+            // Sample one frame per 128 draws; ordinary frames pay no Stopwatch cost.
+            bool profile = (++_profileFrame & 127) == 0;
+            long stamp = profile ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
+            double timeMs = 0, fogMs = 0, dustMs = 0, rainMs = 0, snowMs = 0, lightningMs = 0, edgeMs = 0;
+
             DrawTimeOfDay(g, W, H, w, zone == 1);
+            if (profile) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); timeMs = ProfileMs(t - stamp); stamp = t; }
             if (w.Fog > 0.01f) DrawFog(g, W, H, now, kind, w.Fog * (zone == 2 ? 0.48f : 0.75f));
+            if (profile) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); fogMs = ProfileMs(t - stamp); stamp = t; }
             if (w.Dust > 0.01f) DrawDust(g, W, H, now, q, w.Dust * (zone == 2 ? 0.40f : 1f));
+            if (profile) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); dustMs = ProfileMs(t - stamp); stamp = t; }
             if (w.Rain > 0.01f)
             {
                 DrawOvercast(g, W, H, w.Rain, w.Storm);
                 DrawRain(g, W, H, now, q, w.Rain, w.Storm);
             }
+            if (profile) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); rainMs = ProfileMs(t - stamp); stamp = t; }
             if (w.Snow > 0.01f) DrawSnow(g, W, H, now, q, w.Snow);
+            if (profile) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); snowMs = ProfileMs(t - stamp); stamp = t; }
             float lt = screenFx ? WeatherRules.Lightning(w.Storm, zone, now) : 0f;
             if (lt > 0.01f) DrawLightning(g, W, H, now, zone, lt);
+            if (profile) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); lightningMs = ProfileMs(t - stamp); stamp = t; }
 
-            // 가장자리가 어두워지는 정도: 밤/비/폭풍/모래바람이 짙을수록 시야가 좁아 보인다
+            // Preserve the existing weather edge vignette and its original quality gate.
             float edge = Math.Max(Math.Max(w.Night * 0.75f, w.Rain * 0.5f + w.Storm * 0.3f), Math.Max(w.Dust * 0.6f, w.Snow * 0.3f));
             if (q != GfxQuality.Low && edge > 0.02f)
             {
                 Color tint = w.Dust > w.Rain && w.Dust > w.Night ? Color.FromArgb(70, 40, 12) : (w.Night >= w.Rain ? Color.FromArgb(2, 6, 28) : Color.FromArgb(8, 12, 22));
                 DrawVignette(g, W, H, tint, edge * 82f);
+            }
+            if (profile)
+            {
+                long t = System.Diagnostics.Stopwatch.GetTimestamp();
+                edgeMs = ProfileMs(t - stamp);
+                double totalMs = timeMs + fogMs + dustMs + rainMs + snowMs + lightningMs + edgeMs;
+                LandscapeDiagnostics.Write(FormattableString.Invariant(
+                    $"UC08CD22 WEATHER-PROFILE totalMs={totalMs:F2} timeMs={timeMs:F2} fogMs={fogMs:F2} dustMs={dustMs:F2} rainMs={rainMs:F2} snowMs={snowMs:F2} lightningMs={lightningMs:F2} edgeMs={edgeMs:F2} rain={w.Rain:F2} snow={w.Snow:F2} fog={w.Fog:F2} dust={w.Dust:F2} quality={q} gradientHits={_gradientHits} gradientMisses={_gradientMisses}"));
             }
         }
 
@@ -67,13 +153,13 @@ namespace GameViewer.App.Render
         private void VGrad(IGfx g, float x, float y, float w, float h, Color top, Color bottom)
         {
             if (w <= 0f || h <= 0f || (top.A == 0 && bottom.A == 0)) return;
-            using (LinearGradientBrush b = GfxBrush.Linear(new RectangleF(x, y - 1f, w, h + 2f), top, bottom, 90f)) g.FillRectangle(b, x, y, w, h);
+            g.FillRectangle(Gradient(new RectangleF(x, y - 1f, w, h + 2f), top, bottom, false), x, y, w, h);
         }
 
         private void HGrad(IGfx g, float x, float y, float w, float h, Color left, Color right)
         {
             if (w <= 0f || h <= 0f || (left.A == 0 && right.A == 0)) return;
-            using (LinearGradientBrush b = GfxBrush.Linear(new RectangleF(x - 1f, y, w + 2f, h), left, right, 0f)) g.FillRectangle(b, x, y, w, h);
+            g.FillRectangle(Gradient(new RectangleF(x - 1f, y, w + 2f, h), left, right, true), x, y, w, h);
         }
 
         /// <summary>네 가장자리에서 안쪽으로 옅어지는 어둠.</summary>

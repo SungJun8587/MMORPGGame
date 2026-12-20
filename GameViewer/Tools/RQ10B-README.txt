@@ -1,1 +1,0 @@
-RQ10B: Apply after RQ10A. Zone1 grass/meadow world-space warm/cool colour variation, baked in existing grass pass. Four temporary float arrays; no per-pixel trig. Grass strength 0.65, meadow 1.0. Cache key bumped. No sprite randomization or new assets. Windows build and visual/FPS tests not performed. Test stationary, walking, zoom and chunk boundaries; compare RQ09F logs.

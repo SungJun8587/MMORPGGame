@@ -112,7 +112,57 @@ namespace GameViewer.App.Render
         // ------------------------------------------------------------------ 스킬 칸
 
         /// <summary>칸 테두리: 바깥 어두운 윤곽 + 위가 밝고 아래가 어두운 금속 테두리 + 안쪽 흰 선(쿨다운이 끝나면 번쩍).</summary>
+        // UC08CD14: reuse static skill-slot metal artwork across frames.
+        // Flashing frames retain the original vector path to preserve animation.
+        private static readonly System.Collections.Generic.Dictionary<(int Size, int Rim, bool Active), Bitmap> SkillFrameLayers
+            = new System.Collections.Generic.Dictionary<(int, int, bool), Bitmap>();
+        private static readonly object SkillFrameSync = new object();
+        private const int SkillFrameLayerLimit = 48;
+
+        private static Bitmap GetSkillFrameLayer(Resources res, float size, Color rim, bool active)
+        {
+            int pixels = (int)Math.Round(size);
+            if (pixels < 16 || pixels > 128 || Math.Abs(size - pixels) > 0.001f) return null;
+            var key = (pixels, rim.ToArgb(), active);
+            lock (SkillFrameSync)
+            {
+                if (SkillFrameLayers.TryGetValue(key, out Bitmap cached)) return cached;
+                if (SkillFrameLayers.Count >= SkillFrameLayerLimit)
+                {
+                    foreach (Bitmap old in SkillFrameLayers.Values) old.Dispose();
+                    SkillFrameLayers.Clear();
+                }
+                const int pad = 5;
+                Bitmap layer = new Bitmap(pixels + pad * 2, pixels + pad * 2,
+                    System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                using (GdiGfx cg = GdiGfx.FromImage(layer))
+                {
+                    cg.SmoothingMode = SmoothingMode.AntiAlias;
+                    DrawSlotFrameVector(cg, res, pad, pad, size, rim, active, 0f);
+                }
+                SkillFrameLayers[key] = layer;
+                return layer;
+            }
+        }
+
         public static void SlotFrame(IGfx g, Resources res, float x, float y, float size, Color rim, bool active, float flash)
+        {
+            // Cache only pixel-aligned, non-flashing slots. Fractional scaling and
+            // cooldown flashes follow the original path without visual changes.
+            if (flash <= 0f && Math.Abs(x - Math.Round(x)) < 0.001f
+                && Math.Abs(y - Math.Round(y)) < 0.001f)
+            {
+                Bitmap layer = GetSkillFrameLayer(res, size, rim, active);
+                if (layer != null)
+                {
+                    g.DrawImageUnscaled(layer, (int)Math.Round(x) - 5, (int)Math.Round(y) - 5);
+                    return;
+                }
+            }
+            DrawSlotFrameVector(g, res, x, y, size, rim, active, flash);
+        }
+
+        private static void DrawSlotFrameVector(IGfx g, Resources res, float x, float y, float size, Color rim, bool active, float flash)
         {
             using (GraphicsPath p = P.RoundPath(x, y, size, size, 8f))
             {
@@ -485,29 +535,79 @@ namespace GameViewer.App.Render
             ConsumableCount(g, res, x, y, size, count);
         }
 
+        // UC08CD13: the gradient, grand-potion halo and bottle artwork are static.
+        // Cache them as a small pre-rendered layer; cooldowns, counts, flashes and
+        // auto-use effects remain live and are drawn on top every frame.
+        private static readonly System.Collections.Generic.Dictionary<(int Size, bool Hp, bool Grand), Bitmap> PotionBaseLayers
+            = new System.Collections.Generic.Dictionary<(int, bool, bool), Bitmap>();
+        private static readonly object PotionBaseSync = new object();
+        private const int PotionBaseLayerLimit = 12;
+
+        private static Bitmap GetPotionBase(Resources res, float size, bool hp, bool grand)
+        {
+            // Only integral slot sizes are cached: avoids subtle misalignment on
+            // fractional UI scales and keeps the cache bounded.
+            int pixelSize = (int)Math.Round(size);
+            if (pixelSize < 16 || pixelSize > 128 || Math.Abs(pixelSize - size) > 0.001f)
+                return null;
+            var key = (pixelSize, hp, grand);
+            lock (PotionBaseSync)
+            {
+                if (PotionBaseLayers.TryGetValue(key, out Bitmap cached)) return cached;
+                if (PotionBaseLayers.Count >= PotionBaseLayerLimit)
+                {
+                    foreach (Bitmap old in PotionBaseLayers.Values) old.Dispose();
+                    PotionBaseLayers.Clear();
+                }
+                const int pad = 3;
+                Bitmap layer = new Bitmap(pixelSize + pad * 2, pixelSize + pad * 2,
+                    System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                using (GdiGfx cg = GdiGfx.FromImage(layer))
+                {
+                    cg.SmoothingMode = SmoothingMode.AntiAlias;
+                    DrawPotionBase(cg, res, pad, pad, size, hp, grand);
+                }
+                PotionBaseLayers[key] = layer;
+                return layer;
+            }
+        }
+
+        private static void DrawPotionBase(IGfx g, Resources res, float x, float y, float size, bool hp, bool grand)
+        {
+            Color liquid = hp ? Color.FromArgb(232, 70, 80) : Color.FromArgb(86, 132, 244);
+            using (GraphicsPath p = P.RoundPath(x, y, size, size, 8f))
+            {
+                using (LinearGradientBrush b = GfxBrush.Linear(new RectangleF(x, y, size, size + 1f),
+                    Color.FromArgb(240, 56, 62, 80), Color.FromArgb(240, 20, 22, 32), LinearGradientMode.Vertical))
+                    g.FillPath(b, p);
+                if (grand)
+                    using (GraphicsPath gp = P.EllipsePath(x + size / 2f, y + size / 2f, size * 0.5f, size * 0.5f))
+                    using (PathGradientBrush pb = new PathGradientBrush(gp))
+                    {
+                        pb.CenterColor = Color.FromArgb(90, 255, 214, 90);
+                        pb.SurroundColors = new Color[] { Color.FromArgb(0, 255, 214, 90) };
+                        GfxState gs = g.Save();
+                        g.SetClip(p, CombineMode.Intersect);
+                        g.FillPath(pb, gp);
+                        g.Restore(gs);
+                    }
+            }
+            Bottle(g, res, x + size * 0.2f, y + size * 0.1f, size * 0.6f, size * 0.72f, liquid, grand, hp);
+        }
+
         public static void PotionSlot(IGfx g, Resources res, float x, float y, float size, bool hp, bool grand, uint count, float cdFrac, bool auto, string key, float pop = 0f, long cdMs = 0, float use = 0f, long now = 0, float ready = -1f, float autoTag = 0f)
         {
             if (pop > 0f) { float d = pop * 4f; x -= d; y -= d * 1.5f; size += d * 2f; }          // 수량이 늘면 잠깐 커졌다 돌아온다
             bool has = count > 0;
             Color liquid = hp ? Color.FromArgb(232, 70, 80) : Color.FromArgb(86, 132, 244);
             Color rim = grand && has ? Color.FromArgb(255, 220, 90) : (has ? (hp ? Color.FromArgb(226, 118, 108) : Color.FromArgb(118, 168, 238)) : Color.FromArgb(120, 112, 118, 130));
-            using (GraphicsPath p = P.RoundPath(x, y, size, size, 8f))
-            {
-                using (LinearGradientBrush b = GfxBrush.Linear(new RectangleF(x, y, size, size + 1f), Color.FromArgb(240, 56, 62, 80), Color.FromArgb(240, 20, 22, 32), LinearGradientMode.Vertical))
-                    g.FillPath(b, p);
-                if (grand && has)                                         // 고급 물약: 은은한 금빛 바탕
-                    using (GraphicsPath gp = P.EllipsePath(x + size / 2f, y + size / 2f, size * 0.5f, size * 0.5f))
-                    using (PathGradientBrush pb = new PathGradientBrush(gp))
-                    {
-                        pb.CenterColor = Color.FromArgb(90, 255, 214, 90);
-                        pb.SurroundColors = new Color[] { Color.FromArgb(0, 255, 214, 90) };
-                        GfxState gs0 = g.Save();
-                        g.SetClip(p, CombineMode.Intersect);
-                        g.FillPath(pb, gp);
-                        g.Restore(gs0);
-                    }
-            }
-            Bottle(g, res, x + size * 0.2f, y + size * 0.1f, size * 0.6f, size * 0.72f, liquid, grand, hp);
+            // Animated pop stretches the slot; render that rare frame directly.
+            // Normal frames use a cached base layer, preserving all live overlays.
+            Bitmap baseLayer = pop <= 0f ? GetPotionBase(res, size, hp, grand && has) : null;
+            if (baseLayer != null)
+                g.DrawImageUnscaled(baseLayer, (int)Math.Round(x) - 3, (int)Math.Round(y) - 3);
+            else
+                DrawPotionBase(g, res, x, y, size, hp, grand && has);
             using (GraphicsPath p2 = P.RoundPath(x, y, size, size, 8f))
             {
                 GfxState st = g.Save();

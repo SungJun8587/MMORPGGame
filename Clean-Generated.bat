@@ -8,7 +8,7 @@ rem The window stays open (pause) and every failure is printed and written to Cl
 set "ROOT=%~dp0GameServer\"
 set "DATA_DIR=%~dp0GameData"
 set "GEN_DIR=%ROOT%GameCommon\Generated"
-set "LOG=%ROOT%Clean_Generated.log"
+set "LOG=Clean_Generated.log"
 rem Hand-made data that XlsxConverter cannot regenerate (space separated names):
 rem   Maps (map files, atlas), CombatPower.json (combat power weights), ZoneLink.json (gates between zones)
 set "KEEP_FILES=CombatPower.json ZoneLink.json"

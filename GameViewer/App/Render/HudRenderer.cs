@@ -21,17 +21,69 @@ namespace GameViewer.App.Render
     {
         private readonly Resources _res;
         // Frame-local metrics: never reuse measurements across render backends or DPI changes.
+        // Measurements are reusable while the graphics backend and viewport remain unchanged.
+        // Bound the cache to avoid retaining arbitrary chat/combat text indefinitely.
+        private const int HudMetricCacheLimit = 1024;
         private readonly Dictionary<(Font Font, string Text), SizeF> _hudMetrics = new Dictionary<(Font, string), SizeF>();
+        private IGfx _cachedMetricsGfx;
+        private int _cachedMetricWidth = -1, _cachedMetricHeight = -1;
         private IGfx _metricsGfx;
         private SizeF MeasureHudText(IGfx g, string text, Font font)
         {
-            if (!ReferenceEquals(_metricsGfx, g) || text == null || _hudMetrics.Count >= 512)
+            if (!ReferenceEquals(_metricsGfx, g) || text == null)
                 return g.MeasureString(text, font);
+            if (_hudMetrics.Count >= HudMetricCacheLimit)
+                _hudMetrics.Clear();
             var key = (font, text);
             if (_hudMetrics.TryGetValue(key, out SizeF size)) return size;
             size = g.MeasureString(text, font);
             _hudMetrics[key] = size;
             return size;
+        }
+
+        // UC08CD10: sample HUD subpasses instead of profiling every frame.
+        // Samples are emitted to the existing frame log only when performance diagnostics are enabled.
+        private const int HudProfilePeriod = 16;
+        private readonly double[] _hudProfileMs = new double[6];
+        // UC08CD11: detailed top-bar breakdown, sampled with the existing HUD profiler.
+        private readonly double[] _topBarProfileMs = new double[7];
+        // UC08CD12: the bottom HUD previously leaked into topBarMs.
+        private readonly double[] _bottomHudProfileMs = new double[6];
+        private int _hudProfileFrame, _hudProfileSamples;
+        private long _hudProfileNextReport;
+        private static double HudElapsed(long start) =>
+            (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        private void HudProfileStep(int group, ref long start)
+        {
+            long end = System.Diagnostics.Stopwatch.GetTimestamp();
+            _hudProfileMs[group] += (end - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            start = end;
+        }
+        private void TopBarProfileStep(int group, ref long start)
+        {
+            long end = System.Diagnostics.Stopwatch.GetTimestamp();
+            _topBarProfileMs[group] += (end - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            start = end;
+        }
+        private void BottomHudProfileStep(int group, ref long start)
+        {
+            long end = System.Diagnostics.Stopwatch.GetTimestamp();
+            _bottomHudProfileMs[group] += (end - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            start = end;
+        }
+        private void HudProfileReport(long now)
+        {
+            _hudProfileSamples++;
+            if (_hudProfileNextReport == 0) _hudProfileNextReport = now + 5000;
+            if (now < _hudProfileNextReport) return;
+            double n = Math.Max(1, _hudProfileSamples);
+            LandscapeDiagnostics.Write(FormattableString.Invariant(
+                $"UC08CD10 HUD-PROFILE samples={_hudProfileSamples} infoMs={_hudProfileMs[0]/n:F2} miniMapMs={_hudProfileMs[1]/n:F2} combatBarMs={_hudProfileMs[2]/n:F2} topBarMs={_hudProfileMs[3]/n:F2} logEffectsMs={_hudProfileMs[4]/n:F2} overlaysMs={_hudProfileMs[5]/n:F2} topFrameMs={_topBarProfileMs[0]/n:F2} expMs={_topBarProfileMs[1]/n:F2} petMs={_topBarProfileMs[2]/n:F2} coinSpawnMs={_topBarProfileMs[3]/n:F2} walletMs={_topBarProfileMs[4]/n:F2} powerMs={_topBarProfileMs[5]/n:F2} coinDrawMs={_topBarProfileMs[6]/n:F2} bottomHudMs={(_bottomHudProfileMs[0]+_bottomHudProfileMs[1]+_bottomHudProfileMs[2]+_bottomHudProfileMs[3]+_bottomHudProfileMs[4]+_bottomHudProfileMs[5])/n:F2} bottomFrameMs={_bottomHudProfileMs[0]/n:F2} selfBarMs={_bottomHudProfileMs[1]/n:F2} skillBarMs={_bottomHudProfileMs[2]/n:F2} potionsMs={_bottomHudProfileMs[3]/n:F2} autoButtonMs={_bottomHudProfileMs[4]/n:F2} slotDragMs={_bottomHudProfileMs[5]/n:F2}"));
+            Array.Clear(_hudProfileMs, 0, _hudProfileMs.Length);
+            Array.Clear(_topBarProfileMs, 0, _topBarProfileMs.Length);
+            Array.Clear(_bottomHudProfileMs, 0, _bottomHudProfileMs.Length);
+            _hudProfileSamples = 0;
+            _hudProfileNextReport = now + 5000;
         }
 
         private readonly StringFormat _fmtLeft = new StringFormat();
@@ -158,31 +210,75 @@ namespace GameViewer.App.Render
 
         public void Draw(IGfx g, ViewerSession s, AutoPilot pilot, ViewState v, long now)
         {
-            _hudMetrics.Clear();
+            // A different backend or viewport may use different text metrics.
+            if (!ReferenceEquals(_cachedMetricsGfx, g) || _cachedMetricWidth != v.Width || _cachedMetricHeight != v.Height)
+            {
+                _hudMetrics.Clear();
+                _cachedMetricsGfx = g;
+                _cachedMetricWidth = v.Width;
+                _cachedMetricHeight = v.Height;
+            }
+            // Sampling is gated and never changes rendering decisions.
+            bool profileHud = GameViewer.Core.Config.EngineConfig.Current.Diagnostics.EnablePerformanceLog
+                && (++_hudProfileFrame % HudProfilePeriod == 0);
+            long hudStep = profileHud ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             _metricsGfx = g;
             try
             {
             _mouseX = v.MouseX; _mouseY = v.MouseY;
             HudTopFrame.Active = HudTopFrame.Ready && s.State == SessionState.InZone && s.World.Self != null;
             DrawInfoPanel(g, s, pilot, v, now);
+            if (profileHud) HudProfileStep(0, ref hudStep);
             DrawMiniMap(g, s, v, now);
+            if (profileHud) HudProfileStep(1, ref hudStep);
             if (s.State == SessionState.InZone && s.World.Self != null)
             {
+                // UC08CD12: separate bottom HUD work from top HUD accounting.
+                long bottomStep = profileHud ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 if (HudFrame.Ready) HudFrame.Draw(g, _res, v);                      // 틀 그림이 있으면 그것을 먼저 깔고 구슬/칸 내용을 구멍 자리에 그린다
+                if (profileHud) BottomHudProfileStep(0, ref bottomStep);
                 DrawSelfBar(g, s, v, now);
+                if (profileHud) BottomHudProfileStep(1, ref bottomStep);
                 DrawSkillBar(g, s, v, now);
+                if (profileHud) BottomHudProfileStep(2, ref bottomStep);
                 DrawPotions(g, s, v, now);
+                if (profileHud) BottomHudProfileStep(3, ref bottomStep);
                 if (AutoButtonShown(s, v)) _auto.Draw(g, s, v, pilot, now);
+                if (profileHud) BottomHudProfileStep(4, ref bottomStep);
                 DrawSlotDrag(g, s, v);
+                if (profileHud) BottomHudProfileStep(5, ref bottomStep);
             }
-            if (s.State == SessionState.InZone && s.World.Self != null) { if (HudTopFrame.Ready) HudTopFrame.Draw(g, v); DrawExpBar(g, s, v, now); DrawPetBar(g, s, v, now); SpawnCoins(s, now); DrawWallet(g, s, v, now); DrawCombatPower(g, s, v, now); DrawCoins(g, s, v, now); }
+            // Reset the outer section clock: the bottom HUD must not count as topBarMs.
+            if (profileHud) hudStep = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (s.State == SessionState.InZone && s.World.Self != null)
+            {
+                // UC08CD11: do not time each operation on normal frames; keep draw order unchanged.
+                long topStep = profileHud ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                if (HudTopFrame.Ready) HudTopFrame.Draw(g, v);
+                if (profileHud) TopBarProfileStep(0, ref topStep);
+                DrawExpBar(g, s, v, now);
+                if (profileHud) TopBarProfileStep(1, ref topStep);
+                DrawPetBar(g, s, v, now);
+                if (profileHud) TopBarProfileStep(2, ref topStep);
+                SpawnCoins(s, now);
+                if (profileHud) TopBarProfileStep(3, ref topStep);
+                DrawWallet(g, s, v, now);
+                if (profileHud) TopBarProfileStep(4, ref topStep);
+                DrawCombatPower(g, s, v, now);
+                if (profileHud) TopBarProfileStep(5, ref topStep);
+                DrawCoins(g, s, v, now);
+                if (profileHud) TopBarProfileStep(6, ref topStep);
+            }
+            if (profileHud) HudProfileStep(3, ref hudStep);
             _combat.Draw(g, s, v, now);
             if (s.State == SessionState.InZone) _live.DrawCombo(g, s, v, now);
            
+            if (profileHud) HudProfileStep(2, ref hudStep);
             if (v.LogMode == 0) DrawLog(g, s, v, now);
             else if (v.LogMode == 1) _win.DrawLogPanel(g, s, v, now);
            
             if (s.State == SessionState.InZone) { DrawPickupToasts(g, s, v, now); DrawBagFlies(g, v, now); }
+            if (profileHud) HudProfileStep(4, ref hudStep);
             DrawHelpHint(g, s, v);
             if (v.ShowHelp) DrawHelp(g, v);
            
@@ -193,11 +289,11 @@ namespace GameViewer.App.Render
             _live.DrawConnection(g, s, v, now);
             _live.DrawIntro(g, s, v, now);
             _live.DrawRegionBanner(g, s, v, now);
+            if (profileHud) { HudProfileStep(5, ref hudStep); HudProfileReport(now); }
             }
             finally
             {
                 _metricsGfx = null;
-                _hudMetrics.Clear();
             }
         }
 

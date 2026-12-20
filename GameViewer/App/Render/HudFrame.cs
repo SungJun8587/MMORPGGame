@@ -164,11 +164,66 @@ namespace GameViewer.App.Render
             float s, gx, fx, fy; Metrics(v, out s, out gx, out fx, out fy);
             g.DrawImageUnscaled(_scaled, (int)fx, (int)fy);
             float acx, acy, ar; Auto(v, out acx, out acy, out ar);
-            DrawAutoRing(g, res, acx, acy, AutoD * s / 2f);
-            DrawQuickPlate(g, res, v, s);
+            // The procedural gold ring and quick-slot plate are static for a given
+            // HUD scale. Rasterize them once instead of allocating gradients and
+            // paths on every frame. The dynamic slot contents are drawn elsewhere.
+            EnsureStaticDecorations(res, v, s, gx, fy);
+            if (_staticDecorations != null)
+                g.DrawImageUnscaled(_staticDecorations, (int)gx, (int)fy);
+            else
+            {
+                DrawAutoRing(g, res, acx, acy, AutoD * s / 2f);
+                DrawQuickPlate(g, res, v, s);
+            }
             EnsureDetails();
             if (_autoRing != null) g.DrawImage(_autoRing, acx - AutoD * s / 2f, acy - AutoD * s / 2f, AutoD * s, AutoD * s);
             if (_quickPlate != null) g.DrawImage(_quickPlate, QuickRect(v));
+        }
+
+        // One bounded cache: the art scales with the window, but does not animate.
+        // Coordinates of the HUD group are pixel-aligned by Metrics().
+        private static Bitmap _staticDecorations;
+        private static int _staticDecorationsW, _staticDecorationsH;
+        private static float _staticDecorationsScale;
+
+        private static void EnsureStaticDecorations(Resources res, ViewState v, float scale, float gx, float fy)
+        {
+            int width = Math.Max(1, (int)Math.Ceiling(GroupW * scale) + 4);
+            int height = Math.Max(1, (int)Math.Ceiling(ImgH * scale) + 8);
+            if (_staticDecorations != null && _staticDecorationsW == width &&
+                _staticDecorationsH == height && _staticDecorationsScale == scale)
+                return;
+
+            // Build the replacement before discarding the old cache, so a failed
+            // allocation can safely fall back to the original vector renderer.
+            Bitmap replacement = null;
+            try
+            {
+                replacement = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                using (GdiGfx dg = GdiGfx.FromImage(replacement))
+                {
+                    dg.SmoothingMode = SmoothingMode.AntiAlias;
+                    GfxState state = dg.Save();
+                    dg.TranslateTransform(-gx, -fy);
+                    float cx, cy, radius;
+                    Auto(v, out cx, out cy, out radius);
+                    DrawAutoRing(dg, res, cx, cy, AutoD * scale / 2f);
+                    DrawQuickPlate(dg, res, v, scale);
+                    dg.Restore(state);
+                }
+            }
+            catch (Exception)
+            {
+                if (replacement != null) replacement.Dispose();
+                return;
+            }
+
+            Bitmap previous = _staticDecorations;
+            _staticDecorations = replacement;
+            _staticDecorationsW = width;
+            _staticDecorationsH = height;
+            _staticDecorationsScale = scale;
+            if (previous != null) previous.Dispose();
         }
 
         private static Bitmap _autoRing, _quickPlate;

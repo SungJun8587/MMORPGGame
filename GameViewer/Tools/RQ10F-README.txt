@@ -1,3 +1,0 @@
-RQ10F - Resolution-aware terrain detail
-Apply over RQ10E from the project parent directory. Only MapScene.cs changes.
-Analytic box-footprint averaging (sinc) and smooth Nyquist guard for each micro sine component. Existing resolution envelope, material profiles, macro/tint, edge protection and limiter retained. Applies to existing synchronous, asynchronous and preview bake calls. No runtime zoom-dependent rebake, no new textures or draw calls. This filters baked procedural detail only, not GPU minification or original texture shimmer. Cache suffix updated; old disk cache not deleted. Windows build and actual game FPS/visual quality not tested.

@@ -11,6 +11,7 @@ public sealed partial class BattleZone
 {
     // All fields below belong to the zone thread. The completion is the only cross-thread result.
     private readonly Dictionary<ulong, (ZonePlayer Player, PlayerState State)> _shutdownSnapshots = new();
+    private readonly HashSet<ulong> _shutdownConfirmed = new();
     private TaskCompletionSource<string?>? _shutdownDrain;
     private bool _shutdownUnverified;
     private long _shutdownRetryAt;
@@ -26,7 +27,7 @@ public sealed partial class BattleZone
             return;
         }
         _shutdownDrain = completion;
-        _shutdownUnverified = admissionUnverified || _orphanStates.Count != 0;
+        _shutdownUnverified = admissionUnverified || _orphanStates.Count != 0 || _restoredRecoveryIds.Count != 0 || _recoveryJournalFault;
         try
         {
             foreach (ZonePlayer player in _sessionToPlayer.Values)
@@ -87,7 +88,10 @@ public sealed partial class BattleZone
         if (_shutdownSnapshots.TryGetValue(player.Id, out var pending) &&
             ReferenceEquals(pending.Player, player) && pending.State.SaveRevision == player.SaveRevision &&
             pending.State.OwnershipEpoch == player.OwnershipEpoch)
+        {
             _shutdownSnapshots.Remove(player.Id);
+            _shutdownConfirmed.Add(player.Id);
+        }
     }
 
     // The existing final ACK handlers have already verified the exact pending final.
@@ -98,7 +102,7 @@ public sealed partial class BattleZone
     {
         var completion = _shutdownDrain;
         if (completion == null || completion.Task.IsCompleted) return;
-        if (_orphanStates.Count != 0) _shutdownUnverified = true;
+        if (_orphanStates.Count != 0 || _restoredRecoveryIds.Count != 0 || _recoveryJournalFault) _shutdownUnverified = true;
         try
         {
             long now = Environment.TickCount64;

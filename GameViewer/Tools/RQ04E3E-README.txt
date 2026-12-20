@@ -1,1 +1,0 @@
-RQ04E-3E: apply after D4. Reset ground renderer on MapScene identity change with owning context current. Weak bitmap keys and sweep collected sources at BeginFrame; LRU budget unchanged. Explicitly disposed but still referenced bitmaps remain until eviction or zone reset. No GL state restoration or context-loss recovery added. Windows build/runtime not tested.

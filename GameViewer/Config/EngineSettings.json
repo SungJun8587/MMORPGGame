@@ -4,6 +4,7 @@
   "Graphics": {
     "Enable3D": true,
     "Enable3DZone": true,
+    "EnableGpuGroundRendering": true,
     "EnableSceneFramebuffer": false,
     "EnableGpuWater": false,
     "EnablePostProcessing": false,

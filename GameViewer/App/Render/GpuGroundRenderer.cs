@@ -20,7 +20,7 @@ namespace GameViewer.App.Render
         internal long Deferred => batch.Deferred;
 
         internal string CacheReport => batch.CacheReport;
-        internal GpuGroundRenderer(long limitBytes = 128L * 1024 * 1024, long uploadBytes = 8L * 1024 * 1024, int maxUploads = 2)
+        internal GpuGroundRenderer(long limitBytes = 256L * 1024 * 1024, long uploadBytes = 8L * 1024 * 1024, int maxUploads = 2)
         {
             target = new GpuGroundFramebuffer();
             try { batch = new GpuGroundBatch(limitBytes, uploadBytes, maxUploads); }

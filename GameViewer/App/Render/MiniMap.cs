@@ -27,6 +27,13 @@ namespace GameViewer.App.Render
         private GameData _baseData;
         private Game.MapCore.MapFile _baseMap;
 
+        // UC08CD16: reuse marker buckets instead of enumerating the world dictionary four times.
+        private readonly List<Entity>[] _markerLayers =
+        {
+            new List<Entity>(32), new List<Entity>(32),
+            new List<Entity>(128), new List<Entity>(32)
+        };
+
         // UI12: share the visible map shape with mouse hit testing.
         public static bool IsRound(float w, float h) => w >= 40f && h >= 40f && Math.Abs(w - h) <= 0.5f;
         public static bool HitTerrain(RectangleF r, float x, float y)
@@ -153,17 +160,26 @@ namespace GameViewer.App.Render
                     MapMarks.Diamond(g, _res, nx, ny, 4.8f, nc, Color.FromArgb(240, 15, 20, 25));
                 else MapMarks.Npc(g, _res, nx, ny, 4.8f, nc);
             }
-            // 아이템 -> 죽은 몬스터 -> 산 몬스터 -> 동료 순으로 그려 중요한 것이 위에 온다
-            for (int pass = 0; pass < 4; ++pass)
+            // 아이템 -> 죽은 몬스터 -> 산 몬스터 -> 동료 순서를 유지한다.
+            // UC08CD16: 엔티티 사전을 4번 순회하지 않고 한 번만 분류한다.
+            for (int i = 0; i < _markerLayers.Length; ++i) _markerLayers[i].Clear();
+            foreach (KeyValuePair<ulong, Entity> kv in s.World.Entities)
             {
-                foreach (KeyValuePair<ulong, Entity> kv in s.World.Entities)
+                Entity e = kv.Value;
+                if (e.Id == s.World.SelfId || (e.IsBoss && !e.Dead)) continue;
+                int layer = e.IsItem ? 0 : (e.IsMonster ? (e.Dead ? 1 : 2) : 3);
+                if (e.IsMonster && !v.MapShowMonsters) continue;
+                _markerLayers[layer].Add(e);
+            }
+            for (int pass = 0; pass < _markerLayers.Length; ++pass)
+            {
+                foreach (Entity e in _markerLayers[pass])
                 {
-                    Entity e = kv.Value;
-                    if (e.Id == s.World.SelfId || (e.IsBoss && !e.Dead)) continue;
-                    int layer = e.IsItem ? 0 : (e.IsMonster ? (e.Dead ? 1 : 2) : 3);
-                    if (layer != pass || (e.IsMonster && !v.MapShowMonsters)) continue;
                     float ex, ey; e.PosAt(now, out ex, out ey);
                     float cx = x + (ex - wx0) * k, cy = y + (ey - wy0) * k;
+                    // Clip-path still handles the exact circular boundary; this cheap
+                    // rectangle test skips fully offscreen marker draw calls.
+                    if (cx < x - 8f || cx > x + w + 8f || cy < y - 8f || cy > y + h + 8f) continue;
                     if (pass == 0) MapMarks.Diamond(g, _res, cx, cy, 2.3f, Color.FromArgb(235, 255, 214, 90), Color.FromArgb(200, 70, 46, 6));
                     else if (pass == 1) g.FillEllipse(_res.Brush(110, 130, 130, 136), cx - 1.6f, cy - 1.6f, 3.2f, 3.2f);
                     else MapMarks.Dot(g, _res, cx, cy, 2.3f, pass == 2 ? Color.FromArgb(255, 255, 84, 84) : Color.FromArgb(255, 112, 190, 255), pass == 2 ? Color.FromArgb(230, 70, 8, 8) : Color.FromArgb(230, 8, 30, 70));
@@ -177,6 +193,7 @@ namespace GameViewer.App.Render
                 if (!v.MapShowBosses || !be.IsBoss || be.Dead) continue;
                 float bx, by; be.PosAt(now, out bx, out by);
                 float cx = x + (bx - wx0) * k, cy = y + (by - wy0) * k;
+                if (cx < x - 24f || cx > x + w + 24f || cy < y - 24f || cy > y + h + 24f) continue;
                 _labels.Reserve(new RectangleF(cx - 10f, cy - 10f, 20f, 20f));
                 float ph = (now % 1400) / 1400f;
                 float pr = 5f + 13f * ph;

@@ -116,7 +116,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
 
     public bool TryCancelOwnedRestore(ZoneOwnedCancel request, ZoneLinkSession source)
     {
-        if (FindEntity(request.CharId) != null || _sessionToPlayer.ContainsKey(request.ClientSessionId) || _pendingFinalStates.ContainsKey(request.CharId) || _ownedFinalStates.ContainsKey(request.CharId) || _orphanStates.ContainsKey(request.CharId)) return false;
+        if (FindEntity(request.CharId) != null || _sessionToPlayer.ContainsKey(request.ClientSessionId) || _pendingFinalStates.ContainsKey(request.CharId) || _ownedFinalStates.ContainsKey(request.CharId) || IsRecoveryHeld(request.CharId)) return false;
         if (!_ownedRestores.TryCancel(request, source)) return false;
         // A duplicate cancel must not remove a name belonging to a later staged transfer.
         if (!_ownedRestores.Contains(request.CharId))
@@ -129,7 +129,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         ack = default;
         if (ShutdownDraining || RecoveryAdmissionPaused) return false;
         ulong charId = request.State.CharId;
-        if ((charId & MonsterIds.Base) != 0 || FindEntity(charId) != null || (_pendingFinalStates.ContainsKey(charId) || _ownedFinalStates.ContainsKey(charId)) || _orphanStates.ContainsKey(charId) || _pendingRestores.ContainsKey(charId)) return false;
+        if ((charId & MonsterIds.Base) != 0 || FindEntity(charId) != null || (_pendingFinalStates.ContainsKey(charId) || _ownedFinalStates.ContainsKey(charId)) || IsRecoveryHeld(charId) || _pendingRestores.ContainsKey(charId)) return false;
         return _ownedRestores.TryStage(request, out ack, source);
     }
 
@@ -138,13 +138,13 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     {
         ack = default;
         if (ShutdownDraining || RecoveryAdmissionPaused) return false;
-        if (FindEntity(request.CharId) != null || _sessionToPlayer.ContainsKey(request.ClientSessionId) || (_pendingFinalStates.ContainsKey(request.CharId) || _ownedFinalStates.ContainsKey(request.CharId)) || _orphanStates.ContainsKey(request.CharId) || _pendingRestores.ContainsKey(request.CharId)) return false;
+        if (FindEntity(request.CharId) != null || _sessionToPlayer.ContainsKey(request.ClientSessionId) || (_pendingFinalStates.ContainsKey(request.CharId) || _ownedFinalStates.ContainsKey(request.CharId)) || IsRecoveryHeld(request.CharId) || _pendingRestores.ContainsKey(request.CharId)) return false;
         return _ownedRestores.TryAuthorize(request, out ack, source);
     }
 
     public void HandleRestore(PlayerState state)
     {
-        if (_ownedRestores.Contains(state.CharId) || _orphanStates.ContainsKey(state.CharId) ||
+        if (_ownedRestores.Contains(state.CharId) || IsRecoveryHeld(state.CharId) ||
             _pendingFinalStates.ContainsKey(state.CharId) || _ownedFinalStates.ContainsKey(state.CharId)) return;
         long now = TimeUtil.MonotonicNowMillis();
         if (_pendingRestores.Count != 0 && now >= _nextRestoreSweepMs)       // 만료 청소는 1초에 한 번만(입장이 몰릴 때 매번 전체를 훑지 않는다)
@@ -351,14 +351,14 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     /// </summary>
     public bool CanAcceptStagedEntry(ulong charId, ulong sessionId)
     {
-        return !ShutdownDraining && !RecoveryAdmissionPaused && charId != 0 && (charId & MonsterIds.Base) == 0 && !_ownedRestores.Contains(charId) && !(_pendingFinalStates.ContainsKey(charId) || _ownedFinalStates.ContainsKey(charId)) && !_orphanStates.ContainsKey(charId) && FindEntity(charId) == null && !_sessionToPlayer.ContainsKey(sessionId);
+        return !ShutdownDraining && !RecoveryAdmissionPaused && charId != 0 && (charId & MonsterIds.Base) == 0 && !_ownedRestores.Contains(charId) && !(_pendingFinalStates.ContainsKey(charId) || _ownedFinalStates.ContainsKey(charId)) && !IsRecoveryHeld(charId) && FindEntity(charId) == null && !_sessionToPlayer.ContainsKey(sessionId);
     }
 
     // Preflight only: no entity creation until the owned save/release path is wired.
     public bool CanAcceptOwnedEntry(ZoneOwnedActivate request, ZoneLinkSession source, uint heroId = 0)
     {
         if (ShutdownDraining || RecoveryAdmissionPaused || request.CharId == 0 || (request.CharId & MonsterIds.Base) != 0 || request.ClientSessionId == 0) return false;
-        if (FindEntity(request.CharId) != null || _sessionToPlayer.ContainsKey(request.ClientSessionId) || (_pendingFinalStates.ContainsKey(request.CharId) || _ownedFinalStates.ContainsKey(request.CharId)) || _orphanStates.ContainsKey(request.CharId) || _pendingRestores.ContainsKey(request.CharId)) return false;
+        if (FindEntity(request.CharId) != null || _sessionToPlayer.ContainsKey(request.ClientSessionId) || (_pendingFinalStates.ContainsKey(request.CharId) || _ownedFinalStates.ContainsKey(request.CharId)) || IsRecoveryHeld(request.CharId) || _pendingRestores.ContainsKey(request.CharId)) return false;
         if (Capacity != 0 && (uint)_sessionToPlayer.Count >= Capacity) return false;
         if (_heroes.Resolve(heroId) == null || !_ownedRestores.TryGetAuthorized(request, out var restore, source)) return false;
         return EntryMinLevel == 0 || (restore.State.Level != 0 ? restore.State.Level : 1u) >= EntryMinLevel;
@@ -470,7 +470,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             return;
         }
 
-        if (_ownedRestores.Contains(charId) || _orphanStates.ContainsKey(charId) ||
+        if (_ownedRestores.Contains(charId) || IsRecoveryHeld(charId) ||
             _pendingFinalStates.ContainsKey(charId) || _ownedFinalStates.ContainsKey(charId) || RecoveryAdmissionPaused)
         {
             _pendingNames.Remove(charId);
@@ -738,6 +738,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         if (state.OwnershipEpoch != 0)
         {
             _pendingFinalStates.Add(state.CharId, (state, NowMs + FinalRetryMs));
+            PersistRecovery(RecoveryRecordKind.VersionedFinal, state);
             _link.TrySendState(clientSessionId, new ZoneStateSave { State = state });
             return;
         }
@@ -757,6 +758,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     {
         if (_pendingFinalStates.TryGetValue(ack.CharId, out var final) && final.State.OwnershipEpoch == ack.OwnershipEpoch && final.State.SaveRevision == ack.SaveRevision)
         {
+            ResolveRecovery(RecoveryRecordKind.VersionedFinal, final.State);
             _pendingFinalStates.Remove(ack.CharId);
             ConfirmShutdownFinal(ack.CharId);
             return;
@@ -837,6 +839,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         state.Interim = false;
         ZoneOwnedSave save = new ZoneOwnedSave { State = state, TransferId = transferId, Release = true };
         _ownedFinalStates.Add(state.CharId, (save, NowMs + FinalRetryMs));
+        PersistRecovery(RecoveryRecordKind.OwnedFinal, state, transferId, true);
         try { _link.TrySendOwnedFinal(sessionId, save); }
         catch (Exception ex)
         {
@@ -847,6 +850,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     public bool HandleOwnedFinalAck(ZoneOwnedSaveAck ack)
     {
         if (!_ownedFinalStates.TryGetValue(ack.CharId, out var pending) || !pending.Save.MatchesAck(ack)) return false;
+        ResolveRecovery(RecoveryRecordKind.OwnedFinal, pending.Save.State, pending.Save.TransferId, true);
         _ownedFinalStates.Remove(ack.CharId);
         ConfirmShutdownFinal(ack.CharId);
         return true;
@@ -907,7 +911,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
                 // An earlier leave may have marked the player before snapshot capture.
                 // Never treat IsLeaving alone as evidence of a retained save.
                 if (!player.IsLeaving || (!_pendingFinalStates.ContainsKey(player.Id) &&
-                    !_ownedFinalStates.ContainsKey(player.Id) && !_orphanStates.ContainsKey(player.Id)))
+                    !_ownedFinalStates.ContainsKey(player.Id) && !IsRecoveryHeld(player.Id)))
                 {
                     if (player.TransferId != Guid.Empty)
                     {

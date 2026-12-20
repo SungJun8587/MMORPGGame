@@ -1,7 +1,14 @@
 ﻿<Project>
   <PropertyGroup>
     <ClientDataSource Condition="'$(ClientDataSource)' == ''">$(MSBuildThisFileDirectory)../../GameData</ClientDataSource>
+    <!-- Legacy policy location; script helpers have moved to GameTool/Scripts/Data. -->
     <ClientDataTools>$(MSBuildThisFileDirectory)../../Tools</ClientDataTools>
+    <ClientDataScripts>$(MSBuildThisFileDirectory)../../GameTool/Scripts/Data</ClientDataScripts>
+    <ClientDataSyncScript>$(ClientDataScripts)/Sync/Sync-ClientData.py</ClientDataSyncScript>
+    <ClientDataCacheScript>$(ClientDataScripts)/Cache/Cache-ClientData.py</ClientDataCacheScript>
+    <ClientDataExportScript>$(ClientDataScripts)/Export/Export-ClientData.py</ClientDataExportScript>
+    <ClientDataPolicyJson>$(ClientDataScripts)/Export/ClientDataPolicy.json</ClientDataPolicyJson>
+    <ClientDataManifestScript>$(ClientDataScripts)/Manifest/GameDataManifest.py</ClientDataManifestScript>
     <ClientDataPythonArgs Condition="'$(ClientDataPythonArgs)' == ''"></ClientDataPythonArgs>
     <!-- The public-data pipeline checks content, not just timestamps.
          Keep VS from bypassing it unless the developer explicitly opts in. -->
@@ -10,14 +17,14 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(DisableFastUpToDateCheck)' == 'false'">
     <UpToDateCheckInput Include="$(ClientDataSource)/**/*.json" />
-    <UpToDateCheckInput Include="$(ClientDataTools)/ClientDataPolicy.json;$(ClientDataTools)/GameDataManifest.py;$(ClientDataTools)/Export-ClientData.py;$(ClientDataTools)/Cache-ClientData.py;$(ClientDataTools)/Sync-ClientData.py" />
+    <UpToDateCheckInput Include="$(ClientDataPolicyJson);$(ClientDataManifestScript);$(ClientDataExportScript);$(ClientDataCacheScript);$(ClientDataSyncScript)" />
   </ItemGroup>
   <Target Name="GeneratePublicClientData" Condition="'$(DesignTimeBuild)' != 'true'">
-    <Error Condition="!Exists('$(ClientDataTools)/Sync-ClientData.py')" Text="Client data sync helper missing." />
-    <Error Condition="!Exists('$(ClientDataTools)/Cache-ClientData.py')" Text="Client data cache helper missing." />
-    <Error Condition="!Exists('$(ClientDataTools)/Export-ClientData.py')" Text="Client data exporter missing: $(ClientDataTools)/Export-ClientData.py" />
-    <Error Condition="!Exists('$(ClientDataTools)/ClientDataPolicy.json')" Text="Client data policy missing: $(ClientDataTools)/ClientDataPolicy.json" />
-    <Error Condition="!Exists('$(ClientDataTools)/GameDataManifest.py')" Text="Client data manifest module missing: $(ClientDataTools)/GameDataManifest.py" />
+    <Error Condition="!Exists('$(ClientDataSyncScript)')" Text="Client data sync helper missing." />
+    <Error Condition="!Exists('$(ClientDataCacheScript)')" Text="Client data cache helper missing." />
+    <Error Condition="!Exists('$(ClientDataExportScript)')" Text="Client data exporter missing: $(ClientDataExportScript)" />
+    <Error Condition="!Exists('$(ClientDataPolicyJson)')" Text="Client data policy missing: $(ClientDataPolicyJson)" />
+    <Error Condition="!Exists('$(ClientDataManifestScript)')" Text="Client data manifest module missing: $(ClientDataManifestScript)" />
     <Error Condition="!Exists('$(ClientDataSource)')" Text="Client data source missing: $(ClientDataSource)" />
     <PropertyGroup>
       <_ClientPythonProbe>-c &quot;import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)&quot;</_ClientPythonProbe>
@@ -45,10 +52,10 @@
   </Target>
   <Target Name="SyncPublicClientDataBuild" AfterTargets="CopyFilesToOutputDirectory" DependsOnTargets="GeneratePublicClientData" Condition="'$(DesignTimeBuild)' != 'true'">
     <Error Condition="'$(TargetDir)' == ''" Text="Client output directory missing." />
-    <Exec Command="&quot;$(ClientDataPython)&quot; $(ClientDataPythonArgs) &quot;$(ClientDataTools)/Cache-ClientData.py&quot; --source &quot;$(ClientDataSource)&quot; --cache &quot;$(ClientDataCache)&quot; --destination &quot;$(TargetDir)/GameData&quot;" />
+    <Exec Command="&quot;$(ClientDataPython)&quot; $(ClientDataPythonArgs) &quot;$(ClientDataCacheScript)&quot; --source &quot;$(ClientDataSource)&quot; --cache &quot;$(ClientDataCache)&quot; --destination &quot;$(TargetDir)/GameData&quot;" />
   </Target>
   <Target Name="SyncPublicClientDataPublish" AfterTargets="Publish" DependsOnTargets="GeneratePublicClientData" Condition="'$(DesignTimeBuild)' != 'true'">
     <Error Condition="'$(PublishDir)' == ''" Text="Client publish directory missing." />
-    <Exec Command="&quot;$(ClientDataPython)&quot; $(ClientDataPythonArgs) &quot;$(ClientDataTools)/Cache-ClientData.py&quot; --source &quot;$(ClientDataSource)&quot; --cache &quot;$(ClientDataCache)&quot; --destination &quot;$(PublishDir)/GameData&quot;" />
+    <Exec Command="&quot;$(ClientDataPython)&quot; $(ClientDataPythonArgs) &quot;$(ClientDataCacheScript)&quot; --source &quot;$(ClientDataSource)&quot; --cache &quot;$(ClientDataCache)&quot; --destination &quot;$(PublishDir)/GameData&quot;" />
   </Target>
 </Project>
