@@ -62,9 +62,9 @@ internal sealed class BuildVerificationDialog : Form
 
     static string? FindScript(string root)
     {
-        var source = Path.Combine(root, "GameTool", "Scripts", "Build", "Verify-Build.ps1");
+        var source = Path.Combine(root, "GameTool", "Scripts", "Build", "Verify-GameSolutionBuild.ps1");
         if (File.Exists(source)) return source;
-        var deployed = Path.Combine(AppContext.BaseDirectory, "Scripts", "Build", "Verify-Build.ps1");
+        var deployed = Path.Combine(AppContext.BaseDirectory, "Scripts", "Build", "Verify-GameSolutionBuild.ps1");
         return File.Exists(deployed) ? deployed : null;
     }
 
@@ -76,7 +76,7 @@ internal sealed class BuildVerificationDialog : Form
         var root = FindRoot();
         if (root == null) { MessageBox.Show(this, "프로젝트 루트(GameServer/Game.sln)를 찾을 수 없습니다."); return; }
         var script = FindScript(root);
-        if (script == null) { MessageBox.Show(this, "GameTool/Scripts/Build/Verify-Build.ps1 파일이 없습니다."); return; }
+        if (script == null) { MessageBox.Show(this, "GameTool/Scripts/Client/Build/Verify-GameSolutionBuild.ps1 파일이 없습니다."); return; }
         cancellation = new CancellationTokenSource();
         run.Enabled = false; stop.Enabled = true; batchedOutput.Reset(); output.Clear();
         try

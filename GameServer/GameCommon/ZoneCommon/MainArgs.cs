@@ -2,6 +2,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using Core.Util;
 
@@ -119,6 +122,12 @@ public interface IServerHost : IDisposable
     void Stop();
 }
 
+/// <summary>Optional shutdown telemetry, captured after Stop has completed.</summary>
+public interface IShutdownDiagnostics
+{
+    object GetShutdownDiagnostics();
+}
+
 /// <summary>서버 진입점 공용 도우미: Ctrl+C 종료 플래그, --dump-config 처리, 공통 실행 흐름.</summary>
 public static class ServerMain
 {
@@ -142,6 +151,10 @@ public static class ServerMain
         using ShutdownCoordinator shutdown = new ShutdownCoordinator(StopTimeoutMs + 5_000);
         shutdown.AttachProcessSignals();
         MainArgs args = new MainArgs(argv);
+
+        // Optional per-launch shutdown receipt. A unique path is supplied by GameTool.
+        // No receipt is written on startup failure or a killed process.
+        string receiptPath = args.GetString("shutdown-status-file", string.Empty);
 
         // --dump-config=경로 : 기본값 설정 파일을 만들고 종료한다(기존 파일이 있으면 알 수 없는 키를 보존한 채 값만 갱신).
         if (TryDumpConfig(args, path => newConfig().Save(path), out int dumpExit))
@@ -176,12 +189,45 @@ public static class ServerMain
             shutdown.WhenRequested.Wait(100);
         }
 
-        foreach (HookResult r in shutdown.Run())
+        var results = shutdown.Run();
+        foreach (HookResult r in results)
             if (r.Outcome != HookOutcome.Completed)
             {
                 exitCode = -1;
                 LogManager.Error("[Shutdown] {0} {1} ({2}ms) {3}", r.Name, r.Outcome, r.ElapsedMs, r.Error?.Message ?? string.Empty);
             }
+        if (!string.IsNullOrWhiteSpace(receiptPath))
+        {
+            try
+            {
+                // Write atomically so the manager never accepts a partial receipt.
+                string fullPath = Path.GetFullPath(receiptPath);
+                Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+                string temporary = fullPath + ".tmp";
+                var receipt = new
+                {
+                    schemaVersion = 1,
+                    processId = Environment.ProcessId,
+                    completedUtc = DateTimeOffset.UtcNow,
+                    exitCode,
+                    diagnostics = host is IShutdownDiagnostics diagnosticsHost ? diagnosticsHost.GetShutdownDiagnostics() : null,
+                    hooks = results.Select(r => new
+                    {
+                        name = r.Name,
+                        outcome = r.Outcome.ToString(),
+                        elapsedMs = r.ElapsedMs,
+                        error = r.Error?.Message
+                    }).ToArray()
+                };
+                File.WriteAllText(temporary, JsonSerializer.Serialize(receipt));
+                File.Move(temporary, fullPath, overwrite: true);
+            }
+            catch (Exception ex)
+            {
+                LogManager.Error("[Shutdown] unable to persist shutdown receipt: {0}", ex.Message);
+                exitCode = -1;
+            }
+        }
         return exitCode;
     }
 

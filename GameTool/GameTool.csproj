@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <!-- 맵 에디터: OpenTK + OpenGL 3.3 core. 맵 형식과 충돌/스폰 내보내기는 Game.MapCore 를 쓴다(뷰어와 같은 코드).
        실행: dotnet run (인자) 맵.json [GameData 폴더] [존 ID]. 맵 파일이 없으면 존 ID 로 400x500 빈 맵을 만든다. -->
@@ -16,16 +16,21 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="Scripts\Performance\Measure-GameViewerBuild.ps1" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Scripts\Build\Verify-Build.ps1" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Scripts\Build\Build-GameViewer.ps1" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Scripts\Deployment\Client\Publish-GameViewer.ps1" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Scripts\Server\Publish-GameServer.ps1" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Scripts\Data\Manifest\*.py" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Scripts\Data\Export\*" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Scripts\Data\Cache\*.py" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Scripts\Data\Sync\*.py" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Scripts\Build\Test-GT*.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Scripts\Client\Diagnostics\Measure-GameViewerBuildTime.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Scripts\Client\Diagnostics\Analyze-ClientFrameLog.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Scripts\Client\Build\Clear-ClientBuildCache.py" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Scripts\Client\Build\Verify-GameSolutionBuild.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Scripts\Client\Build\Build-GameViewer.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Scripts\Client\Deployment\Publish-GameViewer.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Scripts\Server\Deployment\Publish-GameServer.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Scripts\Client\Data\Manifest\*.py" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Scripts\Client\Data\Export\*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Scripts\Client\Data\Cache\*.py" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Scripts\Client\Data\Sync\*.py" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Scripts\Client\Build\Test-GameTool*.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Scripts\Tool\Diagnostics\Audit-GameToolScripts.py" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Scripts\Client\Map\Remove-LegacyMapAssets.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Scripts\Client\Assets\Atlas\RemoveLegacyAtlas.ps1" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

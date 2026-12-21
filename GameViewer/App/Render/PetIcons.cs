@@ -2,7 +2,7 @@
 // PetIcons.cs : Assets/petticons 의 판다 그림(160px)을 읽어 두는 캐시. 없으면 null (GdiUiCanvas 가 코드로 그린 판다 얼굴로 대신 그린다).
 //   pet_<단계>.png      테두리 있는 단계 카드 (판다 창)           Get
 //   portrait_<단계>.png 테두리 없는 얼굴 (화면 위 판다 경험치바 원판) GetPortrait (없으면 Get 으로 대신)
-// 단계는 PetTier.json 의 Tier(1~5, 별 개수와 같다). 그림은 Tools/make_pet_icons_from_art.py 가 만든다.
+// 단계는 PetTier.json 의 Tier(1~5, 별 개수와 같다). 그림은 제작 스크립트(보관본: make_pet_icons_from_art.py) 가 만든다.
 //***************************************************************************
 using System;
 using System.Collections.Generic;

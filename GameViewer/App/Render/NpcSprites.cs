@@ -1,6 +1,6 @@
 ﻿//***************************************************************************
 // NpcSprites.cs : Assets/npcs/npc_<모습>.png(전신, 400x400)와 npc_<모습>_face.png(머리/어깨 초상)를 읽어 두는 캐시.
-//                 Tools/render_npcs.py 가 만든다. 그림이 없으면 null (NpcArt.cs 의 코드로 그린 그림으로 대신 그린다).
+//                 제작 스크립트(보관본: render_npcs.py) 가 만든다. 그림이 없으면 null (NpcArt.cs 의 코드로 그린 그림으로 대신 그린다).
 //***************************************************************************
 using System;
 using System.Collections.Generic;

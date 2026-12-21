@@ -1,7 +1,7 @@
 ﻿//***************************************************************************
 // RankIcons.cs : Assets/rankicons/rank_<번호>.png(64px), rank_<번호>_s.png(32px)를 읽어 두는 캐시. 없으면 null (RankIcon 이 코드로 그린 휘장으로 대신 그린다).
 // 번호는 계급 번호와 같다(RankShape): 0 훈련병, 1~4 병, 5~8 부사관, 9 준위, 10~12 위관, 13~15 영관, 16~19 장성.
-// 그림은 Tools/render_rank_icons.py 가 만든다.
+// 그림은 제작 스크립트(보관본: render_rank_icons.py) 가 만든다.
 //***************************************************************************
 using System;
 using System.Collections.Generic;

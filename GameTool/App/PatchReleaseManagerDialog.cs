@@ -56,7 +56,7 @@ internal sealed class PatchReleaseManagerDialog : Form
         layout.Controls.Add(actions, 1, 5);
         layout.Controls.Add(log, 0, 6); layout.SetColumnSpan(log, 2);
         Controls.Add(layout);
-        create.Click += async (_, _) => await RunAsync("PatchRelease.py", new[] { "--source", source.Text, "--assets", assets.Text, "--output", output.Text, "--key", key.Text, "--sequence", sequence.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+        create.Click += async (_, _) => await RunAsync("create_patch_release.py", new[] { "--source", source.Text, "--assets", assets.Text, "--output", output.Text, "--key", key.Text, "--sequence", sequence.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) });
         reissue.Click += async (_, _) => await ReissueAsync();
         verifyClient.Click += async (_, _) => await RunAsync("Verify-LauncherPackage.py", new[] { output.Text });
         verifyServer.Click += async (_, _) => await RunAsync("Verify-ServerPackage.py", new[] { "--root", output.Text, "--role", role.Text, "--rid", rid.Text });
@@ -133,7 +133,7 @@ internal sealed class PatchReleaseManagerDialog : Form
         if (running != null) return;
         string path = Path.Combine(repository, "GameTool", "Scripts", "Deployment", "Patch", script);
         if (!File.Exists(path)) { MessageBox.Show(this, "스크립트를 찾지 못했습니다: " + path); return; }
-        if (script == "PatchRelease.py" && (!File.Exists(key.Text) || Directory.Exists(output.Text) || File.Exists(output.Text)))
+        if (script == "create_patch_release.py" && (!File.Exists(key.Text) || Directory.Exists(output.Text) || File.Exists(output.Text)))
         { MessageBox.Show(this, "서명 개인키가 존재하고 출력 경로는 아직 존재하지 않아야 합니다."); return; }
         running = new CancellationTokenSource();
         create.Enabled = reissue.Enabled = verifyClient.Enabled = verifyServer.Enabled = false; stop.Enabled = true;

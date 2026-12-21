@@ -18,7 +18,7 @@ namespace GameViewer.App.Render
         /// <summary>틀을 놓는 배율의 위/아래 한계(1 = 그림 크기 그대로). 화면 폭이 모자라면 오른쪽 창 단추 줄 앞까지만 쓰도록 줄인다.</summary>
         public const float MaxScale = 0.84f, MinScale = 0.26f;
         private const float Margin = 2f;
-        private const int ImgW = 2186, ImgH = 199;          // 알약 사이마다 16px 빈 바탕을 끼운 그림(Tools/widen_hud_top.py)
+        private const int ImgW = 2186, ImgH = 199;          // 알약 사이마다 16px 빈 바탕을 끼운 그림(제작 스크립트(보관본: widen_hud_top.py))
 
         // 원 구멍(가운데 x, y, 반지름): [0] 영웅 초상, [1] 판다 초상, [2] 영웅 레벨, [3] 판다 레벨
         private static readonly float[][] Circles =

@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0" || exit /b 1
-set "SCRIPT=%~dp0GameTool\Scripts\Build\Test-GameToolBuild.ps1"
+set "SCRIPT=%~dp0GameTool\Scripts\Tool\Tests\Test-GameToolBuild.ps1"
 if not exist "%SCRIPT%" (
  echo [ERROR] GT50 build script not found: "%SCRIPT%"
  pause

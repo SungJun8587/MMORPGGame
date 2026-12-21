@@ -1,6 +1,6 @@
 ﻿//***************************************************************************
 // Program.cs : 진입점. 옵션은 BotClient 와 같은 방식(--config JSON + 명령행 덮어쓰기).
-//   GameViewer.App.exe                      -> GameViewer.json 이 있으면 읽고, 없으면 기본값
+//   GameViewer.App.exe                      -> Config/GameViewer.json 이 있으면 읽고, 없으면 기본값
 //   GameViewer.App.exe --demo               -> 서버 없이 로컬 시뮬레이션으로 화면 확인
 //   GameViewer.App.exe --host 127.0.0.1 --hero 2 --auto
 //***************************************************************************
@@ -49,12 +49,7 @@ namespace GameViewer.App
             System.Collections.Generic.List<string> rest = new System.Collections.Generic.List<string>();
             foreach (string a in args) { if (a == "--demo") demo = true; else if (a == "--no-3d") { GameViewer.App.Forest.ForestBackdrop.Enabled = false; GameViewer.App.Forest.MonsterGl.Enabled = false; GameViewer.App.Forest.ZoneGl.Enabled = false; } else rest.Add(a); }
 
-            // 옵션이 하나도 없으면 실행 파일 옆의 GameViewer.json 을 기본 설정으로 쓴다.
-            if (!rest.Contains("--config") && !rest.Contains("--help") && !rest.Contains("--dump-config"))
-            {
-                string def = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "GameViewer.json");
-                if (File.Exists(def)) { rest.Insert(0, def); rest.Insert(0, "--config"); }
-            }
+            // 기본 프로필 선택은 ViewerConfig.FromArgs 에서 명령행 파싱 후 처리한다.
 
             string error; bool exitNow;
             ViewerConfig cfg = ViewerConfig.FromArgs(rest.ToArray(), out error, out exitNow);

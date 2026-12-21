@@ -45,7 +45,7 @@ namespace GameViewer.Core.Logic
             }
         }
 
-        /// <summary>웅덩이 자리(존 번호 -> x,y,w,h)는 ZonePools.gen.cs (tools/make_zones.py 가 만든다).
+        /// <summary>웅덩이 자리(존 번호 -> x,y,w,h)는 ZonePools.gen.cs (제작 스크립트(보관본: make_zones.py) 가 만든다).
         /// 서버에는 같은 좌표의 Rect 장애물로 들어 있어(통행 불가) 뷰어는 이 좌표와 같은 Rect 를 바위 대신 웅덩이로 그린다.
         /// 웅덩이의 종류(물/얼음/용암/늪물)는 존 종류가 정한다.</summary>
         public static bool IsPool(uint zoneId, float x, float y, float w, float h)

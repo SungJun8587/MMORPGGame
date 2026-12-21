@@ -21,8 +21,10 @@ namespace Game.GatewayServer;
 ///  4. 존 서버 등록/하트비트 처리, 하트비트 타임아웃 감시, 존 서버 연결 종료 시 해당 존의 클라이언트 정리
 /// 종료 순서: 감시 스레드 → 클라이언트 서비스(클라이언트 퇴장이 존 서버로 전달돼야 하므로 먼저) → 존 서버 서비스.
 /// </summary>
-public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
+public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Game.ZoneCommon.IShutdownDiagnostics
 {
+    private object _shutdownDiagnostics = new { kind = "gateway", available = false };
+    public object GetShutdownDiagnostics() => _shutdownDiagnostics;
     private int _stopping;
     private long _packetRateRejected, _byteRateRejected, _nextNetworkDiagnostics;
 
@@ -424,9 +426,26 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         _store = null;
         if (store != null)
         {
+            // Capture counters before Dispose; these are observations, not independent DB verification.
+            _shutdownDiagnostics = new
+            {
+                kind = "gateway", available = true,
+                pendingBeforeFlush = store.Pending, savedBeforeFlush = store.Saved,
+                droppedBeforeFlush = store.Dropped, durablePendingBeforeFlush = store.JournalDurablePending,
+                flushSucceeded = false, pendingAfterFlush = store.Pending,
+                droppedAfterFlush = store.Dropped
+            };
             LogManager.Info("[GatewayServerMain] player store closing. pending={0}, saved={1}, dropped={2}, capacityRejected={3}, versionRejected={4}, durablePending={5}, replayRetries={6}, receiptCleanupFailures={7}", store.Pending, store.Saved, store.Dropped, store.CapacityRejected, store.VersionRejected, store.JournalDurablePending, store.JournalReplayRetries, store.JournalReceiptCleanupFailures);
             int remaining = (int)Math.Max(0, drainDeadline - Environment.TickCount64);
-            if (!store.Flush(remaining) || store.IsFaulted || store.Pending != 0 || store.Dropped != 0)
+            bool flushSucceeded = store.Flush(remaining);
+            _shutdownDiagnostics = new
+            {
+                kind = "gateway", available = true, flushSucceeded,
+                pendingAfterFlush = store.Pending, droppedAfterFlush = store.Dropped,
+                savedAfterFlush = store.Saved, durablePendingAfterFlush = store.JournalDurablePending,
+                faulted = store.IsFaulted
+            };
+            if (!flushSucceeded || store.IsFaulted || store.Pending != 0 || store.Dropped != 0)
             {
                 incomplete = true;
                 LogManager.Error("[GatewayServerMain] shutdown persistence drain incomplete. pending={0}, dropped={1}", store.Pending, store.Dropped);

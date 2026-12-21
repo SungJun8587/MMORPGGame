@@ -1,3 +1,0 @@
-# ZR21E road baker
-Install Python 3 and `py -3 -m pip install Pillow`. Run GenerateRoads.bat from this folder. Output is staged in GeneratedRoads, never overwrites live assets. Inspect before copying into the game. Use --output for another directory.
-RoadPaths.json uses world coordinates and widths. Add a path with a unique id and points meeting an existing centerline to form a T or cross. Set smooth:false for straight polyline segments. All paths share one mask and world-aligned texture. Junctions.json remains reference metadata, not automatically consumed. Round caps can overlap village artwork; verify endpoints before deploying. This generator replaces the entire road layer, not unrelated ground layers. No collision generation or GameTool UI integration yet.

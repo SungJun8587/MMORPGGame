@@ -28,7 +28,9 @@
 
   <ItemGroup>
     <None Include="..\Config\EngineSettings.json" Link="Config\EngineSettings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Include="..\GameViewer.json" Link="GameViewer.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\Config\GameViewer.json" Link="Config\GameViewer.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Direct profile is a local development profile, not a new public-package file. -->
+    <None Include="..\Config\GameViewer.Direct.json" Link="Config\GameViewer.Direct.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
     <!-- 이미지 에셋(선택). Assets\sprites.json 에 적은 종류만 이미지로 그린다 -->
     <None Include="..\Assets\**" Exclude="..\Assets\AssetManifest.json;..\Assets\props\**;..\Assets\equipicons\equip_*_*_*.png" Link="Assets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

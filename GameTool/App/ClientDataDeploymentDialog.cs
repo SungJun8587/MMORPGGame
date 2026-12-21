@@ -68,7 +68,7 @@ internal sealed class ClientDataDeploymentDialog : Form
                 return dir.FullName;
             dir = dir.Parent;
         }
-        throw new FileNotFoundException("GameTool/Scripts/Data/Export/Export-ClientData.py를 찾지 못했습니다.");
+        throw new FileNotFoundException("GameTool/Scripts/Client/Data/Export/Export-ClientData.py를 찾지 못했습니다.");
     }
 
     private async Task ExecuteAsync(string mode)

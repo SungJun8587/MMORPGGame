@@ -77,7 +77,7 @@ internal sealed class ViewerBuildDialog : Form
         var root = FindRoot();
         if (root == null) { MessageBox.Show(this, "GameViewer 프로젝트 루트를 찾지 못했습니다."); return; }
         var script = FindScript(root);
-        if (script == null) { MessageBox.Show(this, "GameTool/Scripts/Build/Build-GameViewer.ps1 파일이 없습니다."); return; }
+        if (script == null) { MessageBox.Show(this, "GameTool/Scripts/Client/Build/Build-GameViewer.ps1 파일이 없습니다."); return; }
         string? target = null;
         if (publish.Checked)
         {

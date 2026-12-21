@@ -7,6 +7,7 @@
         public int Version { get; set; } = 1;
         public GraphicsSettings Graphics { get; set; } = new GraphicsSettings();
         public CameraSettings Camera { get; set; } = new CameraSettings();
+        public DisplaySettings Display { get; set; } = new DisplaySettings();
         public PostProcessingSettings PostProcessing { get; set; } = new PostProcessingSettings();
         public DiagnosticsSettings Diagnostics { get; set; } = new DiagnosticsSettings();
     }
@@ -55,6 +56,15 @@
     }
     public sealed class GraphicsSettings
     {
+        public const string DefaultRenderer = "gdi";
+        public const double DefaultEntityScale = 1.45;
+        public string Renderer { get; set; } = DefaultRenderer;
+        public double EntityScale { get; set; } = DefaultEntityScale;
+        // In-world visual size only; independent of global sprite scale and camera zoom.
+        public const float DefaultActorScaleMultiplier = 1.15f;
+        public float HeroScaleMultiplier { get; set; } = DefaultActorScaleMultiplier;
+        public float PetScaleMultiplier { get; set; } = DefaultActorScaleMultiplier;
+        public static float ActorScale(float value) => CameraSettings.VisualMultiplier(value, DefaultActorScaleMultiplier);
         public bool EnableGpuGroundProbe { get; set; } = false;
         public bool EnableGpuGroundRendering { get; set; } = false;
         public int GpuGroundCacheBudgetMiB { get; set; } = 256;
@@ -99,8 +109,18 @@
         public bool EnableHqShadows { get; set; } = false;
         public int HqAnisotropy { get; set; } = 8;
     }
+    public sealed class DisplaySettings
+    {
+        public const int DefaultWindowWidth = 1490;
+        public const int DefaultWindowHeight = 814;
+        public int WindowWidth { get; set; } = DefaultWindowWidth;
+        public int WindowHeight { get; set; } = DefaultWindowHeight;
+    }
     public sealed class CameraSettings
     {
+        public const double DefaultPixelsPerUnit = 24;
+        public double PixelsPerUnit { get; set; } = DefaultPixelsPerUnit;
+        // Retained for compatibility with old engine JSON; not used as the startup scale.
         public double WorldDefaultScale { get; set; } = 14.4;
         // Multipliers relative to SV44 world presentation; previews are unaffected.
         public float Zone1StartZoomMultiplier { get; set; } = 1.00f; // Legacy setting; not used for initial camera.

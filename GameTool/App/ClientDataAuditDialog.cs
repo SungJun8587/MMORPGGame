@@ -104,12 +104,12 @@ internal sealed class ClientDataAuditDialog : Form
         var current = new DirectoryInfo(Path.GetFullPath(folder));
         while (current != null)
         {
-            if (File.Exists(Path.Combine(current.FullName, "GameTool", "Scripts", "Data", "Manifest", "GameDataManifest.py")) &&
-                File.Exists(Path.Combine(current.FullName, "GameTool", "Scripts", "Data", "Manifest", "AssetManifest.py")))
+            if (File.Exists(Path.Combine(current.FullName, "GameTool", "Scripts", "Data", "Manifest", "manage_game_data_manifest.py")) &&
+                File.Exists(Path.Combine(current.FullName, "GameTool", "Scripts", "Data", "Manifest", "manage_asset_manifest.py")))
                 return current.FullName;
             current = current.Parent;
         }
-        throw new FileNotFoundException("GameTool/Scripts/Data/Manifest 매니페스트 검증 스크립트가 있는 저장소 폴더를 찾을 수 없습니다.");
+        throw new FileNotFoundException("GameTool/Scripts/Client/Data/Manifest 매니페스트 검증 스크립트가 있는 저장소 폴더를 찾을 수 없습니다.");
     }
 
     private async Task VerifyExternalAsync(bool assets)
@@ -135,7 +135,7 @@ internal sealed class ClientDataAuditDialog : Form
         try
         {
             var token = cancellation.Token;
-            string script = Path.Combine(repo, "GameTool", "Scripts", "Data", "Manifest", assets ? "AssetManifest.py" : "GameDataManifest.py");
+            string script = Path.Combine(repo, "GameTool", "Scripts", "Data", "Manifest", assets ? "manage_asset_manifest.py" : "manage_game_data_manifest.py");
             var targets = assets
                 ? new[] { ("서버 Assets", Path.Combine(repo, "GameServer", "Assets")),
                           ("클라이언트 Assets", Path.Combine(repo, "GameViewer", "Assets")) }
@@ -172,7 +172,7 @@ internal sealed class ClientDataAuditDialog : Form
             {
                 findings.Add(("오류", "GT51", ex.Message));
                 foreach (var f in findings) grid.Rows.Add(f.Level, f.File, f.Detail);
-                status.Text = "GT51 검증 실패: Python 설치 및 GameTool/Scripts/Data/Manifest 경로를 확인하세요.";
+                status.Text = "GT51 검증 실패: Python 설치 및 GameTool/Scripts/Client/Data/Manifest 경로를 확인하세요.";
             }
         }
         finally

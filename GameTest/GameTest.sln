@@ -53,6 +53,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Graphics.Chunked", "..
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Redis", "..\Library\Core\Redis\Core.Redis.csproj", "{6DD43A66-9605-586F-9867-1A3037130481}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RouteRegression", "RouteRegression\RouteRegression.csproj", "{DB7F5EFC-640C-4B21-AEC9-8B59A69EE93D}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -62,6 +64,10 @@ Global
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{DB7F5EFC-640C-4B21-AEC9-8B59A69EE93D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DB7F5EFC-640C-4B21-AEC9-8B59A69EE93D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DB7F5EFC-640C-4B21-AEC9-8B59A69EE93D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DB7F5EFC-640C-4B21-AEC9-8B59A69EE93D}.Release|Any CPU.Build.0 = Release|Any CPU
 		{FF189914-3EB0-40AF-B18D-CB24C5E32B49}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{FF189914-3EB0-40AF-B18D-CB24C5E32B49}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{FF189914-3EB0-40AF-B18D-CB24C5E32B49}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -152,6 +158,7 @@ Global
 		{6DD43A66-9605-586F-9867-1A3037130481}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
+		{DB7F5EFC-640C-4B21-AEC9-8B59A69EE93D} = {0A8806C1-4494-4E85-A07B-9CF524795AC8}
 		{FF189914-3EB0-40AF-B18D-CB24C5E32B49} = {0A8806C1-4494-4E85-A07B-9CF524795AC8}
 		{FAAEEF0A-E974-4015-9886-86C6A49F5FE1} = {0A8806C1-4494-4E85-A07B-9CF524795AC8}
 		{D5F49068-1064-4FA8-AB4E-85B98FC53B59} = {0A8806C1-4494-4E85-A07B-9CF524795AC8}

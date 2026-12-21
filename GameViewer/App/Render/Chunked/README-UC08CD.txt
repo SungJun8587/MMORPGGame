@@ -1,3 +1,6 @@
+﻿[Tools 정리 안내 / 2026-12-21]
+이 문서의 Tools 경로와 제작·테스트 명령은 과거 기록입니다. GameViewer의 Tools 폴더는 제거되며, 원본과 제작 스크립트는 별도 백업에 보관합니다. 현행 검증 도구는 GameTool/Scripts에서 실행합니다.
+
 UC08CD partial integration, opt-in only.
 Apply after RQ10F and UC08AB. Changed two C# files.
 GpuGroundGfxAdapter.UnifiedLayerDraw is an optional per-pass callback.

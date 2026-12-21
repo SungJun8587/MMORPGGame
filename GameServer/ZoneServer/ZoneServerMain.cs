@@ -19,8 +19,10 @@ namespace Game.ZoneServer;
 /// Gateway가 아직 떠 있지 않아도 Start()는 성공하며, 링크 스레드가 연결될 때까지 지수 백오프로 재접속한다.
 /// 정지 순서: 존 저장 배리어/ACK 대기 → 링크 스레드 → 클라이언트 서비스 → 존.
 /// </summary>
-public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
+public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost, Game.ZoneCommon.IShutdownDiagnostics
 {
+    private object _shutdownDiagnostics = new { kind = "zone", available = false };
+    public object GetShutdownDiagnostics() => _shutdownDiagnostics;
     private Guid _zoneGeneration; // Assigned once per BattleZone start, not per link.
     private const int GatewayResolveTimeoutMs = 3000;   // Gateway 주소 이름 해석 제한 시간
     private const int LinkTickMs = 200;         // 링크 스레드 틱 간격
@@ -483,6 +485,9 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
         {
             if (_shutdownCompleted) return;
             Volatile.Write(ref _shutdownRequested, 1);
+            // Capture lifetime counters before the shutdown save barrier. Only failures
+            // occurring during this barrier should affect restart eligibility.
+            SaveHealthSnapshot? beforeDrain = _zone?.SaveHealth;
             string? failure = null;
             try
             {
@@ -511,6 +516,24 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
             }
             finally
             {
+                SaveHealthSnapshot? health = _zone?.SaveHealth;
+                _shutdownDiagnostics = new
+                {
+                    kind = "zone", available = health != null,
+                    saveBarrierCompleted = failure == null,
+                    failure,
+                    awaitingAckAtStop = health?.AwaitingAck,
+                    dirtyAtStop = health?.Dirty,
+                    confirmedAcks = health?.ConfirmedAcks,
+                    // Lifetime totals are informational; do not fail a clean shutdown
+                    // merely because a transient error happened earlier in the session.
+                    ackTimeouts = health?.AckTimeouts,
+                    sendFailures = health?.SendFailures,
+                    shutdownAckTimeouts = health != null && beforeDrain != null
+                        ? Math.Max(0, health.AckTimeouts - beforeDrain.AckTimeouts) : (long?)null,
+                    shutdownSendFailures = health != null && beforeDrain != null
+                        ? Math.Max(0, health.SendFailures - beforeDrain.SendFailures) : (long?)null
+                };
                 try { StopTransportsAndZone(failure != null); }
                 finally { _shutdownCompleted = true; }
             }

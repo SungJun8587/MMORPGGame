@@ -24,11 +24,15 @@ internal sealed class IntegrationHealthDialog : Form
     private sealed record CheckResult(string Severity, string Area, string Item, string Detail);
     private static readonly (string Area, string Relative)[] Required =
     {
-        ("GT10", "GameTool/Scripts/Performance/Measure-GameViewerBuild.ps1"),
-        ("GT11", "GameTool/Scripts/Build/Verify-Build.ps1"),
-        ("GT12", "GameTool/Scripts/Build/Build-GameViewer.ps1"),
-        ("GT13", "GameTool/Scripts/Deployment/Client/Publish-GameViewer.ps1"),
-        ("GT13", "GameTool/Scripts/Server/Publish-GameServer.ps1"),
+        ("GT10", "GameTool/Scripts/Client/Diagnostics/Measure-GameViewerBuildTime.ps1"),
+        ("GT11", "GameTool/Scripts/Client/Build/Verify-GameSolutionBuild.ps1"),
+        ("GT12", "GameTool/Scripts/Client/Build/Build-GameViewer.ps1"),
+        ("GT13", "GameTool/Scripts/Client/Deployment/Publish-GameViewer.ps1"),
+        ("GT13", "GameTool/Scripts/Server/Deployment/Publish-GameServer.ps1"),
+        ("스크립트 감사", "GameTool/Scripts/Tool/Diagnostics/Audit-GameToolScripts.py"),
+        ("캐시 검사", "GameTool/Scripts/Client/Build/Clear-ClientBuildCache.py"),
+        ("맵 검사", "GameTool/Scripts/Client/Map/Remove-LegacyMapAssets.ps1"),
+        ("아틀라스 검사", "GameTool/Scripts/Client/Assets/Atlas/RemoveLegacyAtlas.ps1"),
         ("Project", "GameTool/GameTool.csproj"),
         ("Project", "GameViewer/App/GameViewer.App.csproj")
     };
@@ -96,9 +100,7 @@ internal sealed class IntegrationHealthDialog : Form
             var shortPath = relative.Substring("GameTool/".Length).Replace('/', '\\');
             items.Add(new CheckResult(xml.Contains(shortPath, StringComparison.OrdinalIgnoreCase) ? "정상" : "주의", "빌드 복사", shortPath,
                 xml.Contains(shortPath, StringComparison.OrdinalIgnoreCase) ? "csproj 출력 복사 설정 확인" : "csproj Content 복사 설정 확인 필요"));
-            var name = Path.GetFileName(relative);
-            var original = Path.Combine(root, "Tools", name);
-            if (File.Exists(original)) items.Add(new CheckResult("주의", "원본 정리", "Tools/" + name, "이관 후 원본이 남아 있음. 외부 참조 확인 후 수동 정리"));
+
         }
         foreach (var script in Required.Where(x => x.Relative.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)))
         {
@@ -107,7 +109,7 @@ internal sealed class IntegrationHealthDialog : Form
             if (!File.Exists(file)) continue;
             var body = File.ReadAllText(file);
             if (body.Contains("$PSScriptRoot", StringComparison.OrdinalIgnoreCase))
-                items.Add(new CheckResult("주의", "경로 의존성", script.Relative, "$PSScriptRoot 사용: 이관 후 경로 계산 검토 필요"));
+                items.Add(new CheckResult("정보", "경로 의존성", script.Relative, "$PSScriptRoot 사용: 실행 위치에 따른 경로 계산 확인 권장"));
         }
         items.Add(new CheckResult("정보", "안전", "검사 범위", "정적 파일·설정 검사만 수행. 빌드/스크립트 실행 및 삭제 없음"));
         return items;

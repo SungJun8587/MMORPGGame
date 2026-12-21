@@ -10,4 +10,4 @@ This archive overlays the login integrated source and all 16 subsequent stage 7D
 - No .NET SDK available in packaging environment; compilation and integration tests not performed.
 - Before production rollout: build, run existing tests, verify MySQL migrations, implement and test durable ownership admission/release and stale-owner rejection, then validate two-Gateway gameplay and crash recovery before replacing the exclusive guard.
 
-Build from Game using Tools/Verify-Build.ps1 (see STAGE6D.md). See STAGE7D_STAGING_GAMEPLAY.md and STAGE7D_FENCE_RETRY.md for latest changes.
+Build from Game using GameTool/Scripts/Build/Verify-Build.ps1 (see STAGE6D.md). See STAGE7D_STAGING_GAMEPLAY.md and STAGE7D_FENCE_RETRY.md for latest changes.

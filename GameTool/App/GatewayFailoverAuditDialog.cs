@@ -56,7 +56,7 @@ internal sealed class GatewayFailoverAuditDialog : Form
     private async Task RunAsync()
     {
         if (running != null) return;
-        string script = Path.Combine(root, "GameTool", "Scripts", "Diagnostics", "Gateway", "GatewayFailoverReport.py");
+        string script = Path.Combine(root, "GameTool", "Scripts", "Diagnostics", "Gateway", "inspect_gateway_failover_state.py");
         string defaults = defaultsFile.Text.Trim();
         string db = database.Text.Trim();
         string mysqlExe = mysql.Text.Trim();

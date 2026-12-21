@@ -9,12 +9,14 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using GameViewer.Core.Net;
+using GameViewer.Core.Config;
 using CommandLine = global::Core.Util.CommandLine;
 using ConfigLoader = global::Core.Util.ConfigLoader;
 
 namespace GameViewer.Core
 {
-    public sealed class ViewerConfig
+    // Read/write profile fields only; engine startup fields are not persisted here.
+    public class ViewerProfile
     {
         public string Host = "127.0.0.1";
         public int Port = 7000;
@@ -30,18 +32,44 @@ namespace GameViewer.Core
         public string GatewayDiscoveryWorld = "";
         public string PublicDataVersion = ""; // populated only after local client manifest verification
         public string DataDir = "GameData"; // XlsxConverter 출력(Hero/Monster/Skill/Status/HeroSkill/Block/Spawn .json) 폴더
-        public bool AdminTool = false;      // 관리(치트) 창을 독에 보인다. 서버의 AdminCommands 도 켜져 있어야 동작한다(GameViewer.json 의 "AdminTool": true, 또는 --admin)
-        public bool Auto = true;            // 입장하면 자동 전투(기본 켬. 끄려면 GameViewer.json 의 "Auto": false)
+        public bool AdminTool = false;      // 관리(치트) 창을 독에 보인다. 서버의 AdminCommands 도 켜져 있어야 동작한다(Config/GameViewer.json 의 "AdminTool": true, 또는 --admin)
+        public bool Auto = true;            // 입장하면 자동 전투(기본 켬. 끄려면 Config/GameViewer.json 의 "Auto": false)
         public bool SkipHeroSelect = false; // true 면 시작 화면의 영웅 선택을 건너뛰고 HeroId 로 바로 접속한다
-        public double PixelsPerUnit = 24;   // 화면 배율(월드 1 unit = N 픽셀)
-        public string Renderer = "gdi";     // 그리기 구현: "gdi"(GDI+, 기본) 또는 "skia"(SkiaSharp. 앱을 -p:UseSkia=true 로 빌드했을 때만 쓸 수 있다)
-        public double EntityScale = 1.45;   // 영웅/몬스터 그림 크기 배율(1 = sprites.json 의 height 그대로). 지형과 화면 배율은 그대로다
-        public int WindowWidth = 1490;
-        public int WindowHeight = 814;
         public int ConnectTimeoutMs = 3000;
         public int MoveIntervalMs = 120;    // 이동 요청 최소 간격
         [JsonIgnore] public bool HostPortExplicit = false;   // 명령행으로 --host/--port 를 줬는가(그러면 마지막으로 고른 서버를 쓰지 않는다)
         public List<ServerEntry> Servers = new List<ServerEntry>();     // 시작 화면에서 고를 서버 목록(비어 있으면 Host:Port 하나)
+
+    }
+
+    // Legacy input DTO: accepts old engine fields explicitly without writing them back.
+    public sealed class LegacyViewerProfile : ViewerProfile
+    {
+        public string Renderer;
+        public double? PixelsPerUnit;
+        public double? EntityScale;
+        public int? WindowWidth;
+        public int? WindowHeight;
+    }
+
+    public sealed class ViewerConfig : ViewerProfile
+    {
+        // Per-process effective startup values. EngineConfig is the persistent owner.
+        [JsonIgnore] public string Renderer = GraphicsSettings.DefaultRenderer;
+        [JsonIgnore] public double PixelsPerUnit = CameraSettings.DefaultPixelsPerUnit;
+        [JsonIgnore] public double EntityScale = GraphicsSettings.DefaultEntityScale;
+        [JsonIgnore] public int WindowWidth = DisplaySettings.DefaultWindowWidth;
+        [JsonIgnore] public int WindowHeight = DisplaySettings.DefaultWindowHeight;
+
+        private void ApplyEngineStartup()
+        {
+            var e = EngineConfig.Current;
+            Renderer = e.Graphics.Renderer;
+            EntityScale = e.Graphics.EntityScale;
+            PixelsPerUnit = e.Camera.PixelsPerUnit;
+            WindowWidth = e.Display.WindowWidth;
+            WindowHeight = e.Display.WindowHeight;
+        }
 
         /// <summary>시작 화면의 서버 목록. 설정의 목록에 지금 Host:Port 가 없으면(명령행으로 지정) "직접 지정" 으로 끝에 덧붙인다. 목록이 비면 Host:Port 하나.</summary>
         public List<ServerEntry> ServerEntries()
@@ -55,7 +83,7 @@ namespace GameViewer.Core
 
         public const string Usage =
 @"GameViewer.App.exe [옵션...]
-  --config <file>       JSON 설정 파일을 읽음 (명령행 옵션이 파일 값보다 우선)
+  --config <file>       JSON 설정 파일을 읽음 (기본 Config/GameViewer.json, 명령행 옵션이 우선)
   --dump-config <file>  기본값 설정 파일 템플릿을 저장하고 종료
   --host <addr>         Gateway 클라이언트 포트 주소 (기본 127.0.0.1)
   --port <n>            Gateway 클라이언트 포트 (기본 7000)
@@ -71,9 +99,10 @@ namespace GameViewer.Core
   --password <pw>       계정 비밀번호. --user 와 함께 주면 로그인 화면 없이 바로 로그인한다
   --admin               관리(치트) 창을 독에 보인다(서버 AdminCommands 도 켜져 있어야 함)
   --skip-select         시작 화면의 영웅 선택을 건너뛰고 --hero 영웅으로 바로 시작
-  --scale <n>           화면 배율 px/unit (기본 24)
-  --renderer <gdi|skia> 그리기 구현 (기본 gdi, skia 는 UseSkia 빌드에서만)
-  --width <n> --height <n>   창 크기
+  --scale <n>           실행 중 기본 화면 배율 px/unit (EngineSettings.Camera.PixelsPerUnit 덮어쓰기)
+  --renderer <gdi|skia> 실행 중 렌더러 (skia 는 UseSkia 빌드에서만)
+  --entity-scale <n>    실행 중 영웅/몬스터 스프라이트 배율 (0.5..3)
+  --width <n> --height <n>   실행 중 창 크기 (EngineSettings.Display 덮어쓰기)
   --help                도움말";
 
         /// <summary>args 를 해석한다. 오류면 null 과 메시지, 도움말/덤프면 exitNow=true.</summary>
@@ -91,7 +120,7 @@ namespace GameViewer.Core
             {
                 string file = cl.GetString("config");
                 if (file == null) { error = "--config needs a file"; return null; }
-                string e = c.LoadJson(file);
+                string e = c.LoadJson(ResolveProfilePath(file));
                 if (e != null) { error = e; return null; }
             }
 
@@ -102,6 +131,21 @@ namespace GameViewer.Core
                 File.WriteAllText(file, new ViewerConfig().ToJson(), new UTF8Encoding(true));
                 Console.WriteLine("saved: " + file); exitNow = true; return c;
             }
+
+            // 기본 설정은 실행 파일의 Config 폴더에만 둔다.
+            // --config를 명시한 경우 그 파일을 우선하고, 도움말/덤프는 위에서 종료한다.
+            if (!cl.Has("config"))
+            {
+                string defaultProfile = Path.Combine(AppContext.BaseDirectory, "Config", "GameViewer.json");
+                if (File.Exists(defaultProfile))
+                {
+                    string e = c.LoadJson(defaultProfile);
+                    if (e != null) { error = e; return null; }
+                }
+            }
+
+            // Engine snapshot first; explicit CLI overrides below affect only this process.
+            c.ApplyEngineStartup();
 
             try
             {
@@ -128,9 +172,17 @@ namespace GameViewer.Core
             if (cl.Has("scale"))
             {
                 string sv = cl.GetString("scale");
-                if (sv == null || !double.TryParse(sv, NumberStyles.Float, CultureInfo.InvariantCulture, out d) || d < 2 || d > 80)
+                if (sv == null || !double.TryParse(sv, NumberStyles.Float, CultureInfo.InvariantCulture, out d) || !double.IsFinite(d) || d < 2 || d > 80)
                 { error = "--scale must be 2..80"; return null; }
                 c.PixelsPerUnit = d;
+            }
+
+            if (cl.Has("entity-scale"))
+            {
+                string sv = cl.GetString("entity-scale");
+                if (sv == null || !double.TryParse(sv, NumberStyles.Float, CultureInfo.InvariantCulture, out d) || !double.IsFinite(d) || d < .5 || d > 3)
+                { error = "--entity-scale must be 0.5..3"; return null; }
+                c.EntityScale = d;
             }
 
             if (cl.Has("renderer"))
@@ -143,6 +195,22 @@ namespace GameViewer.Core
 
             foreach (string u in cl.Unknown()) { error = "unknown option: " + (u.Length == 1 ? "-" : "--") + u; return null; }
             return c;
+        }
+
+        // 기존 바로가기의 --config GameViewer.Direct.json 등도 이동 후 계속 동작한다.
+        // 명시한 실제 파일 경로가 존재하면 기존 의미를 유지하고, 없는 경우 두 표준 이름만
+        // 실행 폴더 Config에서 찾는다. 임의의 사용자 설정 경로로 대체하지 않는다.
+        private static string ResolveProfilePath(string path)
+        {
+            if (File.Exists(path) || Path.IsPathRooted(path)) return path;
+            string normalized = path.Replace('\\', '/');
+            foreach (string profile in new[] { "GameViewer.json", "GameViewer.Direct.json" })
+            {
+                if (string.Equals(normalized, profile, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(normalized, "Config/" + profile, StringComparison.OrdinalIgnoreCase))
+                    return Path.Combine(AppContext.BaseDirectory, "Config", profile);
+            }
+            return path;
         }
 
         private static bool Text(CommandLine cl, string name, out string value, ref string error)
@@ -166,22 +234,20 @@ namespace GameViewer.Core
         {
             try
             {
-                ViewerConfig f = ConfigLoader.Load<ViewerConfig>(path);
+                LegacyViewerProfile f = ConfigLoader.Load<LegacyViewerProfile>(path);
                 List<ServerEntry> servers = f.Servers ?? new List<ServerEntry>();
                 foreach (ServerEntry e in servers)
                     if (e == null || string.IsNullOrEmpty(e.Host) || e.Port < 1 || e.Port > 65535) return path + ": Servers entry needs Host and Port 1..65535";
                 foreach (ServerEntry e in servers) if (string.IsNullOrEmpty(e.Name)) e.Name = e.Host + ":" + e.Port;
                 if (string.IsNullOrEmpty(f.Host)) return path + ": Host is empty";
                 if (f.Port < 1 || f.Port > 65535) return path + ": Port out of range";
-                if (f.PixelsPerUnit < 2 || f.PixelsPerUnit > 80) return path + ": PixelsPerUnit must be 2..80";
-                if (f.EntityScale < 0.5 || f.EntityScale > 3) return path + ": EntityScale must be 0.5..3";
-                if (f.WindowWidth < 320 || f.WindowHeight < 240) return path + ": window too small";
+                string legacyError = EngineConfig.AdoptLegacyStartup(f.Renderer, f.PixelsPerUnit, f.EntityScale, f.WindowWidth, f.WindowHeight);
+                if (legacyError != null) return path + ": " + legacyError;
+                ApplyEngineStartup();
 
                 GatewayDiscoveryOrigin = f.GatewayDiscoveryOrigin ?? ""; GatewayDiscoveryWorld = f.GatewayDiscoveryWorld ?? "";
                 Host = f.Host; Port = f.Port; CharId = f.CharId; MultiInstance = f.MultiInstance; UseAccount = f.UseAccount;
                 ZoneId = f.ZoneId == 0 || f.ZoneId == 0x7FFF0000u ? 1u : f.ZoneId; HeroId = f.HeroId; DataDir = f.DataDir ?? DataDir; Auto = f.Auto; AdminTool = f.AdminTool; SkipHeroSelect = f.SkipHeroSelect;
-                Renderer = string.Equals(f.Renderer, "skia", StringComparison.OrdinalIgnoreCase) ? "skia" : "gdi";
-                PixelsPerUnit = f.PixelsPerUnit; EntityScale = f.EntityScale; WindowWidth = f.WindowWidth; WindowHeight = f.WindowHeight;
                 ConnectTimeoutMs = f.ConnectTimeoutMs; MoveIntervalMs = f.MoveIntervalMs; Servers = servers;
                 return null;
             }
@@ -196,7 +262,7 @@ namespace GameViewer.Core
             Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,   // 한글 서버 이름을 그대로 쓴다
         };
 
-        /// <summary>설정 파일 내용(LoadJson 이 읽는 형식).</summary>
+        /// <summary>프로필 설정 내용. [JsonIgnore] 실행 엔진 값은 덤프에서 제외된다.</summary>
         public string ToJson() { return JsonSerializer.Serialize(this, WriteOptions) + Environment.NewLine; }
     }
 }

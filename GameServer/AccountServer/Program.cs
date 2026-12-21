@@ -1,5 +1,6 @@
 ﻿using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Core.Util;
 using Game.Persistence;
 using Game.Persistence.MySql;
@@ -101,4 +102,46 @@ app.MapPost("/auth/{operation}", async (string operation, RemoteAuthRequest requ
     finally { directGate.Release(); }
 });
 Game.AccountServer.RedisWorldDirectory.Map(app, builder.Configuration);
+// A per-launch receipt is written only after ASP.NET Core has completed its normal shutdown.
+// This confirms host shutdown, not independent database durability.
+string? shutdownStatusPath = null;
+for (int i = 0; i < args.Length; i++)
+{
+    const string option = "--shutdown-status-file";
+    if (args[i].StartsWith(option + "=", StringComparison.Ordinal))
+        shutdownStatusPath = args[i][(option.Length + 1)..].Trim('"');
+    else if (args[i] == option && i + 1 < args.Length)
+        shutdownStatusPath = args[++i];
+}
+var shutdownRequested = false;
+var shutdownCompleted = false;
+app.Lifetime.ApplicationStopping.Register(() => shutdownRequested = true);
+app.Lifetime.ApplicationStopped.Register(() => shutdownCompleted = true);
 app.Run();
+if (!string.IsNullOrWhiteSpace(shutdownStatusPath) && shutdownRequested && shutdownCompleted)
+{
+    try
+    {
+        string fullPath = Path.GetFullPath(shutdownStatusPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        string temporary = fullPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                processId = Environment.ProcessId,
+                completedUtc = DateTimeOffset.UtcNow,
+                exitCode = 0,
+                hooks = new[] { new { name = "server-stop", outcome = "Completed", elapsedMs = 0, error = (string?)null } }
+            }));
+            File.Move(temporary, fullPath, true);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"[Shutdown] Failed to write AccountServer receipt: {ex}");
+        Environment.ExitCode = 1;
+    }
+}

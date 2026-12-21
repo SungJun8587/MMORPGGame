@@ -1,1 +1,0 @@
-ZR21AP baseline. Rebuild two road corridors, retain green terrain correction pixels. Visual review required in game. No collision or landscape metadata changes. Color-based separation is approximate. Do not run the old generator directly over this layer.

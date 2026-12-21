@@ -1,7 +1,8 @@
-
 {
   "Version": 1,
   "Graphics": {
+    "Renderer": "gdi",
+    "EntityScale": 1.45,
     "Enable3D": true,
     "Enable3DZone": true,
     "EnableGpuGroundRendering": true,
@@ -24,9 +25,12 @@
     "EnableHqLight": false,
     "EnableHqShadows": false,
     "HqAnisotropy": 8,
-    "EnableAsyncMonsterReadback": true
+    "EnableAsyncMonsterReadback": true,
+    "HeroScaleMultiplier": 1.15,
+    "PetScaleMultiplier": 1.15
   },
   "Camera": {
+    "PixelsPerUnit": 24,
     "Pitch": null,
     "Fov": null
   },
@@ -36,5 +40,9 @@
   },
   "Diagnostics": {
     "EnablePerformanceLog": true
+  },
+  "Display": {
+    "WindowWidth": 1490,
+    "WindowHeight": 814
   }
 }

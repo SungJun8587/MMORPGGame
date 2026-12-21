@@ -1,14 +1,13 @@
 ﻿<Project>
   <PropertyGroup>
     <ClientDataSource Condition="'$(ClientDataSource)' == ''">$(MSBuildThisFileDirectory)../../GameData</ClientDataSource>
-    <!-- Legacy policy location; script helpers have moved to GameTool/Scripts/Data. -->
-    <ClientDataTools>$(MSBuildThisFileDirectory)../../Tools</ClientDataTools>
-    <ClientDataScripts>$(MSBuildThisFileDirectory)../../GameTool/Scripts/Data</ClientDataScripts>
+    <!-- Client data helpers are maintained under GameTool/Scripts/Client/Data. -->
+    <ClientDataScripts>$(MSBuildThisFileDirectory)../../GameTool/Scripts/Client/Data</ClientDataScripts>
     <ClientDataSyncScript>$(ClientDataScripts)/Sync/Sync-ClientData.py</ClientDataSyncScript>
     <ClientDataCacheScript>$(ClientDataScripts)/Cache/Cache-ClientData.py</ClientDataCacheScript>
     <ClientDataExportScript>$(ClientDataScripts)/Export/Export-ClientData.py</ClientDataExportScript>
     <ClientDataPolicyJson>$(ClientDataScripts)/Export/ClientDataPolicy.json</ClientDataPolicyJson>
-    <ClientDataManifestScript>$(ClientDataScripts)/Manifest/GameDataManifest.py</ClientDataManifestScript>
+    <ClientDataManifestScript>$(ClientDataScripts)/Manifest/manage_game_data_manifest.py</ClientDataManifestScript>
     <ClientDataPythonArgs Condition="'$(ClientDataPythonArgs)' == ''"></ClientDataPythonArgs>
     <!-- The public-data pipeline checks content, not just timestamps.
          Keep VS from bypassing it unless the developer explicitly opts in. -->
@@ -20,8 +19,8 @@
     <UpToDateCheckInput Include="$(ClientDataPolicyJson);$(ClientDataManifestScript);$(ClientDataExportScript);$(ClientDataCacheScript);$(ClientDataSyncScript)" />
   </ItemGroup>
   <Target Name="GeneratePublicClientData" Condition="'$(DesignTimeBuild)' != 'true'">
-    <Error Condition="!Exists('$(ClientDataSyncScript)')" Text="Client data sync helper missing." />
-    <Error Condition="!Exists('$(ClientDataCacheScript)')" Text="Client data cache helper missing." />
+    <Error Condition="!Exists('$(ClientDataSyncScript)')" Text="Client data sync helper missing: $(ClientDataSyncScript)" />
+    <Error Condition="!Exists('$(ClientDataCacheScript)')" Text="Client data cache helper missing: $(ClientDataCacheScript)" />
     <Error Condition="!Exists('$(ClientDataExportScript)')" Text="Client data exporter missing: $(ClientDataExportScript)" />
     <Error Condition="!Exists('$(ClientDataPolicyJson)')" Text="Client data policy missing: $(ClientDataPolicyJson)" />
     <Error Condition="!Exists('$(ClientDataManifestScript)')" Text="Client data manifest module missing: $(ClientDataManifestScript)" />

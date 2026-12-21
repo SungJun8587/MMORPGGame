@@ -1,4 +1,4 @@
-﻿// 자동 생성: tools/make_zones.py. 고치지 말 것.
+﻿// 자동 생성: 제작 스크립트(보관본: make_zones.py). 고치지 말 것.
 namespace GameViewer.Core.Logic
 {
     public static class ZonePools

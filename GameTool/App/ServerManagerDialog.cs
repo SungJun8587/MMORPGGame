@@ -4,13 +4,15 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Net.Sockets;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Game.Tool;
 
 /// <summary>GT07: manages only processes launched by this dialog. Existing servers are never terminated.</summary>
-internal sealed class ServerManagerDialog : Form
+internal sealed partial class ServerManagerDialog : Form
 {
     private readonly string projectRoot;
     private readonly DataGridView grid = new() { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false };
@@ -19,7 +21,25 @@ internal sealed class ServerManagerDialog : Form
     private readonly ComboBox configuration = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 95 };
     private readonly Dictionary<string, Process> owned = new(StringComparer.OrdinalIgnoreCase);
     private readonly System.Windows.Forms.Timer refresh = new() { Interval = 1500 };
+    private readonly Dictionary<string, string> logPaths = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, long> logOffsets = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> errorCounts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly TextBox logOutput = new() { Dock = DockStyle.Fill, ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Both, WordWrap = false };
+    private readonly Label logSummary = new() { AutoSize = true, Text = "로그 파일을 선택하면 최근 오류를 집계합니다." };
+    private string? logSelection;
     private bool closing;
+    private bool sequenceBusy;
+    private bool restartBusy;
+    private readonly NumericUpDown shutdownTimeout = new() { Minimum = 5, Maximum = 120, Value = 30, Width = 62 };
+    private readonly Button restartSequence = new() { Text = "관리 서버 안전 재시작", AutoSize = true };
+    private readonly Button startSequence = new() { Text = "Account → Gateway → Zone 순차 시작", AutoSize = true };
+    private readonly HashSet<string> previouslyRunning = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> expectedStops = new(StringComparer.OrdinalIgnoreCase);
+    private readonly NumericUpDown accountPort = new() { Minimum = 0, Maximum = 65535, Width = 68 };
+    private readonly NumericUpDown gatewayPort = new() { Minimum = 0, Maximum = 65535, Width = 68 };
+    private readonly NumericUpDown zonePort = new() { Minimum = 0, Maximum = 65535, Width = 68 };
+    private readonly Button clearCrashHold = new() { Text = "장애 재시작 차단 해제", AutoSize = true };
+    private readonly Button refreshNow = new() { Text = "전체 프로세스 상태 새로고침", AutoSize = true };
 
     public ServerManagerDialog(string gameData)
     {
@@ -32,16 +52,41 @@ internal sealed class ServerManagerDialog : Form
         var start = new Button { Text = "선택 서버 실행", AutoSize = true };
         var stop = new Button { Text = "선택 서버 종료", AutoSize = true };
         var stopAll = new Button { Text = "이 창에서 실행한 서버 전체 종료", AutoSize = true };
+        var chooseLog = new Button { Text = "선택 서버 로그 파일 지정", AutoSize = true };
+        var clearLog = new Button { Text = "로그 표시 지우기", AutoSize = true };
+        var logBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, Padding = new Padding(8, 4, 8, 4), AutoScroll = true };
+        logBar.Controls.Add(chooseLog); logBar.Controls.Add(clearLog); logBar.Controls.Add(logSummary);
+        chooseLog.Click += (_, _) => ChooseLogFile();
+        clearLog.Click += (_, _) => logOutput.Clear();
+        grid.SelectionChanged += (_, _) => ShowSelectedLog();
+        var healthBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, Padding = new Padding(8, 4, 8, 4), AutoScroll = true };
+        healthBar.Controls.Add(new Label { Text = "TCP 점검 포트 (0=미설정): Account", AutoSize = true, Padding = new Padding(0, 5, 0, 0) });
+        healthBar.Controls.Add(accountPort);
+        healthBar.Controls.Add(new Label { Text = "Gateway", AutoSize = true, Padding = new Padding(4, 5, 0, 0) });
+        healthBar.Controls.Add(gatewayPort);
+        healthBar.Controls.Add(new Label { Text = "Zone", AutoSize = true, Padding = new Padding(4, 5, 0, 0) });
+        healthBar.Controls.Add(zonePort);
+        var checkHealth = new Button { Text = "TCP 연결 확인", AutoSize = true };
+        healthBar.Controls.Add(checkHealth);
+        checkHealth.Click += async (_, _) => await CheckHealthAsync();
         bar.Controls.Add(new Label { Text = "구성", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
         bar.Controls.Add(configuration);
+        bar.Controls.Add(new Label { Text = "종료 대기(초)", AutoSize = true, Padding = new Padding(4, 6, 0, 0) });
+        bar.Controls.Add(shutdownTimeout);
         bar.Controls.Add(new Label { Text = "Zone", AutoSize = true, Padding = new Padding(8, 6, 0, 0) });
-        bar.Controls.Add(zone); bar.Controls.Add(scan); bar.Controls.Add(start); bar.Controls.Add(stop); bar.Controls.Add(stopAll);
+        bar.Controls.Add(zone); bar.Controls.Add(clearCrashHold); bar.Controls.Add(scan); bar.Controls.Add(refreshNow); bar.Controls.Add(startSequence); bar.Controls.Add(restartSequence); bar.Controls.Add(start); bar.Controls.Add(stop); bar.Controls.Add(stopAll);
         var gatewayAudit = new Button { Text = "Gateway 장애 복구 진단 (읽기 전용)", AutoSize = true };
         bar.Controls.Add(gatewayAudit);
         var packageManager = new Button { Text = "서버 패키지 생성·검증", AutoSize = true };
         bar.Controls.Add(packageManager);
         var operationsAudit = new Button { Text = "GameTool 운영 통합 검사", AutoSize = true };
         bar.Controls.Add(operationsAudit);
+        var shutdownHistory = new Button { Text = "서버 종료 이력", AutoSize = true };
+        bar.Controls.Add(shutdownHistory);
+        var operationsDashboard = new Button { Text = "서버 통합 관제", AutoSize = true };
+        bar.Controls.Add(operationsDashboard);
+        operationsDashboard.Click += (_, _) => ShowOperationsDashboard();
+        shutdownHistory.Click += (_, _) => ShowShutdownHistory();
         operationsAudit.Click += (_, _) =>
         {
             if (projectRoot.Length == 0) { MessageBox.Show(this, "프로젝트 루트를 찾지 못했습니다."); return; }
@@ -61,18 +106,40 @@ internal sealed class ServerManagerDialog : Form
             dialog.ShowDialog(this);
         };
         grid.Columns.Add("Name", "서버"); grid.Columns.Add("Path", "실행 파일"); grid.Columns.Add("State", "이 창에서 실행한 프로세스");
-        grid.Columns["Name"]!.FillWeight = 24; grid.Columns["Path"]!.FillWeight = 62; grid.Columns["State"]!.FillWeight = 24;
+        grid.Columns.Add("Observed", "전체 실행 상태 (읽기 전용)");
+        grid.Columns.Add("Health", "TCP 점검");
+        grid.Columns.Add("Cpu", "CPU (%)"); grid.Columns.Add("Memory", "메모리 (MB)");
+        grid.Columns["Name"]!.FillWeight = 18; grid.Columns["Path"]!.FillWeight = 48; grid.Columns["State"]!.FillWeight = 24; grid.Columns["Observed"]!.FillWeight = 28; grid.Columns["Health"]!.FillWeight = 18; grid.Columns["Cpu"]!.FillWeight = 12; grid.Columns["Memory"]!.FillWeight = 15;
         var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterDistance = 320 };
-        split.Panel1.Controls.Add(grid); split.Panel2.Controls.Add(output);
-        var header = new Label { Dock = DockStyle.Top, Height = 46, Padding = new Padding(10), Text = "다른 곳에서 실행한 서버는 종료하지 않습니다. 실행 전 서버 설정과 포트 충돌을 확인하세요." };
-        Controls.Add(split); Controls.Add(header); Controls.Add(bar);
+        split.Panel1.Controls.Add(grid);
+        var logTabs = new TabControl { Dock = DockStyle.Fill };
+        var operationsTab = new TabPage("운영 로그");
+        var serverLogTab = new TabPage("서버 파일 로그 (읽기 전용)");
+        operationsTab.Controls.Add(output);
+        serverLogTab.Controls.Add(logOutput);
+        logTabs.TabPages.Add(operationsTab);
+        logTabs.TabPages.Add(serverLogTab);
+        split.Panel2.Controls.Add(logTabs);
+        var header = new Label { Dock = DockStyle.Top, Height = 46, Padding = new Padding(10), Text = "전체 실행 상태는 실행 파일 경로 기준 조회 전용입니다. Zone ID는 구별할 수 없습니다. 이 창에서 실행한 서버만 종료할 수 있습니다." };
+        Controls.Add(split); Controls.Add(header); Controls.Add(logBar); Controls.Add(healthBar); Controls.Add(bar);
+        clearCrashHold.Click += (_, _) => AcknowledgeCrashHold();
         scan.Click += (_, _) => Scan();
+        refreshNow.Click += (_, _) => UpdateStates();
         configuration.SelectedIndexChanged += (_, _) => Scan();
         zone.ValueChanged += (_, _) => Scan();
         start.Click += (_, _) => StartSelected();
+        startSequence.Click += async (_, _) => await StartSequenceAsync();
+        restartSequence.Click += async (_, _) => await RestartSequenceAsync();
         stop.Click += async (_, _) => await StopSelectedAsync();
         stopAll.Click += async (_, _) => await StopAllAsync();
-        refresh.Tick += (_, _) => UpdateStates(); refresh.Start();
+        refresh.Tick += async (_, _) =>
+        {
+            UpdateStates();
+            PollLogFiles();
+            if ((DateTime.UtcNow - lastHealthCheck).TotalSeconds >= 6)
+                await CheckHealthAsync();
+        };
+        refresh.Start();
         FormClosing += (_, e) =>
         {
             if (owned.Values.Any(p => !HasExited(p)))
@@ -82,7 +149,75 @@ internal sealed class ServerManagerDialog : Form
             }
             closing = true; refresh.Stop();
         };
+        LoadCrashHolds();
         Scan();
+    }
+
+    private void ChooseLogFile()
+    {
+        var key = SelectedKey();
+        if (key == null) { MessageBox.Show(this, "서버를 먼저 선택하세요."); return; }
+        using var dialog = new OpenFileDialog { Title = $"{key} 로그 파일 선택", Filter = "로그 파일 (*.log;*.txt)|*.log;*.txt|모든 파일 (*.*)|*.*", CheckFileExists = true };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        logPaths[key] = dialog.FileName;
+        logOffsets[key] = 0;
+        errorCounts[key] = 0;
+        logSelection = key;
+        logOutput.Clear();
+        PollLogFiles();
+    }
+
+    private void ShowSelectedLog()
+    {
+        var key = SelectedKey();
+        if (key == logSelection) return;
+        logSelection = key;
+        logOutput.Clear();
+        if (key != null && logPaths.TryGetValue(key, out var path))
+            logOutput.AppendText($"연결된 로그: {path}{Environment.NewLine}새로 기록되는 내용만 표시합니다.{Environment.NewLine}");
+        UpdateLogSummary();
+    }
+
+    // Read only newly appended UTF-8 log bytes. Limit reads per tick to avoid UI stalls.
+    private void PollLogFiles()
+    {
+        foreach (var entry in logPaths.ToArray())
+        {
+            try
+            {
+                using var stream = new FileStream(entry.Value, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                long offset = logOffsets.GetValueOrDefault(entry.Key);
+                if (stream.Length < offset) { offset = 0; errorCounts[entry.Key] = 0; }
+                if (stream.Length - offset > 256 * 1024) offset = stream.Length - 256 * 1024;
+                stream.Position = offset;
+                using var reader = new StreamReader(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+                string text = reader.ReadToEnd();
+                logOffsets[entry.Key] = stream.Position;
+                if (text.Length == 0) continue;
+                int errors = text.Split('\n').Count(line => line.Contains("ERROR", StringComparison.OrdinalIgnoreCase)
+                    || line.Contains("FATAL", StringComparison.OrdinalIgnoreCase)
+                    || line.Contains("Exception", StringComparison.OrdinalIgnoreCase));
+                errorCounts[entry.Key] = errorCounts.GetValueOrDefault(entry.Key) + errors;
+                if (entry.Key == logSelection)
+                {
+                    logOutput.AppendText(text);
+                    if (logOutput.TextLength > 200000) logOutput.Text = logOutput.Text[^100000..];
+                    logOutput.SelectionStart = logOutput.TextLength;
+                    logOutput.ScrollToCaret();
+                }
+            }
+            catch (IOException) { /* log rotation or temporary lock; retry next tick */ }
+            catch (UnauthorizedAccessException) { /* inaccessible file; do not interrupt monitoring */ }
+        }
+        UpdateLogSummary();
+    }
+
+    private void UpdateLogSummary()
+    {
+        var key = logSelection;
+        logSummary.Text = key == null ? "서버를 선택하세요" :
+            !logPaths.ContainsKey(key) ? $"{key}: 로그 파일 미지정" :
+            $"{key}: 오류 후보 {errorCounts.GetValueOrDefault(key)}줄 (파일 지정 이후)";
     }
 
     private static string? FindRoot(string gameData)
@@ -116,7 +251,7 @@ internal sealed class ServerManagerDialog : Form
         foreach (var server in new[] { "Account", "Gateway", "Zone" })
         {
             var key = Key(server);
-            int index = grid.Rows.Add(key, Executable(server), "-");
+            int index = grid.Rows.Add(key, Executable(server), "-", "-");
             if (key == selected) grid.Rows[index].Selected = true;
         }
         UpdateStates();
@@ -125,10 +260,30 @@ internal sealed class ServerManagerDialog : Form
 
     private void UpdateStates()
     {
+        Dictionary<string, List<(int Pid, double Cpu, double MemoryMb)>> observed;
+        try { observed = GetObservedProcesses(); }
+        catch (Exception ex) { Log($"프로세스 상태 조회 실패: {ex.Message}"); return; }
         foreach (DataGridViewRow row in grid.Rows)
         {
             var key = row.Cells[0].Value?.ToString() ?? "";
             row.Cells[2].Value = owned.TryGetValue(key, out var process) ? (HasExited(process) ? "종료됨" : $"실행 중 (PID {process.Id})") : "관리 대상 아님";
+            var path = row.Cells[1].Value?.ToString() ?? "";
+            row.Cells[3].Value = observed.TryGetValue(path, out var metrics) ? $"실행 중: {string.Join(", ", metrics.Select(x => x.Pid))}" : "확인된 프로세스 없음";
+            bool running = metrics != null && metrics.Count > 0;
+            if (owned.TryGetValue(key, out var ownedProcess) && HasExited(ownedProcess) && previouslyRunning.Contains(key) && !expectedStops.Contains(key))
+            {
+                RecordUnexpectedExit(key, ownedProcess);
+                Log($"경고: {key} (PID {ownedProcess.Id}) 프로세스가 예기치 않게 종료되었습니다. 수동 확인 전 재시작을 차단합니다.");
+                previouslyRunning.Remove(key);
+            }
+            else if (owned.TryGetValue(key, out ownedProcess) && !HasExited(ownedProcess))
+            {
+                previouslyRunning.Add(key);
+            }
+            if (!running) row.Cells[4].Value = "프로세스 없음";
+            else if (GetHealthPort(key) == 0) row.Cells[4].Value = "포트 미설정";
+            row.Cells[5].Value = metrics != null && metrics.Count > 0 ? $"{metrics.Sum(x => x.Cpu):F1}" : "-";
+            row.Cells[6].Value = metrics != null && metrics.Count > 0 ? $"{metrics.Sum(x => x.MemoryMb):F1}" : "-";
         }
     }
     private static bool HasExited(Process p) { try { return p.HasExited; } catch { return true; } }
@@ -139,49 +294,4 @@ internal sealed class ServerManagerDialog : Form
         output.AppendText($"[{DateTime.Now:HH:mm:ss}] {line}{Environment.NewLine}");
     }
     private string? SelectedKey() => grid.SelectedRows.Count == 0 ? null : grid.SelectedRows[0].Cells[0].Value?.ToString();
-    private void StartSelected()
-    {
-        string? key = SelectedKey(); if (key == null) { MessageBox.Show(this, "서버를 선택하세요."); return; }
-        if (owned.TryGetValue(key, out var existing) && !HasExited(existing)) { Log($"이미 실행 중: {key}"); return; }
-        string server = key.StartsWith("Zone ", StringComparison.Ordinal) ? "Zone" : key;
-        string path = Executable(server);
-        if (!File.Exists(path)) { MessageBox.Show(this, $"Release/Debug 실행 파일을 찾을 수 없습니다. 먼저 서버를 빌드하세요.\n{path}"); return; }
-        try
-        {
-            var info = new ProcessStartInfo(path) { WorkingDirectory = Path.GetDirectoryName(path)!, UseShellExecute = true };
-            // Zone command-line parameters vary by server version. Avoid inventing a zone argument.
-            if (server == "Zone")
-            {
-                MessageBox.Show(this, "ZoneServer 실행 인수는 프로젝트 설정에 따라 다릅니다. GT07에서는 임의 인수를 전달하지 않습니다. Zone ID와 서버 설정을 확인하세요.", "Zone 실행 안내", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            var process = Process.Start(info) ?? throw new InvalidOperationException("프로세스 시작 실패");
-            owned[key] = process; Log($"실행: {key}, PID={process.Id}, {path}"); UpdateStates();
-        }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "서버 실행 오류", MessageBoxButtons.OK, MessageBoxIcon.Error); }
-    }
-    private async Task StopSelectedAsync()
-    {
-        var key = SelectedKey(); if (key == null || !owned.TryGetValue(key, out var p) || HasExited(p)) { Log("선택한 서버는 이 창에서 실행한 프로세스가 아닙니다."); return; }
-        if (MessageBox.Show(this, $"{key} (PID {p.Id}) 종료를 요청하시겠습니까? 저장되지 않은 데이터가 손실될 수 있습니다.", "종료 확인", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-        await StopAsync(key, p); UpdateStates();
-    }
-    private async Task StopAllAsync()
-    {
-        var live = owned.Where(x => !HasExited(x.Value)).ToArray();
-        if (live.Length == 0) { Log("이 창에서 실행한 서버가 없습니다."); return; }
-        if (MessageBox.Show(this, $"이 창에서 실행한 {live.Length}개 서버의 종료를 요청하시겠습니까?", "일괄 종료 확인", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-        foreach (var entry in live.Reverse()) await StopAsync(entry.Key, entry.Value);
-        UpdateStates();
-    }
-    private async Task StopAsync(string key, Process p)
-    {
-        try
-        {
-            if (HasExited(p)) return;
-            if (!p.CloseMainWindow()) { Log($"{key}: 정상 종료 신호를 보낼 콘솔 창을 찾지 못했습니다. 강제 종료하지 않았습니다."); return; }
-            if (await Task.Run(() => p.WaitForExit(5000))) Log($"{key}: 정상 종료됨");
-            else Log($"{key}: 5초 내 종료되지 않았습니다. 강제 종료하지 않았습니다.");
-        }
-        catch (Exception ex) { Log($"{key}: 종료 실패: {ex.Message}"); }
-    }
 }

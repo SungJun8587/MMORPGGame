@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Diagnostics;
 using System.Windows.Forms;
+using GameTool.App;
 namespace Game.Tool;
 internal sealed class ToolHome : Form
 {
@@ -112,6 +113,8 @@ internal sealed class ToolHome : Form
         Add("이미지 인벤토리", () => { try { using var dialog = new ImageInventoryDialog(data.Text); dialog.ShowDialog(this); } catch(Exception ex) { MessageBox.Show(this,ex.Message); } });
         Add("Asset Audit Dashboard", () => { try { using var dialog = new AssetAuditDashboard(data.Text); dialog.ShowDialog(this); } catch(Exception ex) { MessageBox.Show(this,ex.Message); } });
         Add("리소스 안전 정리", () => { using var dialog = new ResourceCleanupDialog(data.Text); dialog.ShowDialog(this); });
+        Add("스크립트 중복·참조 검사", () => { using var dialog = new ScriptAuditDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("맵·아틀라스 정리 검사", () => { using var dialog = new ScriptOperationsDialog(FindRepositoryRoot(), false); dialog.ShowDialog(this); }, requiresGameData: false);
         Group("검증 및 안전");
         Add("충돌 / 이동 영역 검토", () => { if(maps.SelectedItem is string file) { using var dialog = new NavigationReviewDialog(data.Text, file); dialog.ShowDialog(this); } });
         Add("경로 미리보기", () => { using var d = new RoutePreviewDialog(data.Text, SelectedMap()); d.ShowDialog(this); });
@@ -132,8 +135,12 @@ internal sealed class ToolHome : Form
         Add("클라이언트 프레임 분석", () => { using var dialog = new ClientFrameAnalysisDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
         Group("서버 관리");
         Add("서버 관리 대시보드", () => { using var d = new ServerManagerDialog(data.Text); d.ShowDialog(this); });
+        Add("계정 서버 스택 시작", () => { using var dialog = new AccountStackStartDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("로컬 게임 프로세스 종료", () => { using var dialog = new LocalProcessStopDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("전체 서버 배포", () => { using var dialog = new ScriptOperationsDialog(FindRepositoryRoot(), true); dialog.ShowDialog(this); }, requiresGameData: false);
         Add("GameTool 운영 통합 검사", () => { using var dialog = new GameToolOperationsAuditDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
         Group("빌드 및 배포");
+        Add("GameViewer 런처 패키지 배포", () => { using var dialog = new LauncherPublishDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
         Add("패치 내보내기", () => { using var d = new PatchExportDialog(); d.ShowDialog(this); }, requiresGameData: false);
         Add("뷰어 실행", () => { using var d = new ViewerLaunchDialog(data.Text, maps.SelectedItem as string); d.ShowDialog(this); });
         Add("Release 빌드 관리", () => { using var dialog = new ReleaseBuildDialog(data.Text); dialog.ShowDialog(this); });

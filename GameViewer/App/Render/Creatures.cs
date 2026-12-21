@@ -68,16 +68,20 @@ namespace GameViewer.App.Render
             };
         }
 
+        internal static float HeroVisualMultiplier(Entity e) => e.IsPlayer && !e.IsMonster
+            ? GameViewer.Core.Config.GraphicsSettings.ActorScale(GameViewer.Core.Config.EngineConfig.Current.Graphics.HeroScaleMultiplier) : 1f;
+
         public static Look LookOf(Entity e)
         {
             Look look = LookOf(e.IsMonster, e.TemplateId);
+            float heroScale = HeroVisualMultiplier(e);
             // World 3D heroes only. Keep selection/login previews and monsters unchanged.
             if (e.IsPlayer && !e.IsMonster && MonsterModels.Get(false, e.TemplateId) != null)
                 {
                 float scale = ZoneTheme.CurrentZoneId == 1 ? 1.90f * GameViewer.Core.Config.CameraSettings.VisualMultiplier(GameViewer.Core.Config.EngineConfig.Current.Camera.Zone1HeroMultiplier, 1.368421f) : 1.15f;
-                return new Look(look.HalfW * scale, look.H * scale);
+                return new Look(look.HalfW * scale * heroScale, look.H * scale * heroScale);
             }
-            float monsterScale = MonsterVisualScale(e);
+            float monsterScale = MonsterVisualScale(e) * heroScale;
             return new Look(look.HalfW * monsterScale, look.H * monsterScale);
         }
 
@@ -151,7 +155,8 @@ namespace GameViewer.App.Render
             if (e.Dead) frame = FrameIdle;
 
             bool left = e.FaceX < -0.05f;
-            float monsterScale = MonsterVisualScale(e);
+            float heroScale = HeroVisualMultiplier(e);
+            float monsterScale = MonsterVisualScale(e) * heroScale;
             float ppuQ = QuantizePpu(v.Scale * monsterScale);
             int dir = 0;
             bool walkAnim = false;
@@ -196,7 +201,7 @@ namespace GameViewer.App.Render
                 }
             }
 
-            Look ext = asset != null ? asset.Extent : (monster ? LookOf(true, tpl) : look);       // 비트맵은 모든 자세가 들어가는 크기
+            Look ext = asset != null ? asset.Extent : (monster ? LookOf(true, tpl) : new Look(look.HalfW / heroScale, look.H / heroScale));       // 비트맵은 모든 자세가 들어가는 크기
             int w = (int)Math.Ceiling((ext.HalfW + 0.25f) * 2 * ppuQ), h = (int)Math.Ceiling((ext.H + PadTop + PadBottom) * ppuQ);
             float ax = w / 2f, ay = h - PadBottom * ppuQ;
             long key = ((monster ? 1L : 0L) << 40) | ((long)(tpl & 0xFF) << 32) | ((long)frame << 24) | ((left ? 1L : 0L) << 20) | (long)(ppuQ * 2);
@@ -225,14 +230,14 @@ namespace GameViewer.App.Render
                     g.TranslateTransform(sx, sy - hop * (float)v.Scale);
                     g.ScaleTransform(1f, sq);
                     g.InterpolationMode = InterpolationMode.HighQualityBilinear;
-                    DrawWeapon(g, asset, dir, weaponPose, weaponPose == 0 && walkAnim ? frame - 1 : -1, idleK, (float)(v.Scale * asset.Scale), true);
+                    DrawWeapon(g, asset, dir, weaponPose, weaponPose == 0 && walkAnim ? frame - 1 : -1, idleK, (float)(v.Scale * asset.Scale * heroScale), true);
                     g.Restore(gs);
                     Blit(g, en.Bmp, sx - ax * k, dy, w * k, dh);
                     gs = g.Save();
                     g.TranslateTransform(sx, sy - hop * (float)v.Scale);
                     g.ScaleTransform(1f, sq);
                     g.InterpolationMode = InterpolationMode.HighQualityBilinear;
-                    DrawWeapon(g, asset, dir, weaponPose, weaponPose == 0 && walkAnim ? frame - 1 : -1, idleK, (float)(v.Scale * asset.Scale), false);
+                    DrawWeapon(g, asset, dir, weaponPose, weaponPose == 0 && walkAnim ? frame - 1 : -1, idleK, (float)(v.Scale * asset.Scale * heroScale), false);
                     g.Restore(gs);
                     return;
                 }

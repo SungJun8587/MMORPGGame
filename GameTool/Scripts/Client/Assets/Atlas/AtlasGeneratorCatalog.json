@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "generators": [
+    {
+      "id": "GenerateBambooAtlas",
+      "script": "GenerateBambooAtlas.py",
+      "description": "AddBambooArt migrated from Tools; see script --help or header for inputs"
+    },
+    {
+      "id": "GenerateKoreanGroundAtlas",
+      "script": "GenerateKoreanGroundAtlas.py",
+      "description": "AddKoreanGroundArt migrated from Tools; see script --help or header for inputs"
+    },
+    {
+      "id": "GenerateKoreanHouseAtlas",
+      "script": "GenerateKoreanHouseAtlas.py",
+      "description": "AddKoreanHouseArt migrated from Tools; see script --help or header for inputs"
+    },
+    {
+      "id": "GenerateKoreanNatureAtlas",
+      "script": "GenerateKoreanNatureAtlas.py",
+      "description": "AddKoreanNatureArt migrated from Tools; see script --help or header for inputs"
+    },
+    {
+      "id": "GenerateKoreanPropsAtlas",
+      "script": "GenerateKoreanPropsAtlas.py",
+      "description": "AddKoreanPropArt migrated from Tools; see script --help or header for inputs"
+    },
+    {
+      "id": "GenerateKoreanWaterAtlas",
+      "script": "GenerateKoreanWaterAtlas.py",
+      "description": "AddKoreanWaterArt migrated from Tools; see script --help or header for inputs"
+    },
+    {
+      "id": "GenerateShopAtlas",
+      "script": "GenerateShopAtlas.py",
+      "description": "AddShopArt migrated from Tools; see script --help or header for inputs"
+    },
+    {
+      "id": "GenerateSpringAtlas",
+      "script": "GenerateSpringAtlas.py",
+      "description": "AddSpringArt migrated from Tools; see script --help or header for inputs"
+    },
+    {
+      "id": "GenerateSummerAtlas",
+      "script": "GenerateSummerAtlas.py",
+      "description": "AddSummerArt migrated from Tools; see script --help or header for inputs"
+    },
+    {
+      "id": "GenerateSummerFlowerAtlas",
+      "script": "GenerateSummerFlowerAtlas.py",
+      "description": "AddSummerFlowers migrated from Tools; see script --help or header for inputs"
+    },
+    {
+      "id": "GenerateTrainingAtlas",
+      "script": "GenerateTrainingAtlas.py",
+      "description": "AddTrainingArt migrated from Tools; see script --help or header for inputs"
+    },
+    {
+      "id": "GenerateZone1PropsAtlas",
+      "script": "GenerateZone1PropsAtlas.py",
+      "description": "AddZone1Props migrated from Tools; see script --help or header for inputs"
+    },
+    {
+      "id": "GenerateZone1BaseAtlas",
+      "script": "GenerateZone1BaseAtlas.py",
+      "description": "MakeZone1Art migrated from Tools; see script --help or header for inputs"
+    }
+  ]
+}

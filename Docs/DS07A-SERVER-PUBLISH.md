@@ -3,8 +3,8 @@
 Requires .NET 8 SDK, Python 3 and PowerShell. Run sequentially; the existing Directory.Build.props shares build output across projects. Do not run concurrent builds against the same checkout. Use a trusted fresh checkout and trusted output parent, with no concurrent writers.
 
 ```powershell
-.\Tools\Publish-GameServer.ps1 -Role GatewayServer -Output C:\Deploy\GatewayServer
-.\Tools\Publish-AllGameServers.ps1 -Output C:\Deploy\Servers -Runtime linux-x64 -SelfContained
+.\GameTool\Scripts\Server\Publish-GameServer.ps1 -Role GatewayServer -Output C:\Deploy\GatewayServer
+.\GameTool\Scripts\Server\Publish-AllGameServers.ps1 -Output C:\Deploy\Servers -Runtime linux-x64 -SelfContained
 ```
 
 Output must not exist; parent must exist. Each publish uses a sibling staging directory and moves it into place after structural verification. All-server publish exposes the final directory only after all four pass. No existing deployment is overwritten. Framework-dependent packages require .NET 8 runtime (ASP.NET Core runtime for Account/Patch); self-contained still requires OS native dependencies. Linux transfer must preserve executable permissions (or use dotnet DLL with installed runtime).

@@ -383,7 +383,8 @@ namespace GameViewer.App.Render
             return y - ValleyLift(x, y);
         }
 
-        private static float PetVisualScale => ZoneTheme.CurrentZoneId == 1 ? 1.65f * GameViewer.Core.Config.CameraSettings.VisualMultiplier(GameViewer.Core.Config.EngineConfig.Current.Camera.Zone1PetMultiplier, 1.424242f) : 1f;
+        private static float PetVisualScale => (ZoneTheme.CurrentZoneId == 1 ? 1.65f * GameViewer.Core.Config.CameraSettings.VisualMultiplier(GameViewer.Core.Config.EngineConfig.Current.Camera.Zone1PetMultiplier, 1.424242f) : 1f)
+            * GameViewer.Core.Config.GraphicsSettings.ActorScale(GameViewer.Core.Config.EngineConfig.Current.Graphics.PetScaleMultiplier);
 
         private void DrawPet(IGfx g, WorldModel w, ViewState v, long now)
         {
@@ -603,7 +604,7 @@ namespace GameViewer.App.Render
             float anchorLift = Map != null ? GroundLift(x, y) : 0f;
             float sx = v.ToScreenX(x), sy = v.ToScreenY(y) - v.Px(anchorLift);
             Look look = CreatureRenderer.LookOf(e);
-            float pr = v.Px(e.IsPlayer && ZoneTheme.CurrentZoneId == 1 ? GameViewer.Core.Config.CameraSettings.VisualMultiplier(GameViewer.Core.Config.EngineConfig.Current.Camera.Zone1HeroMultiplier, 1.368421f) : 1.0f);
+            float pr = v.Px((e.IsPlayer && ZoneTheme.CurrentZoneId == 1 ? GameViewer.Core.Config.CameraSettings.VisualMultiplier(GameViewer.Core.Config.EngineConfig.Current.Camera.Zone1HeroMultiplier, 1.368421f) : 1.0f) * CreatureRenderer.HeroVisualMultiplier(e));
             float reach = v.Px(Math.Max(look.H, look.HalfW)) + 40;
             if (sx < -reach || sy < -40 || sx > v.Width + reach || sy > v.Height + reach) return;
 

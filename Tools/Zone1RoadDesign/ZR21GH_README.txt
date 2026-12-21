@@ -1,1 +1,0 @@
-Requires ZR21AB/CD/EF and GT20B ToolHome baseline. Select GameData under repository root. Open Zone1 road editor. Click to add points, commit, save draft, bake. Existing assets untouched. Schematic 500x500 view, no collision updates. Windows build not tested. Back up ToolHome.cs before replacing.

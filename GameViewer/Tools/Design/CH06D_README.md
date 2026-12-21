@@ -1,2 +1,0 @@
-# CH06D
-Design-only data, not a runtime manifest. Preserve Zone1. Zone2–4 use CH06B bounds. Coordinates are world units, Y south. Bridge overlaps canal intentionally. NPC/spawn candidates require collision and navigation verification. Each 160x150 region at PPU16 is 2560x2400 pixels, 3x3 chunks at 1024 pixels. No PNG or server data is generated. Art direction and feature locations are provisional.

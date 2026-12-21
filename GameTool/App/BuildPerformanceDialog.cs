@@ -76,9 +76,9 @@ internal sealed class BuildPerformanceDialog : Form
         try
         {
             repository = LocateRepository();
-            script = Path.Combine(AppContext.BaseDirectory, "Scripts", "Performance", "Measure-GameViewerBuild.ps1");
+            script = Path.Combine(AppContext.BaseDirectory, "Scripts", "Performance", "Measure-GameViewerBuildTime.ps1");
             if (!File.Exists(script))
-                script = Path.Combine(repository, "GameTool", "Scripts", "Performance", "Measure-GameViewerBuild.ps1");
+                script = Path.Combine(repository, "GameTool", "Scripts", "Performance", "Measure-GameViewerBuildTime.ps1");
             if (!File.Exists(script)) throw new FileNotFoundException("측정 스크립트를 찾을 수 없습니다.", script);
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "GT10", MessageBoxButtons.OK, MessageBoxIcon.Error); return; }

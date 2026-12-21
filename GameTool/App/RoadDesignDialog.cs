@@ -38,10 +38,11 @@ internal sealed class RoadDesignDialog : Form
     static JsonArray Node(PointF p) => new(JsonValue.Create(p.X),JsonValue.Create(p.Y));
     public RoadDesignDialog(string data)
     {
-        dir=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(data))!,"Tools","Zone1RoadDesign");
+        dir=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(data))!,"GameTool","Scripts","Map","Zone1Roads");
+        if (!Directory.Exists(dir)) throw new DirectoryNotFoundException("Zone1 도로 스크립트 폴더를 찾을 수 없습니다: " + dir);
         source=Path.Combine(dir,"RoadPaths.json");
         mapFile=Path.Combine(data,"Maps","zone1.map.json");
-        landscapeFile=Path.Combine(dir,"..","..","GameViewer","Assets","Maps","Zone1","Ground","ZR02VisualRoad","Landscape.json");
+        landscapeFile=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(data))!,"GameViewer","Assets","Maps","Zone1","Ground","ZR02VisualRoad","Landscape.json");
         var map=JsonNode.Parse(File.ReadAllText(mapFile))!;
         if(map["ZoneId"]!.GetValue<int>()!=1 || map["Width"]!.GetValue<int>()*map["TileSize"]!.GetValue<int>()!=500 || map["Height"]!.GetValue<int>()*map["TileSize"]!.GetValue<int>()!=500)throw new InvalidOperationException("Zone1 좌표 범위 불일치");
         design=JsonNode.Parse(File.ReadAllText(source))!.AsObject(); paths=design["paths"]!.AsArray();
@@ -116,8 +117,8 @@ internal sealed class RoadDesignDialog : Form
     string Save(){if(busy)throw new InvalidOperationException("작업 중입니다.");if(draft.Count>0)throw new InvalidOperationException("먼저 신규 길을 확정하세요.");var file=Path.Combine(dir,"RoadPaths.draft.json");File.WriteAllText(file,design.ToJsonString(new System.Text.Json.JsonSerializerOptions{WriteIndented=true}));status.Text=file;return file;}
     async System.Threading.Tasks.Task RunPython(params string[] args){var info=new ProcessStartInfo("py"){UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true,CreateNoWindow=true};info.ArgumentList.Add("-3");foreach(var a in args)info.ArgumentList.Add(a);using var p=Process.Start(info)??throw new InvalidOperationException("Python 실행 실패");var stdout=p.StandardOutput.ReadToEndAsync();var stderr=p.StandardError.ReadToEndAsync();await p.WaitForExitAsync();await stdout;var error=await stderr;if(p.ExitCode!=0)throw new InvalidOperationException(error);}
     void Preview(string folder){var land=JsonNode.Parse(File.ReadAllText(Path.Combine(folder,"Landscape.json")))!;float V(string k)=>(float)land[k]!.GetValue<double>();int ppu=(int)V("PixelsPerUnit");int w=(int)Math.Round(V("Width")*ppu),h=(int)Math.Round(V("Height")*ppu);using var full=new Bitmap(w,h);using(var g=Graphics.FromImage(full)){for(int y=0;y<h;y+=1024)for(int x=0;x<w;x+=1024){using var tile=LoadImage(Path.Combine(folder,$"{y/1024:000}_{x/1024:000}.png"));g.DrawImageUnscaled(tile,x,y);}}bakedImage?.Dispose();bakedImage=new Bitmap(full);bakedBounds=new RectangleF(V("X"),V("Y"),V("Width"),V("Height"));canvas.Invalidate();}
-    async void Bake(){if(busy)return;try{var file=Save();busy=true;var output=Path.Combine(dir,"GeneratedRoads_"+Guid.NewGuid().ToString("N"));await RunPython(Path.Combine(dir,"GenerateRoads.py"),"--design",file,"--landscape",landscapeFile,"--output",output);if(IsDisposed)return;Preview(output);conflicts.Clear();lastOutput=output;bakedDesign=design.ToJsonString();status.Text=output;canvas.Invalidate();}catch(Exception ex){if(!IsDisposed)MessageBox.Show(this,ex.Message);}finally{busy=false;}}
-    async void Audit(){if(busy)return;try{using var d=new OpenFileDialog{Filter="서버 Block.json|*.json"};if(d.ShowDialog(this)!=DialogResult.OK)return;var file=Save();busy=true;var output=Path.Combine(dir,"Audit_"+Guid.NewGuid().ToString("N"));await RunPython(Path.Combine(dir,"AuditRoads.py"),"--design",file,"--map",mapFile,"--block",d.FileName,"--landscape",landscapeFile,"--output",output);if(IsDisposed)return;Preview(Path.Combine(output,"Chunks"));conflicts.Clear();foreach(var c in JsonNode.Parse(File.ReadAllText(Path.Combine(output,"RoadAudit.json")))!["conflicts"]!.AsArray())conflicts.Add((Point(c!["world"]),c["state"]!.GetValue<string>()));status.Text=$"충돌 타일: {conflicts.Count} / {output}";canvas.Invalidate();}catch(Exception ex){if(!IsDisposed)MessageBox.Show(this,ex.Message);}finally{busy=false;}}
+    async void Bake(){if(busy)return;try{var file=Save();busy=true;var output=Path.Combine(dir,"GeneratedRoads_"+Guid.NewGuid().ToString("N"));await RunPython(Path.Combine(dir,"Generate-Zone1RoadChunks.py"),"--design",file,"--landscape",landscapeFile,"--output",output);if(IsDisposed)return;Preview(output);conflicts.Clear();lastOutput=output;bakedDesign=design.ToJsonString();status.Text=output;canvas.Invalidate();}catch(Exception ex){if(!IsDisposed)MessageBox.Show(this,ex.Message);}finally{busy=false;}}
+    async void Audit(){if(busy)return;try{using var d=new OpenFileDialog{Filter="서버 Block.json|*.json"};if(d.ShowDialog(this)!=DialogResult.OK)return;var file=Save();busy=true;var output=Path.Combine(dir,"Audit_"+Guid.NewGuid().ToString("N"));await RunPython(Path.Combine(dir,"Audit-Zone1RoadCollisions.py"),"--design",file,"--map",mapFile,"--block",d.FileName,"--landscape",landscapeFile,"--output",output);if(IsDisposed)return;Preview(Path.Combine(output,"Chunks"));conflicts.Clear();foreach(var c in JsonNode.Parse(File.ReadAllText(Path.Combine(output,"RoadAudit.json")))!["conflicts"]!.AsArray())conflicts.Add((Point(c!["world"]),c["state"]!.GetValue<string>()));status.Text=$"충돌 타일: {conflicts.Count} / {output}";canvas.Invalidate();}catch(Exception ex){if(!IsDisposed)MessageBox.Show(this,ex.Message);}finally{busy=false;}}
 
     async void Deploy(bool restore)
     {
@@ -128,7 +129,7 @@ internal sealed class RoadDesignDialog : Form
             else {if(draft.Count>0 || lastOutput==null || bakedDesign!=design.ToJsonString())throw new InvalidOperationException("현재 경로를 먼저 확정하고 청크를 다시 생성하세요.");selected=lastOutput;}
             if(MessageBox.Show(this,"GameViewer 및 다른 GameTool 인스턴스를 종료했습니까? 현재 리소스는 백업됩니다.","돌길 적용",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
             busy=true;
-            await RunPython(Path.Combine(dir,"DeployRoads.py"),restore?"restore":"apply",selected,"--confirm");
+            await RunPython(Path.Combine(dir,"Deploy-Zone1RoadChunks.py"),restore?"restore":"apply",selected,"--confirm");
             if(IsDisposed)return;
             lastOutput=null;bakedDesign=null;status.Text="리소스 교체 완료. 편집기를 닫고 다시 열어 주세요. 설계 JSON은 자동 교체되지 않습니다.";
             MessageBox.Show(this,status.Text);Close();

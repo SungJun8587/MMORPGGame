@@ -1,0 +1,5 @@
+# DS07D1 shutdown stabilization
+Apply after DS07D. Run `python Tools/Test-GameServerProcess.py`.
+The POSIX fixture now waits for a readiness marker written after installing its SIGTERM handler, rather than assuming a fixed delay is sufficient. This does not establish readiness for real servers.
+A failed Gateway exit or unconfirmed shutdown retains the active marker and stops the shutdown sequence, leaving remaining dependencies alive. Exit 2 means manual intervention is required. Signal handlers are restored on this path. No automatic kill or restart is attempted. The supervisor exits, so remaining children must be inspected manually; do not clear active.json until processes and durable recovery are verified. Exit zero is not proof of durable character saves.
+Windows CTRL_BREAK delivery, real .NET servers, readiness/Zone registration, durable save confirmation and restart remain unverified or unimplemented. Do not use for unattended production shutdown. Existing commands are unchanged.
