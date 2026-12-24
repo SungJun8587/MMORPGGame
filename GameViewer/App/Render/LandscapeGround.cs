@@ -197,7 +197,7 @@ namespace GameViewer.App.Render
         private long lastUpdateTick;
         private double updateIntervalMs = 16.7;
         private int slowFrames;
-        public void Update(ViewState v,bool firstFrame) {
+        public void Update(ViewState v,bool firstFrame, bool warming = false) {
             var cfg = GameViewer.Core.Config.EngineConfig.Current.Graphics;
             long budget = Math.Clamp(cfg.LandscapeCacheMiB, 96, 768) * 1048576L;
             int limit = Math.Clamp(cfg.LandscapeDecodeConcurrency, 1, 4);
@@ -207,15 +207,15 @@ namespace GameViewer.App.Render
             if (elapsed > 40 && lastUpdateTick != 0) { spikeCount++; slowFrames = 8; }
             else slowFrames = Math.Max(0, slowFrames - 1);
             peakIntervalMs = Math.Max(peakIntervalMs, elapsed);
-            maintenanceLevel = firstFrame ? 0 : (slowFrames > 0 || updateIntervalMs > 40 ? 2 : updateIntervalMs > 24 ? 1 : 0);
+            maintenanceLevel = firstFrame || warming ? 0 : (slowFrames > 0 || updateIntervalMs > 40 ? 2 : updateIntervalMs > 24 ? 1 : 0);
             lastUpdateTick = tick;
             // Rotate adoption priority independently of authored draw order.
-            int completionSlots = maintenanceLevel == 0 ? 4 : maintenanceLevel == 1 ? 2 : 1;
+            int completionSlots = warming ? limit : maintenanceLevel == 0 ? 4 : maintenanceLevel == 1 ? 2 : 1;
             for (int i = 0; i < layers.Count; ++i) {
                 var l = layers[(completionCursor + i) % layers.Count];
                 int before = l.PendingCount;
                 l.Update(v, true, elapsedSeconds: (float)(elapsed / 1000.0),
-                    completionAllowance: completionSlots);
+                    completionAllowance: completionSlots, allowMultipleCompletions: warming);
                 completionSlots = Math.Max(0, completionSlots - Math.Max(0, before - l.PendingCount));
             }
             if (layers.Count > 0) completionCursor = (completionCursor + 1) % layers.Count;
@@ -259,7 +259,7 @@ namespace GameViewer.App.Render
                 idleVisits = delta > 0 ? 0 : idleVisits + 1;
             }
             lastUpdateWorkMs = (System.Diagnostics.Stopwatch.GetTimestamp() - tick) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-            if (firstFrame || maintenanceLevel != 0 || lastUpdateWorkMs > 3 || !layers.TrueForAll(l => l.VisibleFullReady) || slowFrames > 0 || updateIntervalMs > 40 || previewBytes > previewBudget || bytes + System.Linq.Enumerable.Sum(layers,l=>l.PendingFullBytes) >= budget) return;
+            if (warming || firstFrame || maintenanceLevel != 0 || lastUpdateWorkMs > 3 || !layers.TrueForAll(l => l.VisibleFullReady) || slowFrames > 0 || updateIntervalMs > 40 || previewBytes > previewBudget || bytes + System.Linq.Enumerable.Sum(layers,l=>l.PendingFullBytes) >= budget) return;
             // Reserve a slot for a newly visible chunk; single-worker mode stays demand-only.
             int prefetchLimit = limit - 1;
             for (int i=0;i<layers.Count && busy<prefetchLimit;i++) {
@@ -367,6 +367,7 @@ namespace GameViewer.App.Render
         private long lodPromotions, lodDemotions, lodSwitches, lodDeferredAttempts;
         private long lodWaitSamples, lodWaitTicks, lodMaxWaitTicks;
         private readonly Dictionary<int,long> lodWaiting = new Dictionary<int,long>();
+        private readonly Dictionary<int,long> gpuPromotionWaiting = new Dictionary<int,long>();
         public long LodPromotions => lodPromotions;
         public long LodDemotions => lodDemotions;
         public long LodSwitches => lodSwitches;
@@ -487,7 +488,7 @@ namespace GameViewer.App.Render
             if (!cfg.LandscapePreviewFallback || cfg.LandscapePreviewCacheMiB <= 0)
             {
                 preferPreview = false;
-                lodWaiting.Clear();
+                gpuPromotionWaiting.Clear(); lodWaiting.Clear();
                 lodInitialized = false;
                 previewDwellSeconds = 0f;
                 return;
@@ -524,7 +525,7 @@ namespace GameViewer.App.Render
             {
                 preferPreview = true;
                 lodSwitches++;
-                lodWaiting.Clear();
+                gpuPromotionWaiting.Clear(); lodWaiting.Clear();
                 previewDwellSeconds = 0f;
             }
         }
@@ -537,7 +538,7 @@ namespace GameViewer.App.Render
             if(oldest==long.MaxValue) return;
             foreach(var p in used) if(p.Value==oldest && !_prefetchView.IntersectsWith(_bounds[p.Key])) { Remove(p.Key); return; }
         }
-        private void Remove(int k) { lodWaiting.Remove(k); presentedFull.Remove(k); previewTried.Remove(k); var b = _ready[k]; _bytes -= (long)b.Width*b.Height*4; ReleaseImage(b); evictedCount++; _ready.Remove(k); used.Remove(k); }
+        private void Remove(int k) { gpuPromotionWaiting.Remove(k); lodWaiting.Remove(k); presentedFull.Remove(k); previewTried.Remove(k); var b = _ready[k]; _bytes -= (long)b.Width*b.Height*4; ReleaseImage(b); evictedCount++; _ready.Remove(k); used.Remove(k); }
         public LandscapeGroundRegion(string dir, LandscapeScaleCache scaleCache) {
             this.scaleCache = scaleCache;
             _dir = dir; region = LandscapeRegion.Load(dir);
@@ -554,7 +555,7 @@ namespace GameViewer.App.Render
         internal LandscapeChunkCatalog OpenUnifiedCatalog()
             => LandscapeChunkCatalog.OpenPng(_dir, 3, ApplyOuterBlend);
         private bool TerminalFailure(int k) => _failed.TryGetValue(k, out long retry) && retry == long.MaxValue;
-        public void Update(ViewState v, bool firstFrame, bool visibleOnly = false, float elapsedSeconds = 1f / 60f, long prefetchBudget = long.MaxValue, long prefetchPreviewBudget = long.MaxValue, int completionAllowance = int.MaxValue)
+        public void Update(ViewState v, bool firstFrame, bool visibleOnly = false, float elapsedSeconds = 1f / 60f, long prefetchBudget = long.MaxValue, long prefetchPreviewBudget = long.MaxValue, int completionAllowance = int.MaxValue, bool allowMultipleCompletions = false)
         {
             if (_disposed) return;
             if (firstFrame) UpdateLodPreference(v, elapsedSeconds);
@@ -572,12 +573,14 @@ namespace GameViewer.App.Render
             if (firstFrame && completionAllowance > 0)
             {
                 var currentView = RectangleF.FromLTRB(v.ToWorldX(0), v.ToWorldY(0), v.ToWorldX(v.Width), v.ToWorldY(v.Height));
+                int adoptionLimit = allowMultipleCompletions ? Math.Min(completionAllowance, 4) : 1;
+                for (int slot = 0; slot < adoptionLimit; ++slot) {
                 int selected = -1;
                 bool selectedVisible = false;
                 float bestCompletedDistance = float.MaxValue;
                 foreach (var job in _pending)
                 {
-                    if (!job.Value.IsCompleted) continue;
+                    if (!job.Value.IsCompleted || completedJobs.Exists(x => x.Key == job.Key)) continue;
                     var bounds = _bounds[job.Key];
                     bool visible = currentView.IntersectsWith(bounds);
                     float dx = bounds.X + bounds.Width * .5f - currentView.X - currentView.Width * .5f;
@@ -591,8 +594,9 @@ namespace GameViewer.App.Render
                         bestCompletedDistance = distance;
                     }
                 }
-                if (selected >= 0)
-                    completedJobs.Add(new KeyValuePair<int, Task<Bitmap>>(selected, _pending[selected]));
+                if (selected < 0) break;
+                completedJobs.Add(new KeyValuePair<int, Task<Bitmap>>(selected, _pending[selected]));
+                }
             }
             foreach (var job in completedJobs)
             {
@@ -644,7 +648,7 @@ namespace GameViewer.App.Render
                 var ahead = loadView;
                 // Bound the total directional lead by the configured margin.
                 float speed = MathF.Sqrt(_leadX * _leadX + _leadY * _leadY);
-                float leadDistance = Math.Min(margin, speed * .35f);
+                float leadDistance = GameViewer.Core.Logic.RenderWorkPolicy.DirectionalLead(margin, speed);
                 _prefetchOffsetX = speed > 0f ? _leadX / speed * leadDistance : 0f;
                 _prefetchOffsetY = speed > 0f ? _leadY / speed * leadDistance : 0f;
                 ahead.Offset(_prefetchOffsetX, _prefetchOffsetY);
@@ -685,7 +689,7 @@ namespace GameViewer.App.Render
                 string path = _paths[index];
                 var cfg = GameViewer.Core.Config.EngineConfig.Current.Graphics;
                 string previewPath = Path.Combine(Path.GetDirectoryName(path), "LOD", Path.GetFileName(path));
-                if ((visibleOnly || (preferPreview && ExpectedBytes(index) <= prefetchPreviewBudget)) && cfg.LandscapePreviewFallback && cfg.LandscapePreviewCacheMiB > 0 && previewJob == null && !previews.ContainsKey(index) && previewTried.Add(index) && File.Exists(previewPath)) {
+                if ((visibleOnly || ExpectedBytes(index) <= prefetchPreviewBudget) && cfg.LandscapePreviewFallback && cfg.LandscapePreviewCacheMiB > 0 && previewJob == null && !previews.ContainsKey(index) && previewTried.Add(index) && File.Exists(previewPath)) {
                     previewKey = index;
                     var previewToken = decodeLifetime.Token;
                     previewJob = Task.Run(() => {
@@ -876,6 +880,7 @@ namespace GameViewer.App.Render
                 v.ToWorldX(v.Width + 1), v.ToWorldY(v.Height + 1));
             float cx = view.Left + view.Width * .5f, cy = view.Top + view.Height * .5f;
             float best = float.PositiveInfinity;
+            long oldest = long.MaxValue;
             foreach (int key in drawCandidates.Get(view, _bounds)) {
                 if (region.IsEmptyChunk(key) || !view.IntersectsWith(_bounds[key]) ||
                     presentedFull.Contains(key) || !_ready.ContainsKey(key) || !previews.ContainsKey(key))
@@ -883,7 +888,10 @@ namespace GameViewer.App.Render
                 var r = _bounds[key];
                 float dx = r.Left + r.Width * .5f - cx, dy = r.Top + r.Height * .5f - cy;
                 float distance = dx * dx + dy * dy;
-                if (distance < best || (distance == best && key < selected)) {
+                long waiting = lodWaiting.TryGetValue(key, out long since) ? since : long.MaxValue;
+                if (waiting < oldest || (waiting == oldest &&
+                    (distance < best || (distance == best && key < selected)))) {
+                    oldest = waiting;
                     best = distance;
                     selected = key;
                 }
@@ -897,7 +905,7 @@ namespace GameViewer.App.Render
                 (imageCache == null || !imageCache.TryGetTarget(out var previousCache) || !ReferenceEquals(previousCache, cache)))
             {
                 presentedFull.Clear();
-                lodWaiting.Clear();
+                gpuPromotionWaiting.Clear(); lodWaiting.Clear();
                 imageCache = new WeakReference<ISvImageCacheRelease>(cache);
             }
             drawn = 0;
@@ -914,6 +922,54 @@ namespace GameViewer.App.Render
                 if (_ready.TryGetValue(key, out var full)) {
                     long cost = (long)full.Width * full.Height * 4;
                     bool first = !presentedFull.Contains(key);
+                    // A selected optional GPU promotion must be resident before it
+                    // can replace a preview. Queue full texture without rejecting
+                    // the pass; the original required draw still owns readiness.
+                    bool scheduled = !preferPreview && first && (!promotionStarted ? key == selectedKey : !singlePromotion && cost <= promotionBudget);
+                    // RP17–19: choose per chunk before the transactional draw.
+                    // A missing full texture may continue with its authored preview;
+                    // a missing preview must not mask an already resident full image.
+                    if (hasPreview && g is GpuGroundGfxAdapter gpu)
+                    {
+                        bool fullResidentNow = gpu.PrepareOptional(full, scheduled || (!first && !preferPreview));
+                        bool previewResident = gpu.PrepareOptional(preview, false);
+                        if (!fullResidentNow && previewResident) gpu.ProtectFallback(preview);
+                        bool fullPreferred = !preferPreview && (!first || scheduled);
+                        if (!gpuPromotionWaiting.TryGetValue(key, out long since))
+                            gpuPromotionWaiting[key] = since = now;
+                        bool overdue = (now - since) * 1000.0 / System.Diagnostics.Stopwatch.Frequency >= 2500;
+                        bool usePreview = (preferPreview && !fullResidentNow) || GameViewer.Core.Logic.RenderWorkPolicy.UseGpuPreview(
+                            true, previewResident, fullResidentNow, fullPreferred, overdue && fullPreferred);
+                        int before = drawn;
+                        if (usePreview)
+                        {
+                            if (!preferPreview) {
+                                deferredPromotions++; lodDeferredAttempts++;
+                                if (!lodWaiting.ContainsKey(key)) lodWaiting.Add(key, now);
+                            }
+                            DrawChunk(g, v, key, preview, true, now);
+                            used[key] = now;
+                            if (drawn != before && !first) SetPresentedFull(g, key, false);
+                        }
+                        else
+                        {
+                            bool actualFull = DrawChunk(g, v, key, full, false, now,
+                                previewResident ? preview : null);
+                            if (drawn != before && !actualFull) {
+                                if (!first) SetPresentedFull(g, key, false);
+                                deferredPromotions++; lodDeferredAttempts++;
+                            }
+                            if (drawn != before && actualFull) {
+                                if (first) {
+                                    SetPresentedFull(g, key, true);
+                                    gpu.StageSuperseded(preview);
+                                    promotionStarted = true;
+                                    promotionBudget = Math.Max(0L, promotionBudget - cost);
+                                } else gpu.StageLodChange(() => gpuPromotionWaiting.Remove(key));
+                            }
+                        }
+                        continue;
+                    }
                     // Never defer a chunk without a drawable fallback. Preserve layer order.
                     // RQ09B: permit one oversized promotion if no promotion has succeeded in this pass.
                     if (hasPreview && (preferPreview || (first && (!promotionStarted ? key != selectedKey : (singlePromotion || cost > promotionBudget))))) {
@@ -932,11 +988,47 @@ namespace GameViewer.App.Render
                         DrawChunk(g, v, key, full, false, now);
                         if (drawn != before && first) {
                             SetPresentedFull(g, key, true);
+                            if (hasPreview && g is GpuGroundGfxAdapter promoted)
+                                promoted.StageSuperseded(preview);
                             if (hasPreview) promotionStarted = true;
                             promotionBudget = Math.Max(0L, promotionBudget - cost);
                         }
                     }
                 } else if (hasPreview) DrawChunk(g, v, key, preview, true, now);
+            }
+            // Predict only chunks intersecting the projected viewport, not the
+            // entire symmetric CPU decode margin. Select one current-pass request
+            // per layer; the shared uploader prioritizes required / visible LOD.
+            if (g is GpuGroundGfxAdapter aheadGpu &&
+                (_prefetchOffsetX != 0f || _prefetchOffsetY != 0f))
+            {
+                var ahead = drawView;
+                ahead.Offset(_prefetchOffsetX, _prefetchOffsetY);
+                var swept = RectangleF.Union(drawView, ahead);
+                Bitmap candidate = null;
+                float bestDistance = float.PositiveInfinity;
+                float cx = ahead.Left + ahead.Width * .5f, cy = ahead.Top + ahead.Height * .5f;
+                long budget = Math.Clamp(GameViewer.Core.Config.EngineConfig.Current.Graphics.GpuGroundUploadBudgetMiB, 4, 64) * 1048576L;
+                foreach (int key in loadCandidates.Get(swept, _bounds))
+                {
+                    var r = _bounds[key];
+                    if (drawView.IntersectsWith(r) || !swept.IntersectsWith(r) || region.IsEmptyChunk(key)) continue;
+                    _ready.TryGetValue(key, out var decoded);
+                    previews.TryGetValue(key, out var small);
+                    Bitmap image = !preferPreview && decoded != null &&
+                        (long)decoded.Width * decoded.Height * 4 <= budget ? decoded :
+                        (allowPreview && small != null ? small : decoded);
+                    if (image == null || (long)image.Width * image.Height * 4 > budget ||
+                        aheadGpu.PrepareOptional(image, false)) continue;
+                    float dx = r.Left + r.Width * .5f - cx, dy = r.Top + r.Height * .5f - cy;
+                    // Reject diagonal bounding-box corners behind the motion.
+                    float forward = (r.Left + r.Width * .5f - drawView.Left - drawView.Width * .5f) * _prefetchOffsetX +
+                        (r.Top + r.Height * .5f - drawView.Top - drawView.Height * .5f) * _prefetchOffsetY;
+                    if (forward <= 0) continue;
+                    float distance = dx * dx + dy * dy;
+                    if (distance < bestDistance) { candidate = image; bestDistance = distance; }
+                }
+                if (candidate != null) aheadGpu.PrepareOptional(candidate, true, directional: true);
             }
         }
         // GPU draws are provisional until the complete offscreen pass succeeds.
@@ -944,6 +1036,7 @@ namespace GameViewer.App.Render
         {
             void Apply()
             {
+                gpuPromotionWaiting.Remove(key);
                 if (full) {
                     if (presentedFull.Add(key)) {
                         lodPromotions++;
@@ -963,27 +1056,30 @@ namespace GameViewer.App.Render
             if (g is GpuGroundGfxAdapter adapter) adapter.StageLodChange(Apply);
             else Apply();
         }
-        private void DrawChunk(IGfx g, ViewState v, int key, Bitmap image, bool preview, long now)
+        private bool DrawChunk(IGfx g, ViewState v, int key, Bitmap image, bool preview, long now, Bitmap backup = null)
         {
             var r = _bounds[key];
             float l = (float)Math.Round(v.ToScreenX(r.Left)), t = (float)Math.Round(v.ToScreenY(r.Top));
             float right = (float)Math.Round(v.ToScreenX(r.Right)), bottom = (float)Math.Round(v.ToScreenY(r.Bottom));
-            if (right <= l || bottom <= t) return;
-            if (right <= 0 || bottom <= 0 || l >= v.Width || t >= v.Height) return;
+            if (right <= l || bottom <= t) return false;
+            if (right <= 0 || bottom <= 0 || l >= v.Width || t >= v.Height) return false;
             if (preview) previewUsed[key] = now;
             else used[key] = now;
             // RQ04E2: only an explicitly GPU-backed renderer may consume this draw.
             // A false result must leave the target untouched so the CPU fallback is safe.
             if (g is GpuGroundGfxAdapter adapter)
             {
-                if (adapter.TryDrawGround(image, new RectangleF(l,t,right-l,bottom-t))) drawn++;
-                return; // Entire offscreen pass is rejected on failure.
+                if (!adapter.TryDrawGround(image, new RectangleF(l,t,right-l,bottom-t), backup, out bool usedBackup))
+                    return false;
+                drawn++;
+                if (usedBackup) previewUsed[key] = now;
+                return !usedBackup;
             }
             if (g is IGpuGroundGfx gpu &&
                 gpu.TryDrawGround(image, new RectangleF(l,t,right-l,bottom-t)))
             {
                 drawn++;
-                return;
+                return true;
             }
             var previous = g.InterpolationMode;
             try {
@@ -997,6 +1093,7 @@ namespace GameViewer.App.Render
                     g.DrawImage(image, new RectangleF(l,t,right-l,bottom-t), new RectangleF(0,0,image.Width,image.Height), GraphicsUnit.Pixel,g is GdiGfx ? scaleCache.EdgeSampling : null);
             } finally { g.InterpolationMode = previous; }
             drawn++;
+            return true;
         }
         public void Dispose()
         {

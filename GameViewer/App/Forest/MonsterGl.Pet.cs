@@ -47,7 +47,7 @@ namespace GameViewer.App.Forest
         /// 펫의 지금 모습. 비트맵 한 변 = CellWorld(PetView.Height) * ppu 쯤(칸의 월드 크기는 CellWorld). 아직 못 그리면 null.
         /// 같은 모습이면(33ms 안, 자세/색 같음) 지난 그림을 그대로 쓴다. 비트맵은 여기서 쥐고 있다(호출하는 쪽이 놓지 않는다).
         /// </summary>
-        public static Bitmap PetFrame(PetLook look, int tier, bool hurt, double ppu, long now)
+        public static Bitmap PetFrame(PetLook look, int tier, bool hurt, double ppu, long now, Func<uint, int, bool> tryDirect = null)
         {
             if (_shutdown || !Enabled || _stage == Stage.Failed || Pet.State == PState.Failed) return null;
             try
@@ -62,8 +62,16 @@ namespace GameViewer.App.Forest
                 if (Pet.Bmp != null && Pet.Bmp.Width == cell && Pet.Tier == tier && Pet.Hurt == hurt && now >= Pet.Stamp && now - Pet.Stamp < 16 && !look.Moving && !look.Rolling) return Pet.Bmp;
                 if (Pet.Bmp != null && Pet.Bmp.Width == cell && now == Pet.Stamp) return Pet.Bmp;      // 같은 프레임에 두 번 불리면 한 번만 그린다
 
-                if (Pet.Bmp == null || Pet.Bmp.Width != cell) { if (Pet.Bmp != null) Release(Pet.Bmp); Pet.Bmp = Take(cell); }
-                RenderPet(look, tier, hurt, cell);
+                if (Pet.Bmp != null && Pet.Bmp.Width != cell) { Release(Pet.Bmp); Pet.Bmp = null; }
+                if (tryDirect == null && Pet.Bmp == null) Pet.Bmp = Take(cell);
+                if (RenderPet(look, tier, hurt, cell, tryDirect))
+                {
+                    if (Pet.Bmp != null) Release(Pet.Bmp); Pet.Bmp = null;
+                    Pet.Stamp = long.MinValue;
+                    ++DirectActorComposites;
+                    DirectActorReadbackBytesAvoided += (long)cell * cell * 4;
+                    return null;
+                }
                 Pet.Stamp = now; Pet.Tier = tier; Pet.Hurt = hurt;
                 return Pet.Bmp;
             }
@@ -148,7 +156,7 @@ namespace GameViewer.App.Forest
             catch (Exception ex) { Log("펫 올리기 실패: " + ex); Pet.State = PState.Failed; }
         }
 
-        private static void RenderPet(PetLook look, int tier, bool hurt, int cell)
+        private static bool RenderPet(PetLook look, int tier, bool hurt, int cell, Func<uint, int, bool> tryDirect)
         {
             _ctx.EnsureCurrent();
             uint drawFbo = _samples > 1 ? _msFbo : _resFbo;
@@ -184,7 +192,7 @@ namespace GameViewer.App.Forest
             Gl.BindVertexArray(Pet.Vao);
             Gl.DrawElements(Gl.TRIANGLES, Pet.IndexCount, Gl.UNSIGNED_INT, IntPtr.Zero);
             Gl.BindVertexArray(0);
-            Resolve(cell, Pet.Bmp);
+            return Resolve(cell, Pet.Bmp, tryDirect, Pet.Bmp == null ? () => Pet.Bmp = Take(cell) : null);
         }
 
         private static readonly float[] _sub = new float[16];

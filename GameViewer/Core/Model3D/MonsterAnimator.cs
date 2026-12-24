@@ -1,6 +1,6 @@
 ﻿//***************************************************************************
 // MonsterAnimator.cs : 몬스터 한 마리의 동작 상태 -> 뼈대 자세. 어떤 클립을 어느 시각으로 재생할지 고르고, 동작이 바뀔 때 부드럽게 섞는다.
-//   우선순위: 사망 > 시전 > 공격 > 피격 > 걷기 > 대기.
+//   우선순위: 사망 > 시전 > 강한 피격(짧게) > 공격 > 피격 > 이동 > 대기.
 //   - 대기/걷기는 반복. 걷기는 걸은 거리에 맞춘다(발이 땅에서 미끄러지지 않게). 공격은 공격 길이(ms)에 클립 전체를 맞춰 늘이거나 줄인다.
 //   - 피격은 클립 본래 속도, 사망은 본래 속도로 재생하고 마지막 자세에서 멈춘다.
 //   - 시전은 시전 시간(ms)에 클립 전체를 맞춘다(영웅의 마법/스킬).
@@ -12,14 +12,18 @@ using Core.Gfx;
 
 namespace GameViewer.Core.Model3D
 {
-    public enum AnimRole { Idle, Walk, Attack, Hit, Death, Cast }
+    public enum AnimRole { Idle, Walk, Attack, Hit, Death, Cast, Run, AttackAlt, SkillAttack, RangedAttack, Windup }
 
     /// <summary>한 순간의 입력. 시각은 모두 같은 시계(ms)다. 아직 없었던 사건은 아주 작은 값(-100000)을 쓴다.</summary>
     public struct AnimInput
     {
         public long NowMs;
         public bool Walking, Dead;
-        public float Walked;                 // 지금까지 걸은 거리(월드 단위)
+        public byte AttackKind;
+        public uint AttackSequence;
+        public bool AlternateAttack, HeavyHit, BasicWindup;
+        public bool Running;                 // Player movement uses Run when the model supplies it.
+        public double Walked;                 // 지금까지 걸은 거리(월드 단위)
         public long AttackStartMs, HitStartMs, DeadAtMs;
         public int AttackMs;                 // 공격 한 번의 길이
         public bool Casting;                 // 시전 중(영웅 스킬)
@@ -34,15 +38,22 @@ namespace GameViewer.Core.Model3D
         {
             new[] { "Idle", "Flying_Idle" },                       // Idle
             new[] { "Walk", "Fast_Flying", "Run" },                // Walk
-            new[] { "Sword_Attack", "Staff_Attack", "Dagger_Attack", "Bow_Shoot", "Attack", "Punch", "Bite_Front", "Headbutt" },   // Attack
+            new[] { "Sword_Attack", "Staff_Attack", "Dagger_Attack", "Bow_Shoot", "Attack", "Bite_Front", "Headbutt", "Punch" },   // Attack
             new[] { "RecieveHit", "HitReact", "HitRecieve" },      // Hit
             new[] { "Death" },                                     // Death
             new[] { "Spell1", "Spell2" },                          // Cast
+            new[] { "Run" },                                      // Run
+            new[] { "Sword_Attack2", "Attack2" },                  // AttackAlt
+            new[] { "Spell2", "Spell1" },                         // SkillAttack
+            new[] { "Bow_Shoot", "Staff_Attack" },                 // RangedAttack
+            new[] { "Bow_Draw" },                                 // Windup
+
         };
 
         /// <summary>역할에 맞는 클립(없으면 null).</summary>
         public static AnimClip Find(GltfModel m, AnimRole role)
         {
+            if (role == AnimRole.Walk && m.Clip("Flying_Idle") != null && m.Clip("Fast_Flying") is AnimClip flight) return flight;
             string[] ns = Names[(int)role];
             for (int i = 0; i < ns.Length; ++i) { AnimClip c = m.Clip(ns[i]); if (c != null) return c; }
             return null;
@@ -54,6 +65,8 @@ namespace GameViewer.Core.Model3D
         public const int BlendMs = 140, HitMs = 420;
         public float WalkStride = 1.6f;             // 걷기 클립 한 바퀴에 걷는 거리(월드 단위)
 
+        // Run has a separate stride; measured in world units per cycle.
+        public float RunStride = 4.8f;
         private readonly GltfModel _m;
         private readonly AnimClip[] _clips = new AnimClip[AnimRoles.Names.Length];
         private readonly Pose _a, _b;
@@ -61,15 +74,28 @@ namespace GameViewer.Core.Model3D
         private float _time, _prevTime;
         private long _changedMs = -100000;
         private bool _started;
+        private long _actionStamp = long.MinValue;
+        private uint _attackSequence;
+        private double _gaitOffset;
+        private AnimRole _gaitRole = AnimRole.Idle;
         private bool _previousPoseSampled;
         private float[] _cachedPalette;
         private AnimRole _cachedRole;
         private float _cachedTime;
+        private bool _lastOutputCacheable;
+        public bool RepeatedExactPose { get; private set; }
 
         public MonsterAnimState(GltfModel m)
         {
             _m = m; _a = new Pose(m); _b = new Pose(m);
             for (int i = 0; i < _clips.Length; ++i) _clips[i] = AnimRoles.Find(m, (AnimRole)i);
+        }
+
+        // Visual thresholds only. Hysteresis avoids toggling at the boundary.
+        public static bool PreferRun(bool player, bool flying, float speed, bool wasRunning)
+        {
+            if (flying || !float.IsFinite(speed)) return false;
+            return speed >= (player ? (wasRunning ? 3.2f : 3.8f) : (wasRunning ? 5.0f : 5.8f));
         }
 
         public AnimRole Role { get { return _role; } }
@@ -80,11 +106,27 @@ namespace GameViewer.Core.Model3D
         public AnimRole Choose(ref AnimInput s)
         {
             if (s.Dead && _clips[(int)AnimRole.Death] != null) return AnimRole.Death;
-            if (!s.Dead && s.Casting && _clips[(int)AnimRole.Cast] != null) return AnimRole.Cast;
-            long atk = s.NowMs - s.AttackStartMs;
-            if (!s.Dead && _clips[(int)AnimRole.Attack] != null && atk >= 0 && atk < Math.Max(1, s.AttackMs)) return AnimRole.Attack;
             long hit = s.NowMs - s.HitStartMs;
+            // Heavy hit gets a short visual interruption, not a gameplay cancel.
+            // Boss/cast protection is decided by the caller; never interrupt casting here.
+            if (!s.Dead && !s.Casting && s.HeavyHit && hit >= 0 && hit < 120 && Has(AnimRole.Hit)) return AnimRole.Hit;
+            if (!s.Dead && s.Casting)
+            {
+                if (s.BasicWindup && Has(AnimRole.Windup)) return AnimRole.Windup;
+                if (!s.BasicWindup && Has(AnimRole.Cast)) return AnimRole.Cast;
+                // No dedicated windup clip: avoid restarting the attack before release.
+                return AnimRole.Idle;
+            }
+            long atk = s.NowMs - s.AttackStartMs;
+            if (!s.Dead && atk >= 0 && atk < Math.Max(1, s.AttackMs))
+            {
+                if (s.AttackKind == 1 && Has(AnimRole.SkillAttack)) return AnimRole.SkillAttack;
+                if (s.AttackKind == 2 && Has(AnimRole.RangedAttack)) return AnimRole.RangedAttack;
+                if (s.AttackKind == 0 && s.AlternateAttack && Has(AnimRole.AttackAlt)) return AnimRole.AttackAlt;
+                if (Has(AnimRole.Attack)) return AnimRole.Attack;
+            }
             if (!s.Dead && _clips[(int)AnimRole.Hit] != null && hit >= 0 && hit < HitMs) return AnimRole.Hit;
+            if (!s.Dead && s.Walking && s.Running && _clips[(int)AnimRole.Run] != null) return AnimRole.Run;
             if (!s.Dead && s.Walking && _clips[(int)AnimRole.Walk] != null) return AnimRole.Walk;
             return AnimRole.Idle;
         }
@@ -97,8 +139,13 @@ namespace GameViewer.Core.Model3D
             float d = c.Duration;
             switch (role)
             {
-                case AnimRole.Walk: { float ph = s.Walked / Math.Max(0.05f, WalkStride); ph -= (float)Math.Floor(ph); return ph * d; }
+                case AnimRole.Run:
+                case AnimRole.Walk: { double ph = s.Walked / Math.Max(0.05f, role == AnimRole.Run ? RunStride : WalkStride); ph -= Math.Floor(ph); return (float)(ph * d); }
+                case AnimRole.AttackAlt:
+                case AnimRole.SkillAttack:
+                case AnimRole.RangedAttack:
                 case AnimRole.Attack: { float u = (s.NowMs - s.AttackStartMs) / (float)Math.Max(1, s.AttackMs); return Math.Min(1f, Math.Max(0f, u)) * d; }
+                case AnimRole.Windup:
                 case AnimRole.Cast: { float u = s.CastMs > 0 ? (s.NowMs - s.CastStartMs) / (float)s.CastMs : (s.NowMs - s.CastStartMs) / 1000f / d; return Math.Min(1f, Math.Max(0f, u)) * d; }
                 case AnimRole.Hit: return Math.Min(d, Math.Max(0f, (s.NowMs - s.HitStartMs) / 1000f));
                 case AnimRole.Death: return s.DeadAtMs <= 0 ? d : Math.Min(d, Math.Max(0, s.NowMs - s.DeadAtMs) / 1000f);
@@ -111,25 +158,43 @@ namespace GameViewer.Core.Model3D
         {
             AnimRole role = Choose(ref s);
             float t = TimeOf(role, ref s);
+            if (role == AnimRole.Walk || role == AnimRole.Run)
+            {
+                double stride = Math.Max(0.05f, role == AnimRole.Run ? RunStride : WalkStride);
+                if (_gaitRole != role && (_gaitRole == AnimRole.Walk || _gaitRole == AnimRole.Run))
+                {
+                    double oldStride = Math.Max(0.05f, _gaitRole == AnimRole.Run ? RunStride : WalkStride);
+                    _gaitOffset += s.Walked / oldStride - s.Walked / stride;
+                }
+                _gaitRole = role;
+                double phase = s.Walked / stride + _gaitOffset;
+                t = (float)((phase - Math.Floor(phase)) * Duration(role));
+            }
+            bool attack = role == AnimRole.Attack || role == AnimRole.AttackAlt || role == AnimRole.SkillAttack || role == AnimRole.RangedAttack;
+            long actionStamp = attack ? s.AttackStartMs : (role == AnimRole.Cast || role == AnimRole.Windup) ? s.CastStartMs : role == AnimRole.Hit ? s.HitStartMs : long.MinValue;
             if (!_started) { _started = true; _role = role; _changedMs = s.NowMs - BlendMs; }
-            else if (role != _role)
+            else if (role != _role || actionStamp != _actionStamp || (attack && s.AttackSequence != _attackSequence))
             {
                 // 이전 동작은 마지막으로 본 시각에서 멈춘 채 섞여 나간다. 공격/피격으로 들어갈 때는 더 빠르게.
                 _prevRole = _role; _prevTime = _time; _role = role; _changedMs = s.NowMs;
                 _previousPoseSampled = false;
             }
-            _time = t;
-            int blend = role == AnimRole.Death ? 90 : (role == AnimRole.Attack || role == AnimRole.Hit || role == AnimRole.Cast) ? BlendMs / 2 : BlendMs;
+            _time = t; _actionStamp = actionStamp; _attackSequence = s.AttackSequence;
+            int blend = role == AnimRole.Death ? 90 : (attack || role == AnimRole.Hit || role == AnimRole.Cast || role == AnimRole.Windup) ? BlendMs / 2 : BlendMs;
             long since = s.NowMs - _changedMs;
-            bool blending = since >= 0 && since < blend && _prevRole != role;
+            bool blending = since >= 0 && since < blend;
             // Reuse exact poses, including frozen walking phases during packet gaps.
             // Never reuse a blended pose or quantize animation time.
-            bool cacheable = !blending && (role == AnimRole.Death || role == AnimRole.Walk || _clips[(int)role] == null);
+            bool cacheable = !blending && (role == AnimRole.Death || role == AnimRole.Walk || role == AnimRole.Run || _clips[(int)role] == null);
+            RepeatedExactPose = false;
             if (cacheable && _cachedPalette != null && _cachedPalette.Length == palette.Length && _cachedRole == role && _cachedTime == t)
             {
                 Array.Copy(_cachedPalette, palette, palette.Length);
+                RepeatedExactPose = _lastOutputCacheable;
+                _lastOutputCacheable = true;
                 return role;
             }
+            _lastOutputCacheable = cacheable;
             Skeleton.Sample(_m, _clips[(int)role], t, _a);
             if (blending)
             {

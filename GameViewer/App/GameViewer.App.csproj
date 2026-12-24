@@ -8,6 +8,7 @@
     <AssemblyName>GameViewer.App</AssemblyName>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

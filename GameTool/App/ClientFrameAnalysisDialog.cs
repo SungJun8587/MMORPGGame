@@ -21,8 +21,14 @@ internal sealed class ClientFrameAnalysisDialog : Form
         ScrollBars = ScrollBars.Both, WordWrap = false };
     private readonly Label status = new() { Dock = DockStyle.Bottom, Height = 28 };
     private readonly List<FrameRow> rows = new();
-    private static readonly Regex KindRegex = new(@"\b(PACING|NETWORK|GPU)\s", RegexOptions.Compiled);
-    private static readonly Regex MetricRegex = new(@"([A-Za-z][A-Za-z0-9_]*)=([0-9]+(?:\.[0-9]+)?)", RegexOptions.Compiled);
+    private readonly Timer refreshTimer = new() { Interval = 1500 };
+    private readonly CheckBox live = new() { Text = "실시간 갱신 (1.5초)", AutoSize = true };
+    private readonly Label diagnosis = new() { Dock = DockStyle.Top, Height = 55, AutoEllipsis = true, Padding = new Padding(8) };
+    private string? currentFile;
+    private DateTime lastWriteUtc;
+    private long lastLength;
+    private bool loading;
+
     private static readonly string[] Pacing = { "fps", "low1", "p95Ms", "p99Ms", "maxMs", "tickAvgMs", "paintUpdateAvgMs", "queueAvgMs", "over20", "over33", "over50", "over250", "skipped", "uiAllocKiBPerSec", "gc0", "gc1", "gc2" };
     private static readonly string[] Network = { "packets", "avgMs", "maxMs", "budgetHits", "peakQueue", "peakBytes", "remainingQueue", "remainingBytes", "connectionPeakQueue", "connectionPeakBytes" };
     private static readonly string[] Gpu = { "samples", "modelBytes", "evictions", "trimMs", "readCalls", "readBytes", "readMs" };
@@ -47,7 +53,15 @@ internal sealed class ClientFrameAnalysisDialog : Form
         open.Click += (_, _) => OpenLog();
         latest.Click += (_, _) => OpenLatest();
         export.Click += (_, _) => ExportCsv();
-        actions.Controls.AddRange(new Control[] { open, latest, export });
+        actions.Controls.AddRange(new Control[] { open, latest, export, live });
+        live.CheckedChanged += (_, _) =>
+        {
+            refreshTimer.Enabled = live.Checked;
+            if (live.Checked) RefreshLive();
+        };
+        refreshTimer.Tick += (_, _) => RefreshLive();
+        FormClosed += (_, _) => { refreshTimer.Stop(); refreshTimer.Dispose(); };
+
         layout.Controls.Add(actions, 0, 0);
         layout.Controls.Add(path, 0, 1);
         metrics.Columns.Add("kind", "구분");
@@ -60,6 +74,7 @@ internal sealed class ClientFrameAnalysisDialog : Form
         layout.Controls.Add(metrics, 0, 2);
         layout.Controls.Add(report, 0, 3);
         Controls.Add(layout);
+        Controls.Add(diagnosis);
         Controls.Add(status);
         StudioTheme.Apply(this);
         OpenLatest(silent: true);
@@ -80,27 +95,53 @@ internal sealed class ClientFrameAnalysisDialog : Form
         else status.Text = "프레임 로그를 선택하세요.";
     }
 
-    private void LoadLog(string file)
+    private void RefreshLive()
     {
+        if (loading || !live.Checked) return;
+        try
+        {
+            // Follow the newest log when GameViewer rotates its frame log.
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameViewer", "Logs");
+            var newest = Directory.Exists(dir)
+                ? Directory.EnumerateFiles(dir, "frame-*.log").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
+                : null;
+            var target = newest ?? currentFile;
+            if (target == null || !File.Exists(target)) return;
+            var info = new FileInfo(target);
+            if (target != currentFile || info.LastWriteTimeUtc != lastWriteUtc || info.Length != lastLength)
+                LoadLog(target, quiet: true);
+        }
+        catch (IOException) { status.Text = "로그 작성 중: 다음 주기에 다시 확인합니다."; }
+        catch (UnauthorizedAccessException) { status.Text = "로그 접근 권한을 확인하세요."; }
+    }
+
+    private void LoadLog(string file, bool quiet = false)
+    {
+        if (loading) return;
+        loading = true;
         try
         {
             var parsed = new List<FrameRow>();
             foreach (var line in File.ReadLines(file))
             {
-                var kind = KindRegex.Match(line);
-                if (!kind.Success) continue;
-                var values = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-                foreach (Match metric in MetricRegex.Matches(line))
-                    if (double.TryParse(metric.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
-                        values[metric.Groups[1].Value] = value;
-                parsed.Add(new FrameRow(kind.Groups[1].Value, values));
+                if (!GameViewerFrameLogParser.TryParse(line, out var kind, out var values)) continue;
+                parsed.Add(new FrameRow(kind, values));
             }
             rows.Clear(); rows.AddRange(parsed);
             path.Text = file;
+            currentFile = file;
+            var info = new FileInfo(file);
+            lastWriteUtc = info.LastWriteTimeUtc;
+            lastLength = info.Length;
             Populate();
             status.Text = $"로그 {rows.Count:N0}개 윈도 분석 완료 (원본 변경 없음)";
         }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "로그 읽기 오류", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        catch (Exception ex)
+        {
+            if (quiet) status.Text = "실시간 갱신 실패: " + ex.Message;
+            else MessageBox.Show(this, ex.Message, "로그 읽기 오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally { loading = false; }
     }
 
     private void Populate()
@@ -127,6 +168,23 @@ internal sealed class ClientFrameAnalysisDialog : Form
         sb.AppendLine("진단 참고: p99Ms/maxMs는 느린 프레임의 정도, over33/skipped는 지연 발생 빈도를 나타냅니다.");
         sb.AppendLine("NETWORK/GPU 수치만으로 병목 원인을 확정할 수 없으며 해당 시점의 원본 로그와 함께 비교해야 합니다.");
         report.Text = sb.ToString();
+        var pacing = rows.Where(r => r.Kind == "PACING").ToArray();
+        var latest = pacing.LastOrDefault();
+        if (latest == null) { diagnosis.Text = "PACING 기록 없음 — 로그 형식과 기록 설정을 확인하세요."; return; }
+        var notes = new List<string>();
+        if (latest.Values.TryGetValue("fps", out var fps)) notes.Add($"최근 FPS {F(fps)}");
+        if (latest.Values.TryGetValue("p99Ms", out var p99))
+        {
+            notes.Add($"p99 {F(p99)}ms");
+            if (p99 > 33.3) notes.Add("주의: 느린 프레임 관찰");
+        }
+        if (latest.Values.TryGetValue("over33", out var over33) && over33 > 0)
+            notes.Add($"33ms 초과 {F(over33)}회");
+        if (latest.Values.TryGetValue("skipped", out var skipped) && skipped > 0)
+            notes.Add($"스킵 {F(skipped)}회");
+        diagnosis.Text = "최근 PACING 집계 | " + string.Join("  ·  ", notes) +
+            "\n※ 집계 윈도 기반 참고 지표이며 단일 원인 판정은 불가합니다.";
+
     }
 
     private static string F(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);

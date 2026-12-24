@@ -2711,7 +2711,14 @@ namespace GameViewer.App.Render
         }
 
         private long _rqGroundNextReport;
-        public void DrawGround(IGfx g, ViewState v, bool firstFrame)
+        internal bool GroundPrepared { get; private set; }
+        private bool _groundWarming;
+        internal void BeginGroundFrame(bool warming)
+        {
+            GroundPrepared = false;
+            _groundWarming = warming;
+        }
+        public void DrawGround(IGfx g, ViewState v, bool firstFrame, bool reusePreparation = false)
         {
             float cw = MapBaker.ChunkTiles * _map.TileSize;
             float wx0 = v.ToWorldX(0), wy0 = v.ToWorldY(0), wx1 = v.ToWorldX(v.Width), wy1 = v.ToWorldY(v.Height);
@@ -2719,29 +2726,29 @@ namespace GameViewer.App.Render
             int y0 = Math.Max(0, (int)Math.Floor(wy0 / cw)), y1 = Math.Min(_chunksY - 1, (int)Math.Floor(wy1 / cw));
             VisibleGroundReady = false;
             _visibleBaseReady = _visibleBaseTotal = 0;
-            ++_tick;
+            if (!reusePreparation) ++_tick;
             if (g is ISvImageCacheRelease imageCache &&
                 (_sceneImageCache == null || !_sceneImageCache.TryGetTarget(out var previousCache) || !ReferenceEquals(previousCache, imageCache)))
                 _sceneImageCache = new WeakReference<ISvImageCacheRelease>(imageCache);
             long rqStart = System.Diagnostics.Stopwatch.GetTimestamp();
             TrimSvPages(g);
-            _landscape?.Update(v, firstFrame);
+            if (!reusePreparation) _landscape?.Update(v, firstFrame, _groundWarming);
             long rqUpdated = System.Diagnostics.Stopwatch.GetTimestamp();
             int visible = Math.Max(0, x1 - x0 + 1) * Math.Max(0, y1 - y0 + 1);
 
             //CollectTerrain(x0, y0, x1, y1);
             long dbgC0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            CollectTerrain(x0, y0, x1, y1);
+            if (!reusePreparation) CollectTerrain(x0, y0, x1, y1);
             _dbgCollectMs += DbgMs(System.Diagnostics.Stopwatch.GetTimestamp() - dbgC0);
 
-            if (visible == 0) { VisibleGroundReady = true; Trim(_terrainKeepChunks); return; }
+            if (visible == 0) { VisibleGroundReady = true; Trim(_terrainKeepChunks); GroundPrepared = true; return; }
             bool spring = _map.ZoneId == 1;
             bool previewOnly = spring && visible > _terrainMaxChunks;
             if (!spring && visible > _terrainMaxChunks) {
                 VisibleGroundReady = _landscape == null || _landscape.VisibleReady;
                 MapOverview.DrawRegion(g, _map, v);
                 DrawLandscape(g,v);
-                Trim(_terrainKeepChunks); return;
+                Trim(_terrainKeepChunks); GroundPrepared = true; return;
             }        // 너무 멀리 축소: 개요 그림만
 
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -2756,7 +2763,7 @@ namespace GameViewer.App.Render
             float centerX = (wx0 + wx1) * .5f / cw, centerY = (wy0 + wy1) * .5f / cw;
             float leadX = _hasGroundCenter ? Math.Clamp((centerX - _previousGroundX) * 8f, -1f, 1f) : 0f;
             float leadY = _hasGroundCenter ? Math.Clamp((centerY - _previousGroundY) * 8f, -1f, 1f) : 0f;
-            _previousGroundX = centerX; _previousGroundY = centerY; _hasGroundCenter = true;
+            if (!reusePreparation) { _previousGroundX = centerX; _previousGroundY = centerY; _hasGroundCenter = true; }
             for (int cy = y0; cy <= y1; ++cy)
                 for (int cx = x0; cx <= x1; ++cx)
                 {
@@ -2773,10 +2780,10 @@ namespace GameViewer.App.Render
                 if (_asyncTerrain)
                 {
                     holes = true;
-                    try { QueueTerrain(nearestX, nearestY); }
+                    try { if (!reusePreparation) QueueTerrain(nearestX, nearestY); }
                     catch (Exception ex) { _terrainFailed = true; System.Diagnostics.Trace.TraceError("Terrain queue failed: {0}", ex); }
                 }
-                else
+                else if (!reusePreparation)
                 {
                     long key = ((long)nearestY << 32) | (uint)nearestX;
                     //_chunks[key] = new Baked { Bmp = Bake(nearestX, nearestY) };
@@ -2789,6 +2796,7 @@ namespace GameViewer.App.Render
                     if (_visibleBaseTotal > 0) ++_visibleBaseReady;
                     holes |= missing > 1;
                 }
+                else holes = true;
             }
             VisibleGroundReady = (!holes || spring || previewOnly || _terrainFailed) && (_landscape == null || _landscape.VisibleReady);
             if (holes && !spring) MapOverview.DrawRegion(g, _map, v);                       // 못 구운 청크가 있으면 바탕 그림 위에 구운 청크를 덮는다
@@ -2871,7 +2879,7 @@ namespace GameViewer.App.Render
             // 남는 시간에 화면 바로 바깥 청크를 하나 미리 굽는다(걸어 들어갈 때 갑자기 나타나지 않게)
             int keep = _terrainTilePx == MapBaker.TilePx ? Math.Min(MaxChunks + 32, Math.Max(KeepChunks, visible + 36)) : Math.Min(_terrainMaxChunks + Math.Max(1, _terrainKeepChunks / 2), Math.Max(_terrainKeepChunks, visible + Math.Max(1, _terrainKeepChunks / 2)));
             double used = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-            if (_asyncTerrain && _pendingTerrain == null && !previewOnly && !firstFrame && !_terrainFailed && !holes && !bakedAny && used < budget && _chunks.Count < keep)
+            if (!reusePreparation && _asyncTerrain && _pendingTerrain == null && !previewOnly && !firstFrame && !_terrainFailed && !holes && !bakedAny && used < budget && _chunks.Count < keep)
             {
                 // Prefer the next chunk in the direction of camera travel.
                 int nextX = -1, nextY = -1;
@@ -2895,6 +2903,7 @@ namespace GameViewer.App.Render
             }
             Trim(keep);
             TrimPreviews(64);
+            GroundPrepared = true;
             long rqEnd = System.Diagnostics.Stopwatch.GetTimestamp();
             long rqNow = Environment.TickCount64;
             if (GameViewer.Core.Config.EngineConfig.Current.Diagnostics.EnablePerformanceLog && rqNow >= _rqGroundNextReport)
@@ -3393,6 +3402,40 @@ namespace GameViewer.App.Render
             return o.Y - NaturalObjectLift(o, t);
         }
 
+        // RP16: only complete, ordinary static sprite draws whose contact shadow
+        // was already emitted by WorldRenderer. Every other authored effect stays GDI.
+        internal bool TryStaticWorldSprite(ViewState v, int index, out WorldGpuSprite draw)
+        {
+            draw = default;
+            if (v.Cam3D != null || _contactKinds[index] == 0) return false;
+            MapObject o = _map.Objects[index];
+            if (HideNorthMeadowProp(o) || !_map.Templates.TryGetValue(o.Template, out var t)) return false;
+            string sprite = t.Sprite;
+            if (string.IsNullOrEmpty(sprite) || t.FadeWhenBehind ||
+                (o.Rotation != 0f && o.Rotation != 360f) || o.Scale <= 0f ||
+                !(sprite.StartsWith("rock_", StringComparison.Ordinal) ||
+                  sprite.StartsWith("house_", StringComparison.Ordinal) ||
+                  sprite.StartsWith("shop_", StringComparison.Ordinal) ||
+                  sprite == "village_carved_bench" || sprite == "village_garden_fence" ||
+                  sprite == "fence_h" || sprite == "prop_bench" || sprite == "crate" ||
+                  sprite == "barrel" || sprite == "sign")) return false;
+            float w = t.Width * o.Scale, h = t.Height * o.Scale;
+            BambooVisualSize(t, o, ref w, ref h);
+            float lift = v.Px(NaturalObjectLift(o, t));
+            ObjectVisual.Corner(t, o, w, h, 0, out float ax, out float ay);
+            ObjectVisual.Corner(t, o, w, h, 1, out float bx, out _);
+            ObjectVisual.Corner(t, o, w, h, 2, out _, out float by);
+            float x = v.ToScreenX(ax), y = v.ToScreenY(ay) - lift;
+            var dest = new RectangleF(x, y, v.ToScreenX(bx) - x, v.ToScreenY(by) - lift - y);
+            if (!float.IsFinite(dest.X) || !float.IsFinite(dest.Y) ||
+                !float.IsFinite(dest.Width) || !float.IsFinite(dest.Height) ||
+                dest.Width <= 0 || dest.Height <= 0) return false;
+            Bitmap image = Sprite(sprite, o.Flip);
+            if (image == null) return false;
+            draw = new WorldGpuSprite(image, dest);
+            return true;
+        }
+
         public void DrawObject(IGfx g, ViewState v, int index, Entity me, long now)
         {
             MapObject o = _map.Objects[index];
@@ -3550,7 +3593,10 @@ namespace GameViewer.App.Render
                 else if (o.Rotation == 0f || o.Rotation == 360f)
                 {
                     RectangleF dest = new RectangleF(p[0].X, p[0].Y, p[1].X - p[0].X, p[2].Y - p[0].Y);
-                    g.DrawImage(sp, dest, new RectangleF(0, 0, sp.Width, sp.Height), GraphicsUnit.Pixel, fadeAttr);
+                    // Only omit an axis-aligned image wholly outside the shake/sample guard.
+                    // Its shadow, fade update and particles below retain their original order.
+                    if (!RenderWorkPolicy.OutsideStaticSprite(dest.X, dest.Y, dest.Width, dest.Height, v.Width, v.Height))
+                        g.DrawImage(sp, dest, new RectangleF(0, 0, sp.Width, sp.Height), GraphicsUnit.Pixel, fadeAttr);
                 }
                 else { _tri[0] = p[0]; _tri[1] = p[1]; _tri[2] = p[2]; g.DrawImage(sp, _tri); }          // 회전은 평행사변형으로(반투명은 생략)
                 if (!fade && _particleBudget > 0)

@@ -11,6 +11,19 @@ namespace GameViewer.App.Render
         bool TryDrawGround(Bitmap source, RectangleF destination);
     }
 
+    internal interface IGpuGroundPrewarm
+    {
+        bool PrepareOptional(Bitmap source, bool request = true, bool directional = false);
+        void MarkSuperseded(Bitmap source);
+        void ProtectFallback(Bitmap source);
+    }
+
+    internal interface IGpuGroundHybridGfx
+    {
+        bool TryDrawHybrid(Bitmap source, RectangleF destination, System.Drawing.Drawing2D.InterpolationMode mode,
+            System.Drawing.Drawing2D.PixelOffsetMode pixel, bool sourceCopy, Bitmap backup, out bool usedBackup);
+    }
+
     internal interface IGpuGroundResidentGfx
     {
         void DrawResident(uint texture, RectangleF destination);
@@ -25,10 +38,12 @@ namespace GameViewer.App.Render
         private readonly GpuGroundTextureCache cache;
         private readonly GlSpriteBatch batch;
         private bool active, disposed;
+        private readonly GpuGroundChunkRecovery recovery = new();
+        private bool recoveryEnabled;
         internal long Drawn { get; private set; }
         internal long Deferred { get; private set; }
 
-        internal string CacheReport => $"cacheBytes={cache.Bytes} hits={cache.Hits} misses={cache.Misses} uploads={cache.Uploads} evictions={cache.Evictions} deferrals={cache.Deferrals} pending={cache.Pending} cacheLimit={cache.Limit} protectedDeferrals={cache.ProtectedDeferrals} unsupportedDeferrals={cache.UnsupportedDeferrals} budgetDeferrals={cache.BudgetDeferrals} uploadFailures={cache.UploadFailures} drainMs={cache.LastUploadMs:F2} drainInspected={cache.LastDrainInspected} drainAttempted={cache.LastDrainAttempted} drainUploaded={cache.LastDrainUploaded} adaptiveUploads={cache.AdaptiveUploads}";
+        internal string CacheReport => $"cacheBytes={cache.Bytes} hits={cache.Hits} misses={cache.Misses} uploads={cache.Uploads} evictions={cache.Evictions} deferrals={cache.Deferrals} pending={cache.Pending} cacheLimit={cache.Limit} protectedDeferrals={cache.ProtectedDeferrals} unsupportedDeferrals={cache.UnsupportedDeferrals} budgetDeferrals={cache.BudgetDeferrals} uploadFailures={cache.UploadFailures} drainMs={cache.LastUploadMs:F2} drainInspected={cache.LastDrainInspected} drainAttempted={cache.LastDrainAttempted} drainUploaded={cache.LastDrainUploaded} adaptiveUploads={cache.AdaptiveUploads} optionalRequests={cache.OptionalRequests} optionalResident={cache.OptionalResidentHits} optionalCold={cache.OptionalColdQueries} hybridDraws={recovery.Draws} hybridBytes={recovery.Bytes} hybridRejects={recovery.Rejects} hybridMs={recovery.Milliseconds:F2} hybridFrameAttempts={recovery.FrameDraws} optionalUploads={cache.OptionalUploads} directionalUploads={cache.DirectionalUploads} supersededEvictions={cache.SupersededEvictions}";
         internal GpuGroundBatch(long limitBytes = 256L * 1024 * 1024, long uploadBytes = 8L * 1024 * 1024, int maxUploads = 2)
         {
             domain = GpuTextureDomain.CaptureCurrent()
@@ -44,11 +59,13 @@ namespace GameViewer.App.Render
             if (!domain.IsCurrent) throw new InvalidOperationException("Owning GL context required");
         }
 
-        internal void Begin(int width, int height)
+        internal void Begin(int width, int height, bool warming = false, bool allowRecovery = false)
         {
             Check();
             if (active) throw new InvalidOperationException("Already active");
             cache.BeginFrame();
+            recoveryEnabled = allowRecovery;
+            recovery.Begin(width,height,warming);
             batch.Begin(width, height);
             Drawn = Deferred = 0;
             active = true;
@@ -81,6 +98,75 @@ namespace GameViewer.App.Render
             return true;
         }
 
+        internal bool TryDrawHybrid(Bitmap source, RectangleF dest, System.Drawing.Drawing2D.InterpolationMode mode,
+            System.Drawing.Drawing2D.PixelOffsetMode pixel, bool sourceCopy, Bitmap backup, out bool usedBackup)
+        {
+            usedBackup = false;
+            if (TryDrawGround(source, dest)) return true;
+            if (recoveryEnabled && recovery.TryDraw(source,dest,mode,pixel,DrawExternalRegion))
+            { Drawn++; return true; }
+            // No recovery after an actual raster/GL failure; rejected frame is
+            // discarded wholesale. A budget-only miss may keep resident LOD.
+            if (recoveryEnabled && !recovery.Faulted && backup != null && TryDrawGround(backup,dest))
+            { usedBackup = true; return true; }
+            return false;
+        }
+
+        internal bool PrepareRequired(Bitmap image)
+        {
+            Check();
+            if (!active) throw new InvalidOperationException("Begin required");
+            return cache.TryGet(image, out var handle) && handle.TryGetCurrentName(out _);
+        }
+
+        internal void DrawExternal(uint texture, RectangleF destination, bool bottomLeft)
+        {
+            DrawExternalRegion(texture, destination, bottomLeft ? new RectangleF(0, 1, 1, -1) : new RectangleF(0, 0, 1, 1));
+        }
+
+        internal void DrawExternalRegion(uint texture, RectangleF destination, RectangleF uv)
+        {
+            Check();
+            if (!active || texture == 0) throw new InvalidOperationException("External texture unavailable");
+            batch.Flush();
+            try
+            {
+                batch.Add(texture, destination, uv);
+                batch.Flush();
+            }
+            finally { Gl.BindTexture(Gl.TEXTURE_2D, 0); }
+        }
+
+        // After the full preflight only cache hits occur; uploads/evictions are
+        // deferred to End. Adjacent identical textures can share a VBO submission.
+        internal bool DrawPreparedWorldSprites(System.Collections.Generic.IReadOnlyList<WorldGpuSprite> sprites,
+            float dx, float dy)
+        {
+            Check();
+            if (!active) throw new InvalidOperationException("Begin required");
+            try
+            {
+                Bitmap previous = null;
+                uint name = 0;
+                bool bottomLeft = false;
+                foreach (var sprite in sprites)
+                {
+                    if (previous == null || !ReferenceEquals(previous, sprite.Image))
+                    {
+                        if (!cache.TryGet(sprite.Image, out var handle) || !handle.TryGetCurrentName(out name))
+                            return false;
+                        previous = sprite.Image;
+                        bottomLeft = handle.BottomLeftOrigin;
+                    }
+                    var dest = sprite.Destination; dest.Offset(dx, dy);
+                    batch.Add(name, dest, bottomLeft ? new RectangleF(0, 1, 1, -1) : new RectangleF(0, 0, 1, 1));
+                    ++Drawn;
+                }
+                return true;
+            }
+            finally { batch.Flush(); Gl.BindTexture(Gl.TEXTURE_2D, 0); }
+        }
+
         // UC08B: draw an already resident, frame-borrowed RGBA texture.
         // The LOD coordinator can reclaim it as soon as this callback returns.
         internal void DrawResident(uint texture, RectangleF destination)
@@ -108,6 +194,10 @@ namespace GameViewer.App.Render
         void IGpuGroundResidentGfx.DrawResident(uint texture, RectangleF destination)
             => DrawResident(texture, destination);
 
+        internal bool PrepareOptional(Bitmap source, bool request = true, bool directional = false) => cache.PrepareOptional(source, request, directional);
+        internal void MarkSuperseded(Bitmap source) => cache.MarkSuperseded(source);
+        internal void ProtectFallback(Bitmap source) => cache.ProtectFallback(source);
+
         internal void Remove(Bitmap source)
         {
             Check();
@@ -115,7 +205,7 @@ namespace GameViewer.App.Render
             cache.Remove(source);
         }
 
-        internal void End()
+        internal void End(bool warming = false)
         {
             Check();
             if (!active) return;
@@ -123,7 +213,7 @@ namespace GameViewer.App.Render
             {
                 batch.End();
                 Gl.BindTexture(Gl.TEXTURE_2D, 0);
-                cache.DrainUploads();
+                cache.DrainUploads(warming);
             }
             finally { active = false; }
         }
@@ -134,7 +224,7 @@ namespace GameViewer.App.Render
             Check();
             End();
             try { batch.Dispose(); }
-            finally { cache.Dispose(); domain.Invalidate(); disposed = true; }
+            finally { try { recovery.Dispose(); } finally { cache.Dispose(); domain.Invalidate(); disposed = true; } }
         }
     }
 }

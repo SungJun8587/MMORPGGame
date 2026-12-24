@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Game.MapCore;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
@@ -24,6 +25,16 @@ public sealed partial class EditorWindow : GameWindow
     private readonly string? _dataDir;
     private readonly string? _atlasPath;
     private readonly Camera _cam = new Camera();
+    private (float X, float Y)? _auditFocus;
+    public void FocusAuditLocation(float x, float y)
+    {
+        if (!float.IsFinite(x) || !float.IsFinite(y) || x < 0 || y < 0 || x >= _map.WorldWidth || y >= _map.WorldHeight)
+            return;
+        _auditFocus = (x, y);
+        _cam.X = x;
+        _cam.Y = y;
+        _cam.SetZoom(Math.Max(_cam.Zoom, 2f));
+    }
     private readonly EditHistory _history = new EditHistory();
     private double _backupAt;
     private bool _backupFailed;
@@ -234,6 +245,7 @@ public sealed partial class EditorWindow : GameWindow
     {
         _cam.X = _map.WorldWidth * 0.5f; _cam.Y = _map.WorldHeight * 0.5f;
         _cam.SetZoom(Math.Min(_cam.Width / Math.Max(1f, _map.WorldWidth), _cam.Height / Math.Max(1f, _map.WorldHeight)) * 0.95f);
+        if (_auditFocus is { } focus) { _cam.X = focus.X; _cam.Y = focus.Y; _cam.SetZoom(Math.Max(_cam.Zoom, 2f)); }
     }
 
     private void FocusSelection()
@@ -911,10 +923,205 @@ public sealed partial class EditorWindow : GameWindow
         }
         if (ForestFill.Candidates(_map).Count == 0) { Say("no template has a ScatterWeight; set one in the map file's Templates"); return; }
         List<MapObject> added = ForestFill.Fill(_map, new FillRules { MinX = x0, MinY = y0, MaxX = x1, MaxY = y1, Density = _forestDensity, Seed = _forestSeed++ });
-        if (added.Count == 0) { Say("nothing fits there (blocked, full, or too small)"); return; }
+        // Candidate filtering is performed before mutating the map; undo/redo remains atomic.
+        if (_forestBambooOnly)
+        {
+            added = added.Where(o => o.Template != null &&
+                (o.Template.Contains("bamboo", StringComparison.OrdinalIgnoreCase) ||
+                 o.Template.Contains("대나무", StringComparison.OrdinalIgnoreCase))).ToList();
+        }
+        float objectClearance = (float)_forestExistingClearance;
+        float spawnClearance = (float)_forestSpawnClearance;
+        if (objectClearance > 0 || spawnClearance > 0)
+        {
+            // Index existing objects once rather than scanning the entire map for every candidate.
+            // The bucket width equals the search radius, so only adjacent buckets are relevant.
+            Dictionary<(long X, long Y), List<MapObject>>? objectBuckets = null;
+            if (objectClearance > 0)
+            {
+                objectBuckets = new Dictionary<(long, long), List<MapObject>>();
+                foreach (MapObject existing in _map.Objects)
+                {
+                    if (!float.IsFinite(existing.X) || !float.IsFinite(existing.Y)) continue;
+                    var key = ((long)Math.Floor(existing.X / objectClearance),
+                               (long)Math.Floor(existing.Y / objectClearance));
+                    if (!objectBuckets.TryGetValue(key, out var bucket))
+                        objectBuckets[key] = bucket = new List<MapObject>();
+                    bucket.Add(existing);
+                }
+            }
+            // Spawn radii vary, so use a coarse spatial index and expand each query by
+            // the largest radius. The exact circle check below preserves prior behavior.
+            var spawnBuckets = new Dictionary<(long X, long Y), List<SpawnArea>>();
+            double spawnCell = Math.Max(1d, spawnClearance);
+            double maxSpawnRadius = 0d;
+            if (spawnClearance > 0)
+            {
+                foreach (var spawn in _map.Spawns)
+                {
+                    if (!float.IsFinite(spawn.X) || !float.IsFinite(spawn.Y)) continue;
+                    maxSpawnRadius = Math.Max(maxSpawnRadius, Math.Max(0d, spawn.Radius));
+                    var key = ((long)Math.Floor(spawn.X / spawnCell),
+                               (long)Math.Floor(spawn.Y / spawnCell));
+                    if (!spawnBuckets.TryGetValue(key, out var bucket))
+                        spawnBuckets[key] = bucket = new List<SpawnArea>();
+                    bucket.Add(spawn);
+                }
+            }
+            bool ClearOfObjects(MapObject candidate)
+            {
+                if (objectBuckets == null) return true;
+                long cx = (long)Math.Floor(candidate.X / objectClearance);
+                long cy = (long)Math.Floor(candidate.Y / objectClearance);
+                double radiusSq = (double)objectClearance * objectClearance;
+                for (long dx = -1; dx <= 1; dx++)
+                    for (long dy = -1; dy <= 1; dy++)
+                        if (objectBuckets.TryGetValue((cx + dx, cy + dy), out var bucket))
+                            foreach (MapObject existing in bucket)
+                            {
+                                double x = candidate.X - existing.X, y = candidate.Y - existing.Y;
+                                if (x * x + y * y < radiusSq) return false;
+                            }
+                return true;
+            }
+            bool ClearOfSpawns(MapObject candidate)
+            {
+                if (spawnClearance <= 0) return true;
+                long cx = (long)Math.Floor(candidate.X / spawnCell);
+                long cy = (long)Math.Floor(candidate.Y / spawnCell);
+                long range = (long)Math.Ceiling((spawnClearance + maxSpawnRadius) / spawnCell) + 1;
+                for (long dx = -range; dx <= range; dx++)
+                    for (long dy = -range; dy <= range; dy++)
+                        if (spawnBuckets.TryGetValue((cx + dx, cy + dy), out var bucket))
+                            foreach (var spawn in bucket)
+                            {
+                                double x = candidate.X - spawn.X, y = candidate.Y - spawn.Y;
+                                double radius = spawnClearance + Math.Max(0d, spawn.Radius);
+                                if (x * x + y * y < radius * radius) return false;
+                            }
+                return true;
+            }
+            added = added.Where(o => float.IsFinite(o.X) && float.IsFinite(o.Y) &&
+                                     ClearOfObjects(o) && ClearOfSpawns(o)).ToList();
+        }
+        // Keep generated objects separated using a spatial grid (linear expected cost).
+        float minimumSpacing = (float)_forestMinimumSpacing;
+        if (minimumSpacing > 0f)
+        {
+            added = added.Where(o => float.IsFinite(o.X) && float.IsFinite(o.Y)).ToList();
+            var occupied = new Dictionary<(int X, int Y), List<MapObject>>();
+            var separated = new List<MapObject>(added.Count);
+            double minSq = (double)minimumSpacing * minimumSpacing;
+            foreach (MapObject candidate in added)
+            {
+                int cx = (int)Math.Floor(candidate.X / minimumSpacing);
+                int cy = (int)Math.Floor(candidate.Y / minimumSpacing);
+                bool tooClose = false;
+                for (int dx = -1; dx <= 1 && !tooClose; dx++)
+                    for (int dy = -1; dy <= 1 && !tooClose; dy++)
+                        if (occupied.TryGetValue((cx + dx, cy + dy), out var neighbors))
+                            tooClose = neighbors.Any(other =>
+                                (double)(candidate.X - other.X) * (candidate.X - other.X) +
+                                (double)(candidate.Y - other.Y) * (candidate.Y - other.Y) < minSq);
+                if (tooClose) continue;
+                separated.Add(candidate);
+                if (!occupied.TryGetValue((cx, cy), out var cell))
+                    occupied[(cx, cy)] = cell = new List<MapObject>();
+                cell.Add(candidate);
+            }
+            added = separated;
+        }
+        if (added.Count == 0) { Say("숲 배치 후보 없음: 템플릿 필터 또는 보호 거리를 확인하세요"); return; }
+        if (added.Count > _forestMaximumObjects)
+        {
+            Say($"숲 배치 취소: 생성 {added.Count:N0}개가 설정된 최대 {_forestMaximumObjects:N0}개를 초과합니다");
+            return;
+        }
+        if (_forestConfirmBeforeApply && !ConfirmForestPreview(added, x0, y0, x1, y1))
+        {
+            Say("숲 배치 취소: 지도 변경 없음");
+            return;
+        }
         _map.Objects.AddRange(added); _sortedStale = true; _dirtyFile = true;
         _history.Push(() => { foreach (MapObject a in added) _map.Objects.Remove(a); _sortedStale = true; }, () => { _map.Objects.AddRange(added); _sortedStale = true; });
         Say("planted " + added.Count + " objects (density " + _forestDensity.ToString("0.0", CultureInfo.InvariantCulture) + ", seed " + (_forestSeed - 1) + ")");
+    }
+
+    /// <summary>Shows proposed positions without modifying map state.</summary>
+    private bool ConfirmForestPreview(List<MapObject> proposed, float x0, float y0, float x1, float y1)
+    {
+        using var dialog = new System.Windows.Forms.Form
+        {
+            Text = "숲 배치 위치 미리보기 (읽기 전용)",
+            Width = 760, Height = 620,
+            StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen,
+            MinimizeBox = false, MaximizeBox = false
+        };
+        var summary = new System.Windows.Forms.Label
+        {
+            Dock = System.Windows.Forms.DockStyle.Top, Height = 55,
+            Text = $"영역 {x1-x0:0.#} × {y1-y0:0.#}  |  생성 예정 {proposed.Count:N0}개  |  밀도 {_forestDensity:0.##}\n" +
+                   "초록색: 배치 후보 / 주황색: 몬스터 스폰 보호 영역 / 회색: 기존 오브젝트",
+            TextAlign = System.Drawing.ContentAlignment.MiddleCenter
+        };
+        var preview = new System.Windows.Forms.Panel
+        {
+            Dock = System.Windows.Forms.DockStyle.Fill,
+            BackColor = System.Drawing.Color.FromArgb(30, 37, 32)
+        };
+        preview.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            float margin = 18f;
+            float width = Math.Max(1f, x1-x0), height = Math.Max(1f, y1-y0);
+            float scale = Math.Min((preview.ClientSize.Width-2*margin)/width,
+                                   (preview.ClientSize.Height-2*margin)/height);
+            if (scale <= 0 || float.IsNaN(scale)) return;
+            float ox = (preview.ClientSize.Width-width*scale)/2f;
+            float oy = (preview.ClientSize.Height-height*scale)/2f;
+            float Px(float x) => ox+(x-x0)*scale;
+            float Py(float y) => oy+(y-y0)*scale;
+            using var border = new System.Drawing.Pen(System.Drawing.Color.LightGray, 1f);
+            using var spawnPen = new System.Drawing.Pen(System.Drawing.Color.Orange, 1.2f);
+            using var existingBrush = new System.Drawing.SolidBrush(System.Drawing.Color.Gray);
+            using var candidateBrush = new System.Drawing.SolidBrush(System.Drawing.Color.LimeGreen);
+            g.DrawRectangle(border, ox, oy, width*scale, height*scale);
+            foreach (var spawn in _map.Spawns)
+            {
+                float r = Math.Max(0f, spawn.Radius)+(float)_forestSpawnClearance;
+                if (spawn.X+r<x0 || spawn.X-r>x1 || spawn.Y+r<y0 || spawn.Y-r>y1) continue;
+                g.DrawEllipse(spawnPen, Px(spawn.X)-r*scale, Py(spawn.Y)-r*scale,
+                              Math.Max(1f,2*r*scale), Math.Max(1f,2*r*scale));
+            }
+            foreach (var obj in _map.Objects)
+            {
+                if (obj.X<x0 || obj.X>x1 || obj.Y<y0 || obj.Y>y1) continue;
+                g.FillEllipse(existingBrush, Px(obj.X)-2, Py(obj.Y)-2, 4, 4);
+            }
+            // Rendering is sampled for large sets; all candidates are still applied on confirmation.
+            int step = Math.Max(1, proposed.Count/12000);
+            for (int i=0; i<proposed.Count; i+=step)
+            {
+                var obj=proposed[i];
+                g.FillEllipse(candidateBrush, Px(obj.X)-2, Py(obj.Y)-2, 4, 4);
+            }
+        };
+        var buttons = new System.Windows.Forms.FlowLayoutPanel
+        {
+            Dock = System.Windows.Forms.DockStyle.Bottom, Height = 48,
+            FlowDirection = System.Windows.Forms.FlowDirection.RightToLeft
+        };
+        var apply = new System.Windows.Forms.Button { Text = "배치 적용", Width = 110, DialogResult = System.Windows.Forms.DialogResult.OK };
+        var cancel = new System.Windows.Forms.Button { Text = "취소", Width = 90, DialogResult = System.Windows.Forms.DialogResult.Cancel };
+        buttons.Controls.Add(apply);
+        buttons.Controls.Add(cancel);
+        dialog.Controls.Add(preview);
+        dialog.Controls.Add(summary);
+        dialog.Controls.Add(buttons);
+        dialog.AcceptButton = apply;
+        dialog.CancelButton = cancel;
+        return dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK;
     }
 
     private void PlaceSpawn()
@@ -1368,6 +1575,15 @@ public sealed partial class EditorWindow : GameWindow
             Color4 fc = _forestErase ? new Color4(1f, 0.3f, 0.25f, 1f) : new Color4(0.3f, 1f, 0.4f, 1f);
             b.Rect(rx, ry, rw, rh, new Color4(fc.R, fc.G, fc.B, 0.14f));
             b.RectOutline(rx, ry, rw, rh, 2f * px, fc);
+        }
+        if (_auditFocus is { } target)
+        {
+            float radius = 18f * px;
+            var marker = new Color4(1f, 0.85f, 0.1f, 1f);
+            b.Texture(0);
+            b.RectOutline(target.X - radius, target.Y - radius, radius * 2f, radius * 2f, 2f * px, marker);
+            b.Rect(target.X - 28f * px, target.Y - px, 56f * px, 2f * px, marker);
+            b.Rect(target.X - px, target.Y - 28f * px, 2f * px, 56f * px, marker);
         }
         if (_diagnostics != null) _diagnostics.Draw(b, _cam);
         else if (IsFocused && !_panning && !OverPanel() && _regionMode == RegionMode.None) DrawCursor(b, px);

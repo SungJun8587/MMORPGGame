@@ -16,6 +16,10 @@ internal sealed class WorldAuditDialog : Form
     readonly DataGridView grid = new() { Dock=DockStyle.Fill, ReadOnly=true, AllowUserToAddRows=false, AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill };
     readonly Button scan = new() { Text="통합 검사", AutoSize=true };
     readonly Button save = new() { Text="보고서 저장", AutoSize=true, Enabled=false };
+    readonly Button compare = new() { Text="이전 JSON 보고서 비교", AutoSize=true, Enabled=false };
+    readonly Button history = new() { Text="검사 이력", AutoSize=true };
+    readonly Button locate = new() { Text="선택 파일 위치", AutoSize=true };
+    readonly Button openMap = new() { Text="관련 맵 열기", AutoSize=true };
     readonly Label status = new() { AutoSize=true, Text="준비" };
     internal sealed record Issue(string Level,string File,string Message);
     List<Issue> result = new();
@@ -25,12 +29,162 @@ internal sealed class WorldAuditDialog : Form
     {
         if(string.IsNullOrWhiteSpace(root)||!Directory.Exists(Path.Combine(root,"Maps")))throw new IOException("Select valid GameData first.");
         this.root=Path.GetFullPath(root); Text="World Audit | 통합 데이터 검증"; Width=1100; Height=700;
-        var bar=new FlowLayoutPanel { Dock=DockStyle.Top, Height=48 }; filter.Items.AddRange(new object[]{"전체","ERROR","WARN","INFO"}); filter.SelectedIndex=0; bar.Controls.AddRange(new Control[]{scan,save,filter,status}); filter.SelectedIndexChanged+=(_,_)=>RefreshRows();
+        var bar=new FlowLayoutPanel { Dock=DockStyle.Top, Height=48 }; filter.Items.AddRange(new object[]{"전체","ERROR","WARN","INFO"}); filter.SelectedIndex=0; bar.Controls.AddRange(new Control[]{scan,save,compare,history,locate,openMap,filter,status}); filter.SelectedIndexChanged+=(_,_)=>RefreshRows();
         grid.Columns.Add("level","수준"); grid.Columns.Add("file","파일"); grid.Columns.Add("message","검사 결과"); grid.Columns[2].FillWeight=250;
         Controls.Add(grid); Controls.Add(bar); StudioTheme.Apply(this);
-        scan.Click += async (_,_) => { scan.Enabled=false; save.Enabled=false; status.Text="검사 중..."; try { var rows=await Task.Run(()=>Audit(this.root)); if(IsDisposed)return; result=rows; RefreshRows(); status.Text=$"오류 {rows.Count(r=>r.Level=="ERROR")} / 경고 {rows.Count(r=>r.Level=="WARN")}"; save.Enabled=true; } catch(Exception ex) { if(!IsDisposed)status.Text=ex.Message; } finally { if(!IsDisposed)scan.Enabled=true; } };
+        scan.Click += async (_,_) => { scan.Enabled=false; save.Enabled=false; status.Text="검사 중..."; try { var rows=await Task.Run(()=>Audit(this.root)); if(IsDisposed)return; result=rows; RefreshRows(); string historyNote = SaveAuditHistory(rows); status.Text=$"오류 {rows.Count(r=>r.Level=="ERROR")} / 경고 {rows.Count(r=>r.Level=="WARN")}" + historyNote; save.Enabled=true; compare.Enabled=true; } catch(Exception ex) { if(!IsDisposed)status.Text=ex.Message; } finally { if(!IsDisposed)scan.Enabled=true; } };
+        history.Click += (_,_) => {
+            try {
+                var folder = GetHistoryDirectory();
+                var files = Directory.Exists(folder) ? Directory.GetFiles(folder, "WorldAudit-*.json").OrderByDescending(Path.GetFileName).ToArray() : Array.Empty<string>();
+                if (files.Length == 0) { MessageBox.Show(this, "저장된 검사 이력이 없습니다."); return; }
+                using var viewer = new Form { Text="월드 검사 이력", Width=920, Height=600, StartPosition=FormStartPosition.CenterParent };
+                var list = new ListBox { Dock=DockStyle.Left, Width=320 };
+                var details = new TextBox { Dock=DockStyle.Fill, Multiline=true, ReadOnly=true, ScrollBars=ScrollBars.Both, WordWrap=false };
+                foreach (var file in files) list.Items.Add(Path.GetFileName(file));
+                list.SelectedIndexChanged += (_,_) => {
+                    if (list.SelectedIndex < 0) return;
+                    try {
+                        using var doc = JsonDocument.Parse(File.ReadAllText(files[list.SelectedIndex]));
+                        var previous = ReadIssueKeys(doc.RootElement);
+                        var current = result.Select(IssueKey).ToHashSet(StringComparer.Ordinal);
+                        details.Text = $"파일: {files[list.SelectedIndex]}{Environment.NewLine}기록된 오류/경고: {previous.Count}{Environment.NewLine}현재 결과와 비교 (현재 검사를 먼저 실행하세요){Environment.NewLine}신규: {current.Except(previous).Count()} / 해결: {previous.Except(current).Count()} / 유지: {current.Intersect(previous).Count()}";
+                    } catch(Exception ex) { details.Text="이력 읽기 실패: " + ex.Message; }
+                };
+                viewer.Controls.Add(details); viewer.Controls.Add(list); list.SelectedIndex=0; viewer.ShowDialog(this);
+            } catch(Exception ex) { MessageBox.Show(this, "검사 이력 열기 실패: " + ex.Message); }
+        };
+        locate.Click += (_,_) => {
+            if (grid.CurrentRow == null) return;
+            var relative = Convert.ToString(grid.CurrentRow.Cells[1].Value) ?? "";
+            var candidate = relative.Split('/')[0];
+            string path;
+            try {
+                path = Path.GetFullPath(Path.Combine(this.root, candidate));
+                var prefix = this.root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return;
+                if (!File.Exists(path) && !Directory.Exists(path)) {
+                    MessageBox.Show(this, "해당 항목의 실제 파일을 찾지 못했습니다: " + relative); return;
+                }
+                if (File.Exists(path)) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "/select,\"" + path + "\"") { UseShellExecute = true });
+                else System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+            } catch(Exception ex) { MessageBox.Show(this, ex.Message); }
+        };
+        openMap.Click += (_,_) => {
+            if (grid.CurrentRow == null) return;
+            string file = Convert.ToString(grid.CurrentRow.Cells[1].Value) ?? "";
+            string message = Convert.ToString(grid.CurrentRow.Cells[2].Value) ?? "";
+            try {
+                string? mapPath = ResolveIssueMap(file, message);
+                if (mapPath == null) {
+                    MessageBox.Show(this, "관련 맵을 특정할 수 없습니다. 오류 메시지의 ZoneId 또는 맵 파일을 확인하세요.", "맵 열기");
+                    return;
+                }
+                var psi = new System.Diagnostics.ProcessStartInfo {
+                    FileName = System.Windows.Forms.Application.ExecutablePath,
+                    UseShellExecute = false,
+                    WorkingDirectory = Path.GetDirectoryName(System.Windows.Forms.Application.ExecutablePath) ?? this.root
+                };
+                psi.ArgumentList.Add(mapPath);
+                psi.ArgumentList.Add(this.root);
+                if (TryParseIssueCoordinates(message, out float x, out float y)) {
+                    psi.ArgumentList.Add("--focus");
+                    psi.ArgumentList.Add(x.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    psi.ArgumentList.Add(y.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                }
+                System.Diagnostics.Process.Start(psi);
+            } catch (Exception ex) { MessageBox.Show(this, "맵 열기 실패: " + ex.Message); }
+        };
+        compare.Click += (_,_) => {
+            using var picker = new OpenFileDialog { Filter = "WorldAudit JSON|*.json", Title = "이전 검사 보고서 선택" };
+            if (picker.ShowDialog(this) != DialogResult.OK) return;
+            try {
+                using var doc = JsonDocument.Parse(File.ReadAllText(picker.FileName));
+                var previous = ReadIssueKeys(doc.RootElement);
+                var current = result.Select(r => r.Level + "\u001f" + r.File + "\u001f" + r.Message).ToHashSet(StringComparer.Ordinal);
+                var added = current.Except(previous).ToList();
+                var resolved = previous.Except(current).ToList();
+                string Format(string value) => value.Replace('\u001f', ' ');
+                var lines = new List<string> { $"신규 {added.Count}건 / 해결 {resolved.Count}건 / 유지 {current.Intersect(previous).Count()}건", "", "[신규]" };
+                lines.AddRange(added.Select(Format)); lines.Add(""); lines.Add("[해결]"); lines.AddRange(resolved.Select(Format));
+                using var viewer = new Form { Text = "월드 감사 결과 비교", Width = 950, Height = 650, StartPosition = FormStartPosition.CenterParent };
+                viewer.Controls.Add(new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Dock = DockStyle.Fill, Text = string.Join(Environment.NewLine, lines) });
+                viewer.ShowDialog(this);
+            } catch(Exception ex) { MessageBox.Show(this, "보고서 비교 실패: " + ex.Message); }
+        };
         save.Click += (_,_) => { using var d=new SaveFileDialog { Filter="Text report|*.txt|JSON report|*.json", FileName="WorldAudit.txt" }; if(d.ShowDialog(this)==DialogResult.OK)try { if(d.FilterIndex==2) File.WriteAllText(d.FileName,JsonSerializer.Serialize(new { Root=root, CheckedUtc=DateTime.UtcNow, Passed=!result.Any(r=>r.Level=="ERROR"), Issues=result },new JsonSerializerOptions{WriteIndented=true})); else File.WriteAllLines(d.FileName,result.Select(r=>$"{r.Level}\t{r.File}\t{r.Message}"),new System.Text.UTF8Encoding(true)); } catch(Exception ex){MessageBox.Show(this,ex.Message);} };
     }
+    private static string IssueKey(Issue issue) => issue.Level + "\u001f" + issue.File + "\u001f" + issue.Message;
+
+    private static HashSet<string> ReadIssueKeys(JsonElement rootElement) => WorldAuditHistoryReader.ReadKeys(rootElement);
+
+    private string GetHistoryDirectory() => GameToolHistoryPaths.ForProject("WorldAuditHistory", root);
+
+    private string SaveAuditHistory(List<Issue> issues)
+    {
+        try {
+            string folder = GetHistoryDirectory();
+            Directory.CreateDirectory(folder);
+            string stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff", System.Globalization.CultureInfo.InvariantCulture);
+            string file = Path.Combine(folder, "WorldAudit-" + stamp + ".json");
+            string temp = file + ".tmp";
+            try {
+                File.WriteAllText(temp, JsonSerializer.Serialize(new {
+                    Root=root, CheckedUtc=DateTime.UtcNow, Passed=!issues.Any(r=>r.Level=="ERROR"), Issues=issues
+                }, new JsonSerializerOptions { WriteIndented=true }), new System.Text.UTF8Encoding(false));
+                File.Move(temp, file);
+            } finally { if (File.Exists(temp)) File.Delete(temp); }
+            // Retain the latest 100 scans per project.
+            foreach (string old in Directory.GetFiles(folder, "WorldAudit-*.json")
+                .OrderByDescending(Path.GetFileName).Skip(100)) {
+                try { File.Delete(old); } catch (IOException) { /* Keep scan successful. */ }
+                catch (UnauthorizedAccessException) { /* Keep scan successful. */ }
+            }
+            return " / 이력 저장됨";
+        } catch (Exception ex) { return " / 이력 저장 실패: " + ex.Message; }
+    }
+
+    // Only explicit X/Y pairs are interpreted as world coordinates; unrelated numbers are ignored.
+    private static bool TryParseIssueCoordinates(string message, out float x, out float y)
+    {
+        x = y = 0;
+        var match = System.Text.RegularExpressions.Regex.Match(message,
+            @"\bX\s*=\s*(-?\d+(?:\.\d+)?)\s*[,;\s]+Y\s*=\s*(-?\d+(?:\.\d+)?)\b",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        return match.Success &&
+            float.TryParse(match.Groups[1].Value, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out x) &&
+            float.TryParse(match.Groups[2].Value, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out y) &&
+            float.IsFinite(x) && float.IsFinite(y);
+    }
+
+    // Open the matching map without changing any map data. Coordinates are not yet passed to the editor.
+    private string? ResolveIssueMap(string issueFile, string message)
+    {
+        string mapsRoot = Path.GetFullPath(Path.Combine(root, "Maps"));
+        string prefix = mapsRoot.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (!Directory.Exists(mapsRoot)) return null;
+        if (issueFile.EndsWith(".map.json", StringComparison.OrdinalIgnoreCase) ||
+            issueFile.EndsWith(".layout.json", StringComparison.OrdinalIgnoreCase)) {
+            string path = Path.IsPathRooted(issueFile) ? Path.GetFullPath(issueFile) : Path.GetFullPath(Path.Combine(root, issueFile));
+            if (path.EndsWith(".layout.json", StringComparison.OrdinalIgnoreCase))
+                path = path.Substring(0, path.Length - ".layout.json".Length) + ".map.json";
+            return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && File.Exists(path) ? path : null;
+        }
+        var match = System.Text.RegularExpressions.Regex.Match(message, @"\bZoneId\s*=\s*(\d+)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!match.Success || !uint.TryParse(match.Groups[1].Value, out uint zone) || zone == 0) return null;
+        foreach (string path in Directory.EnumerateFiles(mapsRoot, "*.map.json", SearchOption.TopDirectoryOnly)) {
+            try {
+                using var doc = JsonDocument.Parse(File.ReadAllText(path));
+                if (doc.RootElement.TryGetProperty("ZoneId", out var id) && id.TryGetUInt32(out uint current) && current == zone)
+                    return path;
+            } catch (JsonException) { /* Corrupt maps are reported by Audit. */ }
+            catch (IOException) { /* A file may disappear while scanning. */ }
+        }
+        return null;
+    }
+
     internal static List<Issue> Audit(string root)
     {
         var issues=new List<Issue>(); var zones=new Dictionary<int,(double W,double H)>();

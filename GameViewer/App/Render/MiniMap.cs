@@ -23,7 +23,9 @@ namespace GameViewer.App.Render
         private readonly StringFormat _center = new StringFormat { Alignment = StringAlignment.Center };
         private readonly MapLabelLayout _labels = new MapLabelLayout();
         private Bitmap _base;
-        private string _key = "";
+        private GraphicsPath _drawClip;
+        private RectangleF _drawClipRect;
+        private (float X, float Y, float W, float H, uint Zone, int Theme, float Width, float Height, int Blocks, int Spawns, int Gates, bool Map) _key;
         private GameData _baseData;
         private Game.MapCore.MapFile _baseMap;
 
@@ -79,6 +81,7 @@ namespace GameViewer.App.Render
         {
             if (_base != null) _base.Dispose();
             _base = null;
+            _drawClip?.Dispose(); _drawClip = null;
             _left.Dispose();
             _right.Dispose();
             _center.Dispose();
@@ -92,6 +95,13 @@ namespace GameViewer.App.Render
             float x = mr.X, y = mr.Y, w = mr.Width, h = mr.Height;
             float wx0 = d.WorldMinX, wy0 = d.WorldMinY, ww = d.WorldMaxX - d.WorldMinX, wh = d.WorldMaxY - d.WorldMinY;
             if (ww <= 0f || wh <= 0f || w < 1f || h < 1f) return;
+            if (_drawClip == null || _drawClipRect != mr)
+            {
+                _drawClip?.Dispose(); _drawClip = null;
+                _drawClip = MapShape(x, y, w, h);
+                _drawClipRect = mr;
+            }
+            GraphicsPath mapClip = _drawClip;
             Entity me = s.World.Self;
             RectangleF viewport = WorldViewport(d, mr, me, now, v.MiniMapZoom);
             bool follow = viewport.Width < ww;
@@ -101,7 +111,9 @@ namespace GameViewer.App.Render
 
             _labels.Reset(new RectangleF(x, y, w, h));
             _labels.Reserve(new RectangleF(IsRound(w, h) ? x + w * .5f - 13f : x + 4f, y + 4f, 26f, 26f));
-            string key = d.WorldMinX + "|" + d.WorldMinY + "|" + ww + "|" + wh + "|" + ZoneTheme.CurrentZoneId + "|" + (int)ZoneTheme.Current + "|" + (int)Math.Ceiling(w) + "x" + (int)Math.Ceiling(h) + "|" + d.Blocks.Count + "|" + d.Spawns.Count + "|" + d.Gates.Count + "|" + (d.Map != null ? "map" : "");
+            // Typed identity avoids formatting/allocating a string every paint.
+            var key = (d.WorldMinX, d.WorldMinY, ww, wh, ZoneTheme.CurrentZoneId, (int)ZoneTheme.Current,
+                w, h, d.Blocks.Count, d.Spawns.Count, d.Gates.Count, d.Map != null);
             if (_base == null || key != _key || !ReferenceEquals(_baseData, d) || !ReferenceEquals(_baseMap, d.Map))
             {
                 if (_base != null) _base.Dispose();
@@ -110,14 +122,16 @@ namespace GameViewer.App.Render
                 _baseData = d;
                 _baseMap = d.Map;
             }
-            g.DrawImageUnscaled(_base, (int)(x - Pad), (int)(y - Pad));
+            int baseX = (int)(x - Pad), baseY = (int)(y - Pad);
+            if (!(g is GdiGfx gd && gd.CanConsumePrefix && gd.StaticLayerConsumer != null &&
+                !follow && gd.PrefixAvailable?.Invoke() == true && gd.StaticLayerConsumer(_base, new RectangleF(baseX, baseY, _base.Width, _base.Height))))
+                g.DrawImageUnscaled(_base, baseX, baseY);
             if (follow)
             {
                 GfxState terrain = g.Save();
-                using (GraphicsPath cp = MapShape(x, y, w, h))
                 {
-                    g.SetClip(cp, CombineMode.Intersect);
-                    g.FillPath(_res.Brush(255, 16, 24, 23), cp);
+                    g.SetClip(mapClip, CombineMode.Intersect);
+                    g.FillPath(_res.Brush(255, 16, 24, 23), mapClip);
                     MapOverview.DrawPresentation(g, d, x - wx0 * k, y - wy0 * k,
                         x + (d.Map.WorldWidth - wx0) * k, y + (d.Map.WorldHeight - wy0) * k);
                     foreach (ZoneGate gate in d.Gates)
@@ -132,7 +146,7 @@ namespace GameViewer.App.Render
             if (v.MapShowRegions && d.Map != null && d.Map.Regions.Count > 0)                                                    // 지역: 영역 + 아이콘 + 작은 이름(영역은 지도 안으로 자른다)
             {
                 GfxState rs = g.Save();
-                using (GraphicsPath cp = MapShape(x, y, w, h)) g.SetClip(cp, CombineMode.Intersect);
+                g.SetClip(mapClip, CombineMode.Intersect);
                 foreach (Game.MapCore.MapRegion rg in d.Map.Regions)
                 {
                     float rcx = x + (rg.X - wx0) * k, rcy = y + (rg.Y - wy0) * k, rrx = rg.Rx * k, rry = rg.Ry * k;
@@ -147,7 +161,7 @@ namespace GameViewer.App.Render
 
             // NPC markers use the same role colors as the world nameplates.
             GfxState markers = g.Save();
-            using (GraphicsPath clip = MapShape(x, y, w, h)) g.SetClip(clip, CombineMode.Intersect);
+            g.SetClip(mapClip, CombineMode.Intersect);
             foreach (NpcRow npc in d.Npcs)
             {
                 if (!v.MapShowNpcs || npc.IsGate) continue; // already represented by the portal
@@ -285,7 +299,7 @@ namespace GameViewer.App.Render
             // 살아 있는 효과: 내 둘레로 퍼지는 레이더 파문 + 가끔 지도를 비스듬히 훑는 빛
             {
                 GfxState fs = g.Save();
-                using (GraphicsPath cp2 = MapShape(x, y, w, h)) g.SetClip(cp2, CombineMode.Intersect);
+                g.SetClip(mapClip, CombineMode.Intersect);
                 if (me != null && !me.Dead)
                 {
                     float mx, my; me.PosAt(now, out mx, out my);
@@ -306,7 +320,7 @@ namespace GameViewer.App.Render
             }
 
             GfxState labelClip = g.Save();
-            using (GraphicsPath cp = MapShape(x, y, w, h)) g.SetClip(cp, CombineMode.Intersect);
+            g.SetClip(mapClip, CombineMode.Intersect);
             try { _labels.Draw(g, _res); } finally { g.Restore(labelClip); }
             // Compact north compass; keep it inside the existing map hit rectangle.
             float compassX = IsRound(w, h) ? x + w * 0.5f : x + 17f, compassY = y + 17f;
@@ -363,7 +377,7 @@ namespace GameViewer.App.Render
             if (v.Settings.WeatherOn)
             {
                 float cy = panel.Y + row * 0.5f;
-                float textWidth = g.MeasureString(weather, _res.Small).Width + 4f;
+                float textWidth = _res.MeasureStableText(g, weather, _res.Small).Width + 4f;
                 bool showText = right - titleX >= textWidth + 100f;
                 float wx = right - (showText ? textWidth : 0f) - 9f;
                 float tx = wx - 23f;
@@ -375,7 +389,7 @@ namespace GameViewer.App.Render
                 if (v.MouseY >= panel.Y && v.MouseY < panel.Y + row && v.MouseX >= tx - 10f && v.MouseX <= right)
                 {
                     string tip = tod + " · " + weather;
-                    float tw = g.MeasureString(tip, _res.Small).Width + 16f;
+                    float tw = _res.MeasureStableText(g, tip, _res.Small).Width + 16f;
                     RectangleF tr = new RectangleF(Math.Max(0f, right - tw), Math.Max(0f, panel.Y - 27f), tw, 23f);
                     DrawInfoBand(g, tr);
                     g.DrawString(tip, _res.Small, _res.Brush(Color.FromArgb(245, 218, 232, 238)), tr, _res.Center);
@@ -436,16 +450,16 @@ namespace GameViewer.App.Render
         {
             if (string.IsNullOrEmpty(text) || maxWidth < 20f) return;
             float available = maxWidth - 12f;
-            if (g.MeasureString(text, _res.Small).Width > available)
+            if (_res.MeasureStableText(g, text, _res.Small).Width > available)
             {
                 string suffix = "…";
-                if (g.MeasureString(suffix, _res.Small).Width > available) return;
+                if (_res.MeasureStableText(g, suffix, _res.Small).Width > available) return;
                 int length = text.Length;
-                while (length > 0 && g.MeasureString(text.Substring(0, length) + suffix, _res.Small).Width > available) --length;
+                while (length > 0 && _res.MeasureStableText(g, text.Substring(0, length) + suffix, _res.Small).Width > available) --length;
                 if (length > 0 && char.IsHighSurrogate(text[length - 1])) --length;
                 text = text.Substring(0, length) + suffix;
             }
-            float cw = Math.Min(maxWidth, g.MeasureString(text, _res.Small).Width + 12f);
+            float cw = Math.Min(maxWidth, _res.MeasureStableText(g, text, _res.Small).Width + 12f);
             float cx = right ? x - cw : x;
             g.DrawString(text, _res.Small, _res.Brush(textColor), new RectangleF(cx, y, cw, ch), _res.Center);
         }

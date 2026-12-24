@@ -32,6 +32,7 @@ namespace GameViewer.App.Render
         public readonly BiomeProps Biome;
         private readonly PondRenderer _ponds;
         private readonly BiomePools _pools;
+        private readonly Dictionary<ulong, (float X, float Y)> _framePositions = new();
         private readonly List<Drawable> _sorted = new List<Drawable>(512);
         private readonly List<int> _mapVisible = new List<int>(256);
         // Visible NPC indices are reused for the figure and overhead passes.
@@ -118,7 +119,12 @@ namespace GameViewer.App.Render
         private long _subT;
         private void Sub(int i) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); SubMs[i] += (t - _subT) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; _subT = t; }
 
-        public void DrawScene(IGfx g, ViewerSession s, ViewState v, long now)
+        public void DrawScene(IGfx g, ViewerSession s, ViewState v, long now) =>
+            DrawScene(g, s, v, now, null);
+
+        private readonly List<WorldGpuSprite> _worldRun = new(64);
+        internal void DrawScene(IGfx g, ViewerSession s, ViewState v, long now,
+            Func<GdiGfx, IReadOnlyList<WorldGpuSprite>, bool> tryWorldRun)
         {
             _subT = System.Diagnostics.Stopwatch.GetTimestamp();
 
@@ -161,6 +167,7 @@ namespace GameViewer.App.Render
 
             // 나무 + 엔티티를 Y 순서로 (아래쪽일수록 앞). 화면 밖은 넣지 않는다.
             _sorted.Clear();
+            _framePositions.Clear();
             float margin = 6f;
             float wx0, wy0, wx1, wy1; v.VisibleWorld(100f, out wx0, out wy0, out wx1, out wy1);
             wx0 -= margin; wx1 += margin; wy0 -= margin; wy1 += margin + 100f / (float)Math.Max(1.0, v.Scale) + (Map?.ValleyWalk?.MaxProjectedLift ?? 0f);
@@ -174,6 +181,7 @@ namespace GameViewer.App.Render
             {
                 Entity e = kv.Value;
                 float x, y; w.VisualPosAt(e, now, out x, out y);
+                _framePositions[e.Id] = (x, y);
                 if (!float.IsFinite(x) || !float.IsFinite(y) || x < wx0 || x > wx1 || y < wy0 || y > wy1) continue;
                 Drawable dr = new Drawable(); dr.X = x; dr.WY = y; dr.Y = ProjectedDepth(x, y) - (e.Dead ? 1000f : 0f);
                 if (!e.Dead && !e.IsItem)
@@ -263,17 +271,68 @@ namespace GameViewer.App.Render
             float heroX = float.NaN, heroY = float.NaN;
             if (w.Self != null && !w.Self.Dead)
             {
-                w.VisualPosAt(w.Self, now, out heroX, out heroY);
+                if (_framePositions.TryGetValue(w.SelfId, out var selfPosition)) { heroX = selfPosition.X; heroY = selfPosition.Y; }
+                else w.VisualPosAt(w.Self, now, out heroX, out heroY);
                 BodyPose heroPose = AttackPose.Compute(w.Self, now, false);
                 heroX += heroPose.OffX;
                 heroY += heroPose.OffY * .6f;
             }
             Sub(2);
 
+            bool committedWorldRun = false;
+            int worldRunAttempts = 0, worldRunCandidates = 0, worldRunSprites = 0;
+            double worldRunScanMs = 0, worldRunGpuMs = 0;
+            int worldRunWarmed = 0;
+            int worldRunScanUntil = 0, worldRunCommittedSprites = 0, worldRunGdiObjects = 0;
             for (int i = 0; i < _sorted.Count; ++i)
             {
                 Drawable dr = _sorted[i];
+                if (i >= worldRunScanUntil && RenderWorkPolicy.CanScanWorldRun(worldRunCandidates, worldRunScanMs) && RenderWorkPolicy.CanAttemptWorldRun(worldRunAttempts, committedWorldRun, worldRunGpuMs + worldRunScanMs) && tryWorldRun != null && g is GdiGfx gdi && Map != null && dr.Kind == 4)
+                {
+                    long scanStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                    _worldRun.Clear();
+                    double pixels = 0;
+                    var screen = new RectangleF(0, 0, v.Width, v.Height);
+                    for (int j = i; j < _sorted.Count; ++j)
+                    {
+                        if (!RenderWorkPolicy.ExtendWorldRun(_worldRun.Count, _sorted[j].Kind == 4, true)) break;
+                        if (!Map.TryStaticWorldSprite(v, _sorted[j].Index, out var sprite)) break;
+                        _worldRun.Add(sprite);
+                        var visible = RectangleF.Intersect(screen, sprite.Destination);
+                        pixels += (double)visible.Width * visible.Height;
+                    }
+                    // Every suffix of a short / low-coverage complete run is
+                    // also ineligible. Don't repeatedly compute its sprite geometry.
+                    // A capped run may have a better following window.
+                    if (_worldRun.Count < RenderWorkPolicy.MaxWorldRunSprites) worldRunScanUntil = i + Math.Max(1, _worldRun.Count);
+                    worldRunScanMs += DbgMs(System.Diagnostics.Stopwatch.GetTimestamp() - scanStart);
+                    ++worldRunCandidates;
+                    bool eligible = RenderWorkPolicy.CommitWorldRun(_worldRun.Count, pixels, v.Width, v.Height, true);
+                    if (eligible || RenderWorkPolicy.CanWarmWorldRun(_worldRun.Count, pixels, v.Width, v.Height, worldRunWarmed))
+                    {
+                        ++worldRunAttempts;
+                        if (!eligible) ++worldRunWarmed;
+                        worldRunSprites += _worldRun.Count;
+                        // A failed preflight queues missing textures but leaves the painter untouched.
+                        // Skip its suffix and consider another contiguous run within the budget.
+                        worldRunScanUntil = i + _worldRun.Count;
+                        long gpuStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                        bool accepted = tryWorldRun(gdi, _worldRun);
+                        worldRunGpuMs += DbgMs(System.Diagnostics.Stopwatch.GetTimestamp() - gpuStart);
+                        if (accepted)
+                        {
+                            committedWorldRun = true;
+                            worldRunCommittedSprites = _worldRun.Count;
+                            i += _worldRun.Count - 1;
+                            _worldRun.Clear();
+                            Sub(3);
+                            continue;
+                        }
+                    }
+                    _worldRun.Clear();
+                }
 
+                if (dr.Kind == 4) ++worldRunGdiObjects;
                 long dbgD0 = profileObjects ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
 
                 if (dr.Kind == 8) { Map.DrawNorthwestForeground(g, v, dr.Index, heroX, heroY, now); Sub(3); continue; }
@@ -339,6 +398,9 @@ namespace GameViewer.App.Render
             double dbgTotal = DbgMs(System.Diagnostics.Stopwatch.GetTimestamp() - dbgFrame0);
             // Lightweight periodic world profile, including normal (<80ms) frames.
             // Reuse existing phase counters; do not introduce per-object timers.
+            if (profileObjects)
+                LandscapeDiagnostics.Write(FormattableString.Invariant(
+                    $"RP43 WORLD-BATCH enabled={tryWorldRun != null} candidates={worldRunCandidates} warmOnly={worldRunWarmed} attempts={worldRunAttempts} sprites={worldRunSprites} committed={committedWorldRun} committedSprites={worldRunCommittedSprites} gdiObjects={worldRunGdiObjects} scanMs={worldRunScanMs:F2} gpuMs={worldRunGpuMs:F2}"));
             if ((_worldProfileFrame & 127u) == 0)
                 LandscapeDiagnostics.Write(FormattableString.Invariant(
                     $"UC08CD19 WORLD-PROFILE totalMs={dbgTotal:F2} collectSortMs={SubMs[2] - _dbgSubBefore[2]:F2} mapObjects={_mapVisible.Count} sorted={_sorted.Count} visibleNpcs={_visibleNpcs.Count} blocksMs={SubMs[0] - _dbgSubBefore[0]:F2} groundFxMs={SubMs[1] - _dbgSubBefore[1]:F2} propsMs={SubMs[3] - _dbgSubBefore[3]:F2} decorMs={SubMs[4] - _dbgSubBefore[4]:F2} entitiesMs={SubMs[5] - _dbgSubBefore[5]:F2} airFxMs={SubMs[6] - _dbgSubBefore[6]:F2} overheadsMs={SubMs[7] - _dbgSubBefore[7]:F2} objMs={_sampleKindMs[4]:F2} objCount={_sampleKindCount[4]} entityDrawMs={_sampleKindMs[1]:F2} entityCount={_sampleKindCount[1]} foregroundMs={_sampleKindMs[8]:F2} foregroundCount={_sampleKindCount[8]} worstMs={_dbgWorstMs:F2} worstKind={_dbgWorstKind} worst={_dbgWorstWhat}"));
@@ -396,10 +458,24 @@ namespace GameViewer.App.Render
                 int tier = w.MyPets != null ? w.MyPets.Equipped : 1;
                 DrawGroundShadow(g, sx, sy, (l.Rolling ? 0.93f : 1.11f) * PetVisualScale, l.Hop, v, 0.6f * PetVisualScale, l.X, l.Y);
                 if (l.Rolling) DrawPetDust(g, w.Pet, l, v, sx, sy, now);
-                Bitmap bmp = MonsterGl.PetFrame(l, tier, false, v.Scale * PetVisualScale * (ZoneTheme.CurrentZoneId == 1 && v.Settings.Quality == GfxQuality.High ? 1.20 : 1.0), now);
+                double renderScale = v.Scale * PetVisualScale * (ZoneTheme.CurrentZoneId == 1 && v.Settings.Quality == GfxQuality.High ? 1.20 : 1.0);
+                float cw = MonsterCamera.CellWorld(PetView.Height) * (float)v.Scale * PetVisualScale;
+                var dest = new RectangleF(sx - cw / 2f, sy - cw * MonsterCamera.FootRowFrac, cw, cw);
+                bool direct = false;
+                Func<uint, int, bool> tryDirect = null;
+                if (g is GdiGfx gd && gd.CanConsumePrefix && gd.DirectActorConsumer != null &&
+                    gd.PrefixAvailable?.Invoke() == true && ShadowStyle.ActorTint == null)
+                {
+                    int cell = Math.Clamp(((int)Math.Ceiling(MonsterCamera.CellWorld(PetView.Height) * renderScale) + 15) & ~15, 64, MonsterGl.ResolveTextureSide);
+                    var e = gd.GetTransformElements();
+                    if (e[0] == 1f && e[1] == 0f && e[2] == 0f && e[3] == 1f &&
+                        RenderWorkPolicy.DirectActorPixelMatch(dest.X + e[4], dest.Y + e[5], cw, cw, cell))
+                        tryDirect = (texture, size) => direct = gd.DirectActorConsumer(texture, size, dest);
+                }
+                Bitmap bmp = MonsterGl.PetFrame(l, tier, false, renderScale, now, tryDirect);
+                if (direct) return;
                 if (bmp != null)
                 {
-                    float cw = MonsterCamera.CellWorld(PetView.Height) * (float)v.Scale * PetVisualScale;
                     g.DrawImage(bmp, new RectangleF(sx - cw / 2f, sy - cw * MonsterCamera.FootRowFrac, cw, cw), new RectangleF(0, 0, bmp.Width, bmp.Height), GraphicsUnit.Pixel, ShadowStyle.ActorTint);
                 }
                 else DrawPetFlat(g, l, v, sx, sy, now);
@@ -1188,7 +1264,7 @@ namespace GameViewer.App.Render
             Font font = self ? _res.Bold : _res.Small;
             float rs = self ? RankIcon.Width : 19f;                                           // 계급 휘장 크기(남의 닉네임은 판이 낮아 조금 작게)
             float ic = rank >= 0 ? rs + 2f : 0f;                                              // 계급 휘장 자리(닉네임 앞)
-            float tw = g.MeasureString(nick, font).Width, w = Math.Max(46f, tw + ic + (self ? 30f : 24f)), h = self ? 20f : (rank >= 0 ? 19f : 16f), x = cx - w / 2f, y = cy - h / 2f;
+            float tw = _res.MeasureStableText(g, nick, font).Width, w = Math.Max(46f, tw + ic + (self ? 30f : 24f)), h = self ? 20f : (rank >= 0 ? 19f : 16f), x = cx - w / 2f, y = cy - h / 2f;
             if (!dead)
             {
                 using (GraphicsPath pl = P.RoundPath(x, y, w, h, h / 2f))
@@ -1221,7 +1297,9 @@ namespace GameViewer.App.Render
                 if (ordinaryMonster && now - e.AppearMs < 120) continue;
                 if (e.IsItem && !selected0 && v.HoverId != e.Id && !DropNameAlways(e)) continue;
 
-                float x, y; w.VisualPosAt(e, now, out x, out y);
+                float x, y;
+                if (_framePositions.TryGetValue(e.Id, out var position)) { x = position.X; y = position.Y; }
+                else w.VisualPosAt(e, now, out x, out y);
                 if (!float.IsFinite(x) || !float.IsFinite(y)) continue;
                 // Existing distant-nameplate rule, evaluated before local projection.
                 if (ordinaryMonster && v.Scale < 9.0 && w.Self != null)
@@ -1250,7 +1328,7 @@ namespace GameViewer.App.Render
                 Plate pt = new Plate();
                 pt.Ent = e; pt.Sx = pt.AnchorX = sx; pt.Sy = pt.AnchorY = sy;
                 string plateName = self0 && !string.IsNullOrEmpty(w.MyNickname) ? w.MyNickname : e.ProfileName(w.NameOf(e));
-                float nameWidth = g.MeasureString(plateName, self0 || e.IsBoss ? _res.Bold : _res.Small).Width;
+                float nameWidth = _res.MeasureStableText(g, plateName, self0 || e.IsBoss ? _res.Bold : _res.Small).Width;
                 pt.HalfW = Math.Max(Math.Max(bw, self0 ? 120f : 56f), nameWidth + (e.IsPlayer ? 70f : 24f)) * 0.5f;
                 pt.H = self0 ? 44f : (selected0 ? 36f : 26f);
                 pt.Prio = selected0 ? 4 : (e.IsBoss ? 3 : (self0 ? 2 : (e.Dead ? 0 : 1)));
@@ -1289,7 +1367,7 @@ namespace GameViewer.App.Render
                     if (e.IsMonster && !e.IsBoss && !e.Dead)        // 이름 앞에 내 전투력 대비 강함 마크
                     {
                         StrengthTier mt = s.Data.MonsterTier(e.TemplateId, w.MyCombatPower);
-                        if (mt != StrengthTier.Unknown) StrengthColors.DrawMark(g, _res, mt, sx - g.MeasureString(name, nf).Width / 2f - 7f, sy - 12f + 1f, 9f);
+                        if (mt != StrengthTier.Unknown) StrengthColors.DrawMark(g, _res, mt, sx - _res.MeasureStableText(g, name, nf).Width / 2f - 7f, sy - 12f + 1f, 9f);
                     }
                 }
 

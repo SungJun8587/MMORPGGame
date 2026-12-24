@@ -86,7 +86,7 @@ public sealed partial class EditorWindow
                 Item(obj,"선택 좌표 격자 스냅",()=>owner.ArrangeObjects(GroupAction.Snap));
                 Item(obj,"그룹 중심 확대",()=>owner.ArrangeObjects(GroupAction.ScaleUp));
                 Item(obj,"그룹 중심 축소",()=>owner.ArrangeObjects(GroupAction.ScaleDown));
-                Sep(obj); Item(obj,"고급 랜덤 배치...",owner.RandomizeObjects); Item(obj,"숲 브러시 시드 설정...",owner.ConfigureForestSeed);
+                Sep(obj); Item(obj,"고급 랜덤 배치...",owner.RandomizeObjects); Item(obj,"숲 브러시 시드 설정...",owner.ConfigureForestSeed); Item(obj,"숲 자동 배치 설정...",owner.ConfigureForestPlacement);
                 var spawn=Group("스폰(&P)");
                 Item(spawn,"Zone 스폰 검증...",owner.AuditSpawns);
                 Item(spawn,"검증 경고 표시",()=>owner._spawnAuditOverlay=!owner._spawnAuditOverlay,()=>owner._spawnAuditOverlay);

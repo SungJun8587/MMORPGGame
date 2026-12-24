@@ -117,8 +117,22 @@ public static class Program
             }
             catch (Exception ex) { System.Windows.Forms.MessageBox.Show("Recovery check failed: " + ex.Message); }
         }
+        (float X, float Y)? focus = null;
+        if (args.Length >= 3 && args[2] == "--focus")
+        {
+            if (args.Length != 5 ||
+                !float.TryParse(args[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float fx) ||
+                !float.TryParse(args[4], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float fy) ||
+                !float.IsFinite(fx) || !float.IsFinite(fy))
+            {
+                Console.Error.WriteLine("usage: GameTool <map.json> <GameData> --focus <X> <Y>");
+                return 2;
+            }
+            focus = (fx, fy);
+        }
         using (EditorWindow w = new EditorWindow(map, path, dataDir, atlas))
         {
+            if (focus.HasValue) w.FocusAuditLocation(focus.Value.X, focus.Value.Y);
             if (recovered) w.MarkRecovered();
             w.Run();
         }

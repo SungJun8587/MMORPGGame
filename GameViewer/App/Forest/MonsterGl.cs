@@ -53,7 +53,9 @@ namespace GameViewer.App.Forest
         {
             public GpuModel Model; public MonsterAnimState Anim;
             public float Yaw; public bool YawSet; public long LastCall = long.MinValue, Stamp = long.MinValue, Touched;
-            public Bitmap Bmp; public bool Hurt; public int Enhance, WeaponTier; public bool Pbr; public bool Dead; public long DeathStamp; public long AttackStamp, CastStamp, HitStamp; public bool Casting, Walking; public bool IdleLod; public long LastWalkingMs = long.MinValue; public float LastWalked;
+            public Bitmap Bmp; public bool Hurt; public int Enhance, WeaponTier; public bool Pbr; public bool Dead; public long DeathStamp; public long AttackStamp, CastStamp, HitStamp; public bool Casting, Walking; public bool IdleLod;
+            public bool Running; public uint AttackSequence;
+            public bool SynchronousPose; public float RenderedYaw, RenderedGain;
         }
 
         /// <summary>false 로 두면 몬스터 3D 를 쓰지 않는다(--no-3d, 환경변수 GAMEVIEWER_NO3D / GAMEVIEWER_NO3DMONSTER).</summary>
@@ -95,6 +97,9 @@ namespace GameViewer.App.Forest
         internal static GlContext ShareSource => _ctx != null && _ctx.IsCreated && !_shutdown ? _ctx : null;
         private static GameViewer.App.Render.GpuTextureDomain _textureDomain;
         internal static GameViewer.App.Render.GpuTextureDomain TextureDomain => _textureDomain;
+        private static GlContext _actorShareSource;
+        internal static bool SharesZone(GlContext source) =>
+            source != null && source.IsCreated && ReferenceEquals(source, _actorShareSource);
         private static uint _prog, _msFbo, _msColor, _msDepth, _resFbo, _resTex, _resDepth;
         private static int _uBones, _uMvp, _uRot, _uTex, _uFlash, _uGain, _uHero, _samples;
         /// <summary>영웅 밝기 배율(1 = 몬스터와 같음). 영웅 모델 텍스처가 어두워 조금 올려 둔다.</summary>
@@ -126,6 +131,7 @@ namespace GameViewer.App.Forest
         public static double ReadbackCopyMilliseconds { get; private set; }
         public static double ResolveMilliseconds { get; private set; }
         public static long CacheHits { get; private set; }
+        public static long ExactPoseBitmapHits { get; private set; }
         public static long IdleLodCacheHits { get; private set; }
         public static long BudgetDeferrals { get; private set; }
         public static long MonsterRefreshes { get; private set; }
@@ -153,13 +159,13 @@ namespace GameViewer.App.Forest
         /// 몬스터 e 의 지금 모습을 그린 비트맵(PArgb, 한 변 = CellWorld(heightWorld) * ppu 쯤, 칸 한 변은 월드 CellWorld 단위). 아직 못 그리면 null.
         /// 비트맵은 개체가 쥐고 있으므로 바로 화면에 찍고 놓는다.
         /// </summary>
-        public static Bitmap Frame(Entity e, ModelSpec spec, float heightWorld, double ppu, long now, bool hurt, int weaponEnhance = 0, int weaponTier = 0, bool allowIdleLod = false)
+        public static Bitmap Frame(Entity e, ModelSpec spec, float heightWorld, double ppu, long now, bool hurt, int weaponEnhance = 0, int weaponTier = 0, bool allowIdleLod = false, bool allowRemoteIdleReadback = false, Func<uint, int, bool> tryDirect = null)
         {
             if (_shutdown || !Enabled || _stage == Stage.Failed || spec == null || heightWorld <= 0f) return null;
             try
             {
                 if (_stage != Stage.Ready) { ModelFor(spec.Path); AdvanceInit(); FrameResourcesPending = _stage != Stage.Failed; return null; }
-                if (now != _frameNow) { _frameNow = now; _budget = MaxPerFrame; DrawnLastFrame = _drawn; _drawn = 0; AdaptInterval(); _frameGlMs = 0; _frameReadbackBytes = 0; if (now - _sweepAt > 1000 || now < _sweepAt) { _sweepAt = now; Sweep(now); } }
+                if (now != _frameNow) { _frameNow = now; _budget = MaxPerFrame; DrawnLastFrame = _drawn; _drawn = 0; AdaptInterval(); _frameGlMs = 0; _frameReadbackBytes = 0; ReclaimExpiredAsync(now); if (now - _sweepAt > 1000 || now < _sweepAt) { _sweepAt = now; Sweep(now); } }
 
                 GpuModel gm = ModelFor(spec.Path);
                 if (gm.State == MState.Parsed && TryUploadSlot()) MeasureUpload(() => Upload(gm));
@@ -176,6 +182,8 @@ namespace GameViewer.App.Forest
                     it = new Inst(); it.Model = gm; it.Anim = new MonsterAnimState(gm.M); Insts[e.Id] = it;
                 }
                 it.Anim.WalkStride = spec.WalkStride;
+                // 0.875s Run clips at normal hero speed (5.5–6.5 units/s).
+                it.Anim.RunStride = e.IsPlayer ? 4.8f : Math.Max(0.05f, spec.WalkStride * 2.75f);
                 if (e.Dead && !it.Anim.Has(AnimRole.Death)) return null;       // 사망 클립이 없으면 기존 시체 그림(눕힌 그림)으로
                 it.Touched = now;
 
@@ -211,27 +219,22 @@ namespace GameViewer.App.Forest
                 bool settled = e.Dead && it.Dead && it.DeathStamp == e.DeadAtMs && e.DeadAtMs > 0 && it.Stamp - e.DeadAtMs >= deathMs;     // 쓰러지는 동작이 끝난 시체는 같은 그림
                 weaponEnhance = Math.Clamp(weaponEnhance, 0, 20);
                 weaponTier = Math.Clamp(weaponTier, 0, 6);
-                float walked;
-                bool walking = e.WalkingAt(now, out walked);
-                // Hold the last locomotion pose through brief gaps between movement packets.
-                if (e.IsMonster && !e.IsBoss)
-                {
-                    if (e.Dead || e.Casting || hurt || now - e.AttackAnimMs <= AttackPose.DurationMs(e))
-                        it.LastWalkingMs = long.MinValue;
-                    else if (walking)
-                    {
-                        it.LastWalkingMs = now;
-                        it.LastWalked = walked;
-                    }
-                    else if (it.LastWalkingMs != long.MinValue && now >= it.LastWalkingMs && now - it.LastWalkingMs < 80)
-                    {
-                        walking = true;
-                        walked = it.LastWalked;
-                    }
-                }
-                bool actionChanged = it.AttackStamp != e.AttackAnimMs || it.CastStamp != e.CastStartMs || it.HitStamp != e.HitFlashMs || it.Casting != e.Casting || it.Walking != walking;
+                bool walking = e.AnimationMovingAt(now, out double walked);
+                bool running = walking && it.Anim.Has(AnimRole.Run) &&
+                    MonsterAnimState.PreferRun(e.IsPlayer, e.IsMonster && MonsterTraits.IsFlying(e.TemplateId), e.Speed, it.Running);
+                AnimInput ai = new AnimInput();
+                ai.NowMs = now; ai.Dead = e.Dead; ai.DeadAtMs = e.DeadAtMs;
+                ai.Walking = walking; ai.Running = running; ai.Walked = walked;
+                ai.AttackKind = e.AttackKind; ai.AttackSequence = e.AttackVisualSequence;
+                ai.AlternateAttack = e.IsPlayer && e.AttackVisualSequence != 0 && (e.AttackVisualSequence & 1u) == 0;
+                ai.BasicWindup = e.CastSkillId >= WorldModel.BasicAttackSkillIdBase;
+                ai.HeavyHit = !e.IsBoss && e.HitPower >= 0.85f;
+                ai.AttackStartMs = e.AttackAnimMs; ai.AttackMs = e.IsMonster ? AttackPose.DurationMs(e) : (int)GameViewer.App.Render.HeroWeapons.TotalMs; ai.HitStartMs = e.HitFlashMs; ai.Seed = (int)(e.Id & 0xFFFF);
+                ai.Casting = e.Casting; ai.CastStartMs = e.CastStartMs; ai.CastMs = (int)e.CastTimeMs;
+                AnimRole desiredRole = it.Anim.Choose(ref ai);
+                bool actionChanged = desiredRole != it.Anim.Role || it.AttackSequence != e.AttackVisualSequence || it.Running != running || it.AttackStamp != e.AttackAnimMs || it.CastStamp != e.CastStartMs || it.HitStamp != e.HitFlashMs || it.Casting != e.Casting || it.Walking != walking;
                 // Idle monsters need fewer synchronous readbacks; active actors retain the existing cadence.
-                bool idleMonster = e.IsMonster && !e.IsBoss && !walking && !e.Casting && !e.Dead && !hurt && now - e.AttackAnimMs > AttackPose.DurationMs(e);
+                bool idleMonster = desiredRole == AnimRole.Idle && e.IsMonster && !e.IsBoss && !walking && !e.Casting && !e.Dead && !hurt && now - e.AttackAnimMs > AttackPose.DurationMs(e);
                 // Optional screen-size LOD: only idle ordinary monsters; never reduce mesh/texture resolution.
                 bool idleLod = allowIdleLod && idleMonster && it.Anim.Role == AnimRole.Idle &&
                     now - e.HitFlashMs >= MonsterAnimState.HitMs &&
@@ -242,8 +245,13 @@ namespace GameViewer.App.Forest
                 // Spread ordinary idle refresh deadlines by stable entity ID.
                 if (idleMonster) refreshMs += (double)(e.Id % 7) * 5.0;
                 bool lodExit = it.IdleLod && !idleLod;
-                bool pendingCompatible = idleMonster && !lodExit && !actionChanged && it.Dead == e.Dead && it.DeathStamp == e.DeadAtMs && it.Enhance == weaponEnhance && it.WeaponTier == weaponTier && it.Pbr == PbrEnabled && it.Hurt == hurt && it.Bmp != null && it.Bmp.Width == cell;
-                if (PollAsync(it, cell, pendingCompatible, now)) return it.Bmp;
+                bool idleRemoteHero = allowRemoteIdleReadback && e.IsPlayer && !e.IsMonster &&
+                    desiredRole == AnimRole.Idle && !walking && !e.Casting && !e.Dead && !hurt &&
+                    now - e.AttackAnimMs > ai.AttackMs && now - e.HitFlashMs >= MonsterAnimState.HitMs;
+                int pendingMaxAge = idleRemoteHero ? 66 : 250;
+                bool pendingCompatible = ((idleMonster && allowIdleLod) || idleRemoteHero) && it.RenderedYaw == it.Yaw &&
+                    it.RenderedGain == (e.IsMonster ? 1f : HeroGain) && !lodExit && !actionChanged && it.Dead == e.Dead && it.DeathStamp == e.DeadAtMs && it.Enhance == weaponEnhance && it.WeaponTier == weaponTier && it.Pbr == PbrEnabled && it.Hurt == hurt && it.Bmp != null && it.Bmp.Width == cell;
+                if (PollAsync(it, cell, pendingCompatible, now, pendingMaxAge)) return it.Bmp;
                 bool fresh = !lodExit && !actionChanged && it.Dead == e.Dead && it.DeathStamp == e.DeadAtMs && it.Enhance == weaponEnhance && it.WeaponTier == weaponTier && it.Pbr == PbrEnabled && it.Bmp != null && it.Bmp.Width == cell && now >= it.Stamp && (settled || now - it.Stamp < refreshMs) && hurt == it.Hurt;
                 if (fresh) { ++CacheHits; if (idleLod) ++IdleLodCacheHits; return it.Bmp; }
                 // Do not defer a changed material or hit state; ordinary animation may reuse its cache.
@@ -268,29 +276,35 @@ namespace GameViewer.App.Forest
                 if (e.IsMonster && !visualChanged && (_frameGlMs > BudgetMs || _budget <= 0) && it.Bmp != null && it.Bmp.Width == cell && now >= it.Stamp && now - it.Stamp < 250)
                 { ++BudgetDeferrals; return it.Bmp; }      // 이번 프레임은 이미 많이 그렸다: 지난 그림을 쓴다
                 // RQ03B: reuse only a compatible, recent idle pose under PBO pressure.
-                if (pendingCompatible && now >= it.Stamp && now - it.Stamp < 250 &&
+                if ((idleMonster || idleRemoteHero) &&
+                    GameViewer.Core.Logic.RenderWorkPolicy.DeferCompatibleIdle(pendingCompatible,
+                        GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableAsyncMonsterReadback, now, it.Stamp, pendingMaxAge) &&
                     DeferIdleReadback())
                 {
                     ++BudgetDeferrals;
                     return it.Bmp;
                 }
-                if (e.IsMonster) --_budget;
-                ++_drawn;
-
-                AnimInput ai = new AnimInput();
-                ai.NowMs = now; ai.Dead = e.Dead; ai.DeadAtMs = e.DeadAtMs;
-                ai.Walking = walking; ai.Walked = walked;
-                ai.AttackStartMs = e.AttackAnimMs; ai.AttackMs = e.IsMonster ? AttackPose.DurationMs(e) : (int)GameViewer.App.Render.HeroWeapons.TotalMs; ai.HitStartMs = e.HitFlashMs; ai.Seed = (int)(e.Id & 0xFFFF);
-                ai.Casting = e.Casting; ai.CastStartMs = e.CastStartMs; ai.CastMs = (int)e.CastTimeMs;
                 // Include CPU animation and bitmap allocation in the monster budget.
                 long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 it.Anim.Update(ref ai, gm.Palette);
+                // Only a synchronous, identical unblended pose can reuse the
+                // rendered pixels. Do not change attack/impact/cast priorities.
+                if (!visualChanged && it.SynchronousPose && it.Anim.RepeatedExactPose &&
+                    it.RenderedYaw == it.Yaw && it.RenderedGain == (e.IsMonster ? 1f : HeroGain) && it.Bmp != null && it.Bmp.Width == cell && now >= it.Stamp)
+                {
+                    it.Stamp = now; ++CacheHits; ++ExactPoseBitmapHits;
+                    return it.Bmp;
+                }
+                if (e.IsMonster) --_budget;
+                ++_drawn;
 
-                if (it.Bmp == null || it.Bmp.Width != cell) { if (it.Bmp != null) Release(it.Bmp); it.Bmp = Take(cell); }
-                _asyncOwner = pendingCompatible && now >= it.Stamp && now - it.Stamp < 250 ? it : null;
+                if (it.Bmp != null && it.Bmp.Width != cell) { Release(it.Bmp); it.Bmp = null; }
+                if (tryDirect == null && it.Bmp == null) it.Bmp = Take(cell);
+                _asyncOwner = pendingCompatible && now >= it.Stamp && now - it.Stamp < pendingMaxAge ? it : null;
                 _asyncStamp = now;
                 _asyncSubmitted = false;
-                try { RenderTo(gm, it.Yaw, hurt, e.IsMonster ? 1f : HeroGain, !e.IsMonster, cell, it.Bmp, weaponEnhance, weaponTier); }
+                bool direct;
+                try { direct = RenderTo(gm, it.Yaw, hurt, e.IsMonster ? 1f : HeroGain, !e.IsMonster, cell, it.Bmp, weaponEnhance, weaponTier, tryDirect, it.Bmp == null ? () => it.Bmp = Take(cell) : null); }
                 finally { _asyncOwner = null; }
                 if (e.IsMonster)
                 {
@@ -299,7 +313,18 @@ namespace GameViewer.App.Forest
                     MonsterRenderMilliseconds += elapsed;
                     ++MonsterRefreshes;
                 }
-                it.AttackStamp = e.AttackAnimMs; it.CastStamp = e.CastStartMs; it.HitStamp = e.HitFlashMs; it.Casting = e.Casting; it.Walking = walking;
+                if (direct)
+                {
+                    // The display consumed GPU pixels; the old CPU bitmap is NOT fresh.
+                    ForgetAsync(it);
+                    if (it.Bmp != null) Release(it.Bmp); it.Bmp = null;
+                    it.SynchronousPose = false; it.Stamp = 0;
+                    ++DirectActorComposites;
+                    DirectActorReadbackBytesAvoided += (long)cell * cell * 4;
+                    return null;
+                }
+                it.AttackSequence = e.AttackVisualSequence; it.AttackStamp = e.AttackAnimMs; it.CastStamp = e.CastStartMs; it.HitStamp = e.HitFlashMs; it.Casting = e.Casting; it.Walking = walking; it.Running = running;
+                it.RenderedYaw = it.Yaw; it.RenderedGain = e.IsMonster ? 1f : HeroGain; it.SynchronousPose = !_asyncSubmitted;
                 it.IdleLod = idleLod; if (!_asyncSubmitted) it.Stamp = now; it.Dead = e.Dead; it.DeathStamp = e.DeadAtMs; it.Hurt = hurt; it.Enhance = weaponEnhance; it.WeaponTier = weaponTier; it.Pbr = PbrEnabled;
                 return it.Bmp;
             }
@@ -467,7 +492,8 @@ namespace GameViewer.App.Forest
         private static System.Collections.Generic.IEnumerable<int> InitSteps()
         {
             _ctx = new GlContext();
-            SharedRenderContext.Create(_ctx, ZoneGl.ShareSource, Log);
+            var share = ZoneGl.ShareSource;
+            _actorShareSource = SharedRenderContext.Create(_ctx, share, Log) ? share : null;
             _ctx.EnsureCurrent();
             _textureDomain = GameViewer.App.Render.GpuTextureDomain.CaptureCurrent();
             yield return 0;
@@ -538,7 +564,11 @@ namespace GameViewer.App.Forest
             Gl.Uniform1i(present, valid ? 1 : 0);
         }
 
-        private static void RenderTo(GpuModel gm, float yaw, bool hurt, float gain, bool hero, int cell, Bitmap dst, int weaponEnhance, int weaponTier)
+        public static long DirectActorComposites { get; private set; }
+        public static long DirectActorReadbackBytesAvoided { get; private set; }
+        internal const int ResolveTextureSide = MaxCell;
+
+        private static bool RenderTo(GpuModel gm, float yaw, bool hurt, float gain, bool hero, int cell, Bitmap dst, int weaponEnhance, int weaponTier, Func<uint, int, bool> tryDirect, Func<Bitmap> fallbackBitmap)
         {
             _ctx.EnsureCurrent();
             uint drawFbo = _samples > 1 ? _msFbo : _resFbo;
@@ -619,11 +649,11 @@ namespace GameViewer.App.Forest
                 Gl.ActiveTexture(Gl.TEXTURE0);
             }
             Gl.BindVertexArray(0);
-            Resolve(cell, dst);
+            return Resolve(cell, dst, tryDirect, fallbackBitmap);
         }
 
         /// <summary>그려 둔 FBO 를 해상(다중표본이면)하고 읽어 비트맵으로 옮긴다. 몬스터/영웅과 펫이 같이 쓴다.</summary>
-        private static void Resolve(int cell, Bitmap dst)
+        private static bool Resolve(int cell, Bitmap dst, Func<uint, int, bool> tryDirect = null, Func<Bitmap> fallbackBitmap = null)
         {
             long resolveStart = System.Diagnostics.Stopwatch.GetTimestamp();
             if (_samples > 1)
@@ -631,6 +661,21 @@ namespace GameViewer.App.Forest
                 Gl.BindFramebuffer(Gl.READ_FRAMEBUFFER, _msFbo); Gl.BindFramebuffer(Gl.DRAW_FRAMEBUFFER, _resFbo);
                 Gl.BlitFramebuffer(0, 0, cell, cell, 0, 0, cell, cell, Gl.COLOR_BUFFER_BIT, (uint)Gl.NEAREST);
             }
+            // Shared contexts exchange GPU-side fences. Unsupported sync
+            // keeps the existing readback path, never borrows an unsafe texture.
+            if (tryDirect != null && SharesZone(ZoneGl.ShareSource))
+            {
+                Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0);
+                var transfer = SharedActorFence.TryBegin();
+                if (transfer != null)
+                {
+                    bool accepted = false;
+                    try { accepted = tryDirect(_resTex, cell); }
+                    finally { transfer.EndProducer(() => _ctx.EnsureCurrent()); }
+                    if (accepted) return true;
+                }
+            }
+            dst ??= fallbackBitmap?.Invoke() ?? throw new InvalidOperationException("Actor fallback bitmap unavailable");
             Gl.BindFramebuffer(Gl.READ_FRAMEBUFFER, _resFbo);
             Gl.ReadBuffer(Gl.COLOR_ATTACHMENT0);
             Gl.PixelStorei(Gl.PACK_ALIGNMENT, 1);
@@ -643,7 +688,7 @@ namespace GameViewer.App.Forest
                 _frameReadbackBytes += (long)cell * cell * 4;
                 ++ReadbackCalls;
                 Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0);
-                return;
+                return false;
             }
             Gl.ReadPixels(0, 0, cell, cell, Gl.BGRA, Gl.UNSIGNED_BYTE, Marshal.UnsafeAddrOfPinnedArrayElement(_px, 0));
             ReadbackMilliseconds += (System.Diagnostics.Stopwatch.GetTimestamp() - readStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -655,15 +700,9 @@ namespace GameViewer.App.Forest
             if (!_errLogged) { uint err = Gl.GetError(); if (err != 0) { _errLogged = true; Log("GL 오류 0x" + err.ToString("X") + " (몬스터 그리기)"); } }
 
             long copyStart = System.Diagnostics.Stopwatch.GetTimestamp();
-            BitmapData bd = dst.LockBits(new Rectangle(0, 0, cell, cell), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
-            try
-            {
-                int row = cell * 4;
-                for (int y = 0; y < cell; ++y)                      // GL 은 아래 줄부터 주므로 뒤집어 복사
-                    Marshal.Copy(_px, (cell - 1 - y) * row, IntPtr.Add(bd.Scan0, y * bd.Stride), row);
-            }
-            finally { dst.UnlockBits(bd); GameViewer.App.Render.GfxImages.Touch(dst); }
+            CopyReadbackRows(Marshal.UnsafeAddrOfPinnedArrayElement(_px, 0), dst, cell);
             ReadbackCopyMilliseconds += (System.Diagnostics.Stopwatch.GetTimestamp() - copyStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            return false;
         }
 
         // ------------------------------------------------------------------ 보조
@@ -820,6 +859,7 @@ namespace GameViewer.App.Forest
             catch (Exception) { /* 종료 중 오류는 무시 */ }
             lock (Models) Models.Clear();
             ActiveModels.Clear(); TrimCandidates.Clear(); ObservedModelGpuBytes = 0;
+            _actorShareSource = null;
             _msFbo = _resFbo = _msColor = _msDepth = _resDepth = _resTex = _prog = 0;
             if (_ctx != null) { try { _ctx.Dispose(); } catch (Exception) { } _ctx = null; }
         }

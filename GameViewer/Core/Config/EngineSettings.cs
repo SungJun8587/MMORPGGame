@@ -67,9 +67,28 @@
         public static float ActorScale(float value) => CameraSettings.VisualMultiplier(value, DefaultActorScaleMultiplier);
         public bool EnableGpuGroundProbe { get; set; } = false;
         public bool EnableGpuGroundRendering { get; set; } = false;
+        // Experimental ordered GDI/GL split; enable after on-device comparison.
+        public bool EnableGpuWorldObjectRuns { get; set; } = false;
+        // Device validation required: bounded transactional prefixes per frame,
+        // exact pixel untinted actors only; requires shared WGL contexts.
+        public bool EnableGpuDirectActorComposition { get; set; } = false;
+        public bool EnableGpuMiniMapLayer { get; set; } = false;
         public int GpuGroundCacheBudgetMiB { get; set; } = 256;
         public int GpuGroundUploadBudgetMiB { get; set; } = 8;
         public int GpuGroundMaxUploadsPerFrame { get; set; } = 2;
+        // Loader-only soft time allowance; live upload count/byte caps are unchanged.
+        public double GpuGroundWarmupUploadBudgetMs { get; set; } = 6.0;
+        public int GpuGroundWarmupMaxUploadsPerFrame { get; set; } = 4;
+        public int GpuGroundWarmupUploadBudgetMiB { get; set; } = 16;
+        // Maximum extra loader wait AFTER CPU ground/models are ready. Zero disables.
+        public int GpuGroundRevealWaitMs { get; set; } = 3500;
+        // CPU rasterizes only cold visible chunks; the original full GDI
+        // transaction remains the fallback for unsupported/over-budget work.
+        public bool EnableGpuGroundChunkRecovery { get; set; } = true;
+        // Two rotating full-resolution overlay textures; no changes to filtering or VSync.
+        public bool EnableOverlayTextureRing { get; set; } = true;
+        // RP48 opt-in: fenced PBO uploads, CPU fallback on busy/unsupported.
+        public bool EnableOverlayPboUpload { get; set; } = false;
         public bool EnableAsyncMonsterReadback { get; set; } = false;
         public bool EnableSharedRenderContexts { get; set; } = false;
         public int TargetFrameRate { get; set; } = 60;

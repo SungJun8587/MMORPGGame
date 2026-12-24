@@ -7,6 +7,7 @@
 //***************************************************************************
 using System;
 using System.Drawing;
+using System.Diagnostics;
 using System.Drawing.Imaging;
 using System.Text;
 using GameViewer.App.Render;
@@ -106,6 +107,12 @@ void main() {
         private static GlContext _shareSource;
         internal static GlContext ShareSource => _shareSource != null && _shareSource.IsCreated ? _shareSource : null;
         private uint _progGround, _progOverlay, _vao, _texGround, _texOverlay;
+        private uint _texOverlaySecond;
+        private int _overlaySecondW, _overlaySecondH, _overlaySlot = -1;
+        private bool _overlayRingFailed;
+        private long _nextPresentReport, _nextSlowPresentReport;
+        private long _presentSamples;
+        private double _presentTotalMs, _presentPeakMs, _presentEndTotalMs, _presentEndPeakMs;
         private int _groundVersion = -1, _overlayW, _overlayH;
         private int _groundW, _groundH;
         private float? _groundAnisotropy;
@@ -393,23 +400,123 @@ void main() {
             }
         }
 
+        private static void ConfigureOverlayTexture(uint texture)
+        {
+            Gl.BindTexture(Gl.TEXTURE_2D, texture);
+            Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_MIN_FILTER, Gl.NEAREST);
+            Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_MAG_FILTER, Gl.NEAREST);
+            Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_WRAP_S, Gl.CLAMP_TO_EDGE);
+            Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_WRAP_T, Gl.CLAMP_TO_EDGE);
+        }
+
+        private void DisableOverlayRing()
+        {
+            _overlayRingFailed = true;
+            if (_texOverlaySecond != 0) Gl.DeleteTex(_texOverlaySecond);
+            _texOverlaySecond = 0; _overlaySecondW = _overlaySecondH = 0;
+            _overlaySlot = 0;
+        }
+
+        private OverlayUploadRing _overlayPbo;
+        private void UploadOverlayPixels(Bitmap frame, BitmapData data, IntPtr pixels, bool allocate)
+        {
+            if (GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableOverlayPboUpload &&
+                data.Stride == frame.Width * 4)
+            {
+                _overlayPbo ??= new OverlayUploadRing();
+                if (_overlayPbo.TryUpload(frame.Width, frame.Height, pixels, allocate)) return;
+            }
+            // Preserve original upload path on busy ring or unsupported driver.
+            if (allocate)
+                Gl.TexImage2D(Gl.TEXTURE_2D, 0, (int)Gl.RGBA8, frame.Width, frame.Height, 0, Gl.BGRA, Gl.UNSIGNED_BYTE, pixels);
+            else Gl.TexSubImage2D(Gl.TEXTURE_2D, 0, 0, 0, frame.Width, frame.Height, Gl.BGRA, Gl.UNSIGNED_BYTE, pixels);
+        }
+
         private void UploadOverlay(Bitmap frame)
         {
-            Gl.ActiveTexture(Gl.TEXTURE0); Gl.BindTexture(Gl.TEXTURE_2D, _texOverlay);
+            Gl.ActiveTexture(Gl.TEXTURE0);
+            // A second native-size texture reduces immediate write-after-read
+            // contention. Keep memory bounded; no fence waits or glFinish.
+            bool ring = GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableOverlayTextureRing &&
+                !_overlayRingFailed && (long)frame.Width * frame.Height * 4 <= 16L * 1024 * 1024;
+            if (!ring && _texOverlaySecond != 0)
+            {
+                Gl.DeleteTex(_texOverlaySecond);
+                _texOverlaySecond = 0; _overlaySecondW = _overlaySecondH = 0;
+            }
+            int slot = GameViewer.Core.Logic.RenderWorkPolicy.NextOverlaySlot(_overlaySlot, ring);
+            if (slot == 1 && _texOverlaySecond == 0)
+            {
+                _texOverlaySecond = Gl.GenTexture();
+                if (_texOverlaySecond != 0) ConfigureOverlayTexture(_texOverlaySecond);
+                uint error = Gl.GetError();
+                if (_texOverlaySecond == 0 || error != 0)
+                { DisableOverlayRing(); slot = 0; }
+            }
+            _overlaySlot = slot;
+            Gl.BindTexture(Gl.TEXTURE_2D, slot == 1 ? _texOverlaySecond : _texOverlay);
             Gl.BindBuffer(0x88EC, 0); // PIXEL_UNPACK_BUFFER
             Gl.PixelStorei(0x0CF2, 0); Gl.PixelStorei(0x0CF3, 0); Gl.PixelStorei(0x0CF4, 0);
             BitmapData bd; IntPtr p = Lock(frame, PixelFormat.Format32bppPArgb, out bd);
             try
             {
                 Gl.PixelStorei(Gl.UNPACK_ALIGNMENT, 4);
+                // The optional slot may fail allocation on low-memory drivers.
+                // Fall directly back to the original full-resolution slot.
+                if (slot == 1)
+                {
+                    if (frame.Width != _overlaySecondW || frame.Height != _overlaySecondH)
+                    {
+                        UploadOverlayPixels(frame, bd, p, true);
+                        if (Gl.GetError() == 0)
+                        { _overlaySecondW = frame.Width; _overlaySecondH = frame.Height; return; }
+                        DisableOverlayRing();
+                        Gl.BindTexture(Gl.TEXTURE_2D, _texOverlay);
+                    }
+                    else
+                    {
+                        UploadOverlayPixels(frame, bd, p, false);
+                        return;
+                    }
+                }
                 if (frame.Width != _overlayW || frame.Height != _overlayH)
                 {
-                    Gl.TexImage2D(Gl.TEXTURE_2D, 0, (int)Gl.RGBA8, frame.Width, frame.Height, 0, Gl.BGRA, Gl.UNSIGNED_BYTE, p);
+                    UploadOverlayPixels(frame, bd, p, true);
                     _overlayW = frame.Width; _overlayH = frame.Height;
                 }
-                else Gl.TexSubImage2D(Gl.TEXTURE_2D, 0, 0, 0, frame.Width, frame.Height, Gl.BGRA, Gl.UNSIGNED_BYTE, p);
+                else UploadOverlayPixels(frame, bd, p, false);
             }
             finally { frame.UnlockBits(bd); }
+        }
+
+        private static double PresentLap(ref long stamp)
+        {
+            if (stamp == 0) return 0;
+            long now = Stopwatch.GetTimestamp();
+            double ms = (now - stamp) * 1000.0 / Stopwatch.Frequency;
+            stamp = now;
+            return ms;
+        }
+
+        private void ReportPresent(Action<string> log, bool success, bool scene, bool hybrid,
+            double context, double setup, double ground, double upload, double overlay,
+            double post, double ui, double diagnostics, double tail, double end, double total)
+        {
+            ++_presentSamples;
+            _presentTotalMs += total; _presentPeakMs = Math.Max(_presentPeakMs, total);
+            _presentEndTotalMs += end; _presentEndPeakMs = Math.Max(_presentEndPeakMs, end);
+            long now = Environment.TickCount64;
+            bool periodic = now >= _nextPresentReport;
+            bool slow = total >= 25 && (now >= _nextSlowPresentReport || total >= 100);
+            if (!periodic && !slow && success) return;
+            if (slow) _nextSlowPresentReport = now + 250;
+            log(FormattableString.Invariant($"RP13 PRESENT ok={success} scene={scene} hybrid={hybrid} slot={_overlaySlot} ring={_texOverlaySecond != 0 && !_overlayRingFailed} pboUploads={_overlayPbo?.Uploads ?? 0} pboBusy={_overlayPbo?.Busy ?? 0} pboFailures={_overlayPbo?.Failures ?? 0} pboAllocations={_overlayPbo?.Allocations ?? 0} overlayBytes={(long)_overlayW * _overlayH * 4 + (long)_overlaySecondW * _overlaySecondH * 4} totalMs={total:F2} contextMs={context:F2} setupMs={setup:F2} groundMs={ground:F2} overlayUploadMs={upload:F2} overlayDrawMs={overlay:F2} postMs={post:F2} uiMs={ui:F2} probeMs={diagnostics:F2} tailMs={tail:F2} displayEndMs={end:F2}"));
+            if (!periodic) return;
+            log(FormattableString.Invariant($"RP13 PRESENT-SUMMARY samples={_presentSamples} avgMs={_presentTotalMs / _presentSamples:F2} peakMs={_presentPeakMs:F2} displayEndAvgMs={_presentEndTotalMs / _presentSamples:F2} displayEndPeakMs={_presentEndPeakMs:F2}"));
+            if (_ui != null)
+                log($"RP41 UI-CACHE count={_ui.RasterCacheCount} bytes={_ui.RasterCacheBytes} hits={_ui.RasterCacheHits} misses={_ui.RasterCacheMisses} evictions={_ui.RasterCacheEvictions} scratchHits={_ui.RasterScratchHits}");
+            _nextPresentReport = now + 5000;
+            _presentSamples = 0; _presentTotalMs = _presentPeakMs = _presentEndTotalMs = _presentEndPeakMs = 0;
         }
 
         /// <summary>
@@ -417,19 +524,24 @@ void main() {
         /// 이미 그린 프레임이 있고 clear 색은 지면 밖(멀리)이 비칠 때의 색이다.
         /// </summary>
         public bool Present(int w, int h, ZoneCamera cam, ZoneGroundTex ground, Bitmap overlay, float clearR, float clearG, float clearB, Action<IUiCanvas> uiDraw = null, int quality = 2, Action<string> diagnostic = null,
-            GpuTextureHandle gpuGround = null, Bitmap transparentOverlay = null)
+            GpuTextureHandle gpuGround = null, Bitmap transparentOverlay = null, Action<string> performance = null)
         {
+            long start = performance != null ? Stopwatch.GetTimestamp() : 0, stamp = start;
             if (w <= 0 || h <= 0 || _ctx == null || !_ctx.BeginDisplay()) return false;
+            double contextMs = PresentLap(ref stamp), setupMs = 0, groundMs = 0, uploadMs = 0,
+                overlayMs = 0, postMs = 0, uiMs = 0, probeMs = 0, tailMs = 0, endMs = 0;
+            bool scene = false, hybrid = false, success = false, ended = false;
             try
             {
                 if (!_swapSet) { _swapSet = true; _ctx.SetSwapInterval(1); }                     // 수직 동기화(확장이 없으면 무시)
                 Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0);
-                bool scene = BeginScene(w, h, quality);
+                scene = BeginScene(w, h, quality);
                 if (diagnostic != null) diagnostic($"GL-BEGIN current={_ctx.DisplayCurrent} scene={scene} size={w}x{h} error=0x{Gl.GetError():X}");
                 Gl.Viewport(0, 0, w, h);
                 Gl.Disable(Gl.SCISSOR_TEST);
                 Gl.Disable(Gl.DEPTH_TEST); Gl.Disable(Gl.CULL_FACE); Gl.Disable(Gl.BLEND);
                 Gl.ClearColor(clearR, clearG, clearB, 1f); Gl.Clear(Gl.COLOR_BUFFER_BIT);
+                setupMs = PresentLap(ref stamp);
                 if (cam != null && ground != null && ground.Bmp != null)
                 {
                     if (!ReferenceEquals(_groundOwner, ground) || _groundVersion != ground.Version) UploadGround(ground);
@@ -448,7 +560,7 @@ void main() {
                 // the complete CPU fallback; never substitute a partial CPU frame.
                 bool requireHybrid = gpuGround != null && overlay == null;
                 uint groundName = 0;
-                bool hybrid = cam == null && ground == null && (overlay != null || requireHybrid) &&
+                hybrid = cam == null && ground == null && (overlay != null || requireHybrid) &&
                     transparentOverlay != null && !ReferenceEquals(overlay, transparentOverlay) &&
                     transparentOverlay.Width == w && transparentOverlay.Height == h &&
                     gpuGround != null && gpuGround.Width == w && gpuGround.Height == h &&
@@ -475,18 +587,21 @@ void main() {
                         hybrid = false;
                     }
                 }
+                groundMs = PresentLap(ref stamp);
                 if (requireHybrid && !hybrid) return false;
                 Bitmap selectedOverlay = hybrid ? transparentOverlay : overlay;
                 if (selectedOverlay != null)
                 {
                     UploadOverlay(selectedOverlay);
-                    if (diagnostic != null) diagnostic($"GL-UPLOAD size={_overlayW}x{_overlayH} error=0x{Gl.GetError():X}");
+                    uploadMs = PresentLap(ref stamp);
+                    if (diagnostic != null) diagnostic($"GL-UPLOAD size={selectedOverlay.Width}x{selectedOverlay.Height} error=0x{Gl.GetError():X}");
                     Gl.Enable(Gl.BLEND); Gl.BlendFunc(Gl.ONE, Gl.ONE_MINUS_SRC_ALPHA);          // 곱해진 알파(PArgb)
                     Gl.UseProgram(_progOverlay); Gl.Uniform1i(_locOverlayTex, 0);
                     Gl.Uniform1i(_locOverlayOrigin, 0);
                     Gl.BindVertexArray(_vao); Gl.DrawArrays(Gl.TRIANGLES, 0, 3);
                     Gl.Disable(Gl.BLEND);
                 }
+                overlayMs = PresentLap(ref stamp);
                 if (requireHybrid && Gl.GetError() != 0) return false;
                 if (scene)
                 {
@@ -499,6 +614,7 @@ void main() {
                         return false;
                     }
                 }
+                postMs = PresentLap(ref stamp);
                 if (uiDraw != null && !UiFailed)           // 새 UI 창은 GDI 프레임 위에 GL 로 직접 그린다(창/툴팁/도크/토스트)
                 {
                     try
@@ -509,19 +625,41 @@ void main() {
                     }
                     catch (Exception ex) { UiFailed = true; LastError = "GL UI: " + ex.Message; Console.Error.WriteLine("GL UI 를 쓸 수 없어 GDI 로 전환합니다: " + ex); }
                 }
+                uiMs = PresentLap(ref stamp);
                 if (diagnostic != null)
                 {
                     Gl.GetIntegerv(0x8CA6, out int drawFbo);
                     diagnostic($"GL-BACK current={_ctx.DisplayCurrent} drawFbo={drawFbo} rgba={SampleBack(w,h)} error=0x{Gl.GetError():X}");
                 }
+                probeMs = PresentLap(ref stamp);
                 for (int i = 0; i < 32; i++)
                 {
                     uint e = Gl.GetError();
                     if (e == 0) break;
                     if (_errors < 5) { _errors++; LastError = "GL 오류 0x" + e.ToString("X"); }
                 }
+                success = true;
             }
-            finally { Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0); _ctx.EndDisplay(); }
+            finally
+            {
+                tailMs = PresentLap(ref stamp);
+                try
+                {
+                    Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0);
+                    _ctx.EndDisplay(); // includes the underlying display submission/swap
+                    ended = true;
+                }
+                finally
+                {
+                    endMs = PresentLap(ref stamp);
+                    if (performance != null)
+                    {
+                        double total = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
+                        ReportPresent(performance, success && ended, scene, hybrid, contextMs, setupMs,
+                            groundMs, uploadMs, overlayMs, postMs, uiMs, probeMs, tailMs, endMs, total);
+                    }
+                }
+            }
             return true;
         }
 
@@ -535,14 +673,24 @@ void main() {
             return report;
         }
 
-        internal bool TryGround(MapScene map, ViewState view, bool first, float dx, float dy, out GpuTextureHandle texture, out string report, bool commitLod = true)
+        internal bool TryGround(MapScene map, ViewState view, bool first, float dx, float dy, out GpuTextureHandle texture, out string report, bool commitLod = true, bool warming = false)
         {
             texture = null;
             report = "no-context";
             if (_ctx == null) return false;
             _ctx.EnsureCurrent();
+            if (warming && _ui == null && !UiFailed && GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableGlUi)
+            {
+                try { _ui = new GlUiCanvas(); }
+                catch (Exception ex) {
+                    UiFailed = true;
+                    LastError = "GL UI warmup: " + ex.Message;
+                    System.Diagnostics.Trace.WriteLine(LastError);
+                }
+            }
             if (!ReferenceEquals(_groundProbeOwner, map))
             {
+                ReleaseStaticRun();
                 _groundProbe?.Dispose();
                 _groundProbe = null;
                 _groundProbeOwner = null;
@@ -567,12 +715,245 @@ void main() {
                     map.DrawGround(adapter, view, first);
                     rejection = adapter.Rejection;
                     return adapter.Accepted;
-                }, out texture);
+                }, out texture, warming, commitLod && GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableGpuGroundChunkRecovery);
                 if (ok && commitLod) adapter?.CommitLodChanges();
             }
             finally { adapter?.Dispose(); }
-            report = $"accepted={ok} drawn={_groundProbe.Drawn} deferred={_groundProbe.Deferred} reason={rejection ?? "-"} {_groundProbe.CacheReport}";
+            report = $"accepted={ok} drawn={_groundProbe.Drawn} deferred={_groundProbe.Deferred} reason={rejection ?? (ok ? "-" : "framebuffer-or-gl-rejected")} {_groundProbe.CacheReport}";
             return ok;
+        }
+
+        internal bool TryDirectActor(GpuTextureHandle ground, Bitmap prefix, uint actor, int cell,
+            RectangleF destination, out GpuTextureHandle result)
+        {
+            result = null;
+            if (_ctx == null || _worldRunFailed || !MonsterGl.SharesZone(_ctx) ||
+                ground == null || prefix == null || actor == 0 ||
+                !GameViewer.Core.Logic.RenderWorkPolicy.DirectActorPixelMatch(destination.X, destination.Y, destination.Width, destination.Height, cell))
+                return false;
+            try
+            {
+                _ctx.EnsureCurrent();
+                if (ground.Width != prefix.Width || ground.Height != prefix.Height ||
+                    !ground.PremultipliedAlpha || !ground.TryGetCurrentName(out uint groundName)) return false;
+                if (!SharedActorFence.TryAcquire(() => _ctx.EnsureCurrent())) return false;
+                bool ok;
+                try { ok = ComposeWorld(ground, prefix, pass =>
+                {
+                    var screen = new RectangleF(0, 0, prefix.Width, prefix.Height);
+                    pass.DrawExternal(groundName, screen, ground.BottomLeftOrigin);
+                    UploadOverlay(prefix);
+                    if (Gl.GetError() != 0) return false;
+                    pass.DrawExternal(_overlaySlot == 1 ? _texOverlaySecond : _texOverlay, screen, false);
+                    float uv = cell / (float)MonsterGl.ResolveTextureSide;
+                    pass.DrawExternalRegion(actor, destination, new RectangleF(0, uv, uv, -uv));
+                    return true;
+                }, out result); }
+                finally {
+                    // The producer may immediately reuse its resolve FBO even
+                    // if this transaction threw after sampling it.
+                    SharedActorFence.CompleteConsumer();
+                }
+                return ok && Gl.GetError() == 0;
+            }
+            catch (Exception ex)
+            {
+                _worldRunFailed = true;
+                LandscapeDiagnostics.Write("RP28 actor composition disabled: " + ex.Message);
+                return false;
+            }
+        }
+
+        private GpuGroundRenderer _worldRunPass, _worldRunAlternate;
+        private GpuTextureHandle _lastPrimaryOutput;
+        private GpuGroundRenderer SelectWorldTarget(GpuTextureHandle input)
+        {
+            if (ReferenceEquals(input, _lastPrimaryOutput))
+                return _worldRunAlternate ??= new GpuGroundRenderer(16L * 1048576, 8L * 1048576, 4);
+            return _worldRunPass ??= new GpuGroundRenderer(64L * 1048576, 8L * 1048576, 4);
+        }
+        private bool ComposeWorld(GpuTextureHandle input, Bitmap prefix,
+            Func<GpuGroundRenderer, bool> draw, out GpuTextureHandle result)
+        {
+            var pass = SelectWorldTarget(input);
+            bool ok = pass.TryRender(prefix.Width, prefix.Height, _ => draw(pass), out result);
+            if (ok && ReferenceEquals(pass, _worldRunPass)) _lastPrimaryOutput = result;
+            return ok;
+        }
+        private bool _worldRunFailed;
+        private readonly System.Collections.Generic.HashSet<Bitmap> _worldRunImages = new(System.Collections.Generic.ReferenceEqualityComparer.Instance);
+        internal long WorldRunPreflightImages { get; private set; }
+        internal long WorldRunPreflightMisses { get; private set; }
+        internal double WorldRunPreflightMs { get; private set; }
+
+        // Cache the transparent, ordered static run independently of the
+        // ground/CPU prefix. One screen-sized entry bounds VRAM and never crosses
+        // an actor or foreground boundary. Exact placement prevents resampling.
+        private GpuGroundRenderer _staticRunPass;
+        private GpuTextureHandle _staticRunTexture;
+        private readonly System.Collections.Generic.List<WorldGpuSprite> _staticRunKey = new();
+        private readonly System.Collections.Generic.List<int> _staticRunVersions = new();
+        private float _staticRunDx, _staticRunDy;
+        internal long StaticRunHits { get; private set; }
+        internal long StaticRunBuilds { get; private set; }
+        internal long StaticRunTranslatedHits { get; private set; }
+
+        private void ReleaseStaticRun()
+        {
+            _staticRunTexture = null;
+            _staticRunKey.Clear();
+            _staticRunVersions.Clear();
+            _staticRunPass?.Dispose();
+            _staticRunPass = null;
+        }
+
+        private bool TryStaticRunLayer(int width, int height,
+            System.Collections.Generic.IReadOnlyList<WorldGpuSprite> sprites, float dx, float dy,
+            bool warmOnly, out GpuTextureHandle layer, out float shiftX, out float shiftY)
+        {
+            layer = null; shiftX = shiftY = 0;
+            bool cacheable = sprites.Count > 1;
+            bool match = cacheable && !warmOnly && _staticRunTexture != null &&
+                _staticRunTexture.Width == width && _staticRunTexture.Height == height &&
+                _staticRunKey.Count == sprites.Count;
+            float tx = 0, ty = 0;
+            if (match)
+            {
+                tx = (sprites[0].Destination.X + dx) - (_staticRunKey[0].Destination.X + _staticRunDx);
+                ty = (sprites[0].Destination.Y + dy) - (_staticRunKey[0].Destination.Y + _staticRunDy);
+                match = float.IsFinite(tx) && float.IsFinite(ty) && tx == MathF.Round(tx) && ty == MathF.Round(ty);
+            }
+            var viewport = new RectangleF(0, 0, width, height);
+            for (int i = 0; match && i < sprites.Count; ++i)
+            {
+                var oldRect = _staticRunKey[i].Destination; oldRect.Offset(_staticRunDx, _staticRunDy);
+                var newRect = sprites[i].Destination; newRect.Offset(dx, dy);
+                var shifted = oldRect; shifted.Offset(tx, ty);
+                match = ReferenceEquals(_staticRunKey[i].Image, sprites[i].Image) && shifted == newRect &&
+                    _staticRunVersions[i] == GfxImages.Version(sprites[i].Image);
+                // A cached screen-clipped layer cannot reveal missing pixels.
+                if (tx != 0 || ty != 0)
+                {
+                    oldRect.Inflate(1, 1); newRect.Inflate(1, 1);
+                    match &= viewport.Contains(oldRect) && viewport.Contains(newRect);
+                }
+            }
+            if (match && _staticRunTexture.TryGetCurrentName(out _))
+            {
+                ++StaticRunHits;
+                if (tx != 0 || ty != 0) ++StaticRunTranslatedHits;
+                layer = _staticRunTexture; shiftX = tx; shiftY = ty;
+                return true;
+            }
+
+            _staticRunTexture = null;
+            _staticRunKey.Clear();
+            _staticRunVersions.Clear();
+            _staticRunPass ??= new GpuGroundRenderer(64L * 1048576, 8L * 1048576, 4);
+            if (!_staticRunPass.TryRender(width, height, target =>
+            {
+                bool resident = true;
+                _worldRunImages.Clear();
+                long preflightStart = Stopwatch.GetTimestamp();
+                try
+                {
+                    foreach (var sprite in sprites)
+                    {
+                        if (!_worldRunImages.Add(sprite.Image)) continue;
+                        ++WorldRunPreflightImages;
+                        if (!_staticRunPass.PrepareRequired(sprite.Image))
+                        {
+                            ++WorldRunPreflightMisses;
+                            resident = false;
+                        }
+                    }
+                }
+                finally
+                {
+                    _worldRunImages.Clear();
+                    WorldRunPreflightMs += (Stopwatch.GetTimestamp() - preflightStart) * 1000.0 / Stopwatch.Frequency;
+                }
+                return !warmOnly && resident && _staticRunPass.DrawPreparedWorldSprites(sprites, dx, dy);
+            }, out layer)) return false;
+            if (cacheable)
+            {
+                foreach (var sprite in sprites)
+                {
+                    _staticRunKey.Add(sprite);
+                    _staticRunVersions.Add(GfxImages.Version(sprite.Image));
+                }
+                _staticRunDx = dx; _staticRunDy = dy;
+                _staticRunTexture = layer;
+                ++StaticRunBuilds;
+            }
+            return true;
+        }
+
+        internal bool TryWorldObjectRun(GpuTextureHandle ground, Bitmap prefix,
+            System.Collections.Generic.IReadOnlyList<WorldGpuSprite> sprites, float dx, float dy,
+            out GpuTextureHandle result, bool warmOnly = false)
+        {
+            result = null;
+            if (_ctx == null || _worldRunFailed || ground == null || prefix == null) return false;
+            try
+            {
+                _ctx.EnsureCurrent();
+                if (ground.Width != prefix.Width || ground.Height != prefix.Height ||
+                    !ground.PremultipliedAlpha || !ground.TryGetCurrentName(out uint groundName)) return false;
+                if (sprites.Count > 1)
+                {
+                    if (!TryStaticRunLayer(prefix.Width, prefix.Height, sprites, dx, dy, warmOnly, out var layer, out float shiftX, out float shiftY) ||
+                        !layer.TryGetCurrentName(out uint layerName)) return false;
+                    return ComposeWorld(ground, prefix, pass =>
+                    {
+                        var screen = new RectangleF(0, 0, prefix.Width, prefix.Height);
+                        pass.DrawExternal(groundName, screen, ground.BottomLeftOrigin);
+                        UploadOverlay(prefix);
+                        if (Gl.GetError() != 0) return false;
+                        pass.DrawExternal(_overlaySlot == 1 ? _texOverlaySecond : _texOverlay, screen, false);
+                        screen.Offset(shiftX, shiftY);
+                        pass.DrawExternal(layerName, screen, layer.BottomLeftOrigin);
+                        return true;
+                    }, out result);
+                }
+                return ComposeWorld(ground, prefix, pass =>
+                {
+                    bool resident = true;
+                    _worldRunImages.Clear();
+                    long preflightStart = Stopwatch.GetTimestamp();
+                    try
+                    {
+                        foreach (var sprite in sprites)
+                        {
+                            if (!_worldRunImages.Add(sprite.Image)) continue;
+                            ++WorldRunPreflightImages;
+                            if (!pass.PrepareRequired(sprite.Image))
+                            {
+                                ++WorldRunPreflightMisses;
+                                resident = false;
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        _worldRunImages.Clear();
+                        WorldRunPreflightMs += (Stopwatch.GetTimestamp() - preflightStart) * 1000.0 / Stopwatch.Frequency;
+                    }
+                    if (warmOnly || !resident) return false; // cache warms; no overlay upload or CPU pixels discarded
+                    var screen = new RectangleF(0, 0, prefix.Width, prefix.Height);
+                    pass.DrawExternal(groundName, screen, ground.BottomLeftOrigin);
+                    UploadOverlay(prefix);
+                    if (Gl.GetError() != 0) return false;
+                    pass.DrawExternal(_overlaySlot == 1 ? _texOverlaySecond : _texOverlay, screen, false);
+                    return pass.DrawPreparedWorldSprites(sprites, dx, dy);
+                }, out result);
+            }
+            catch (Exception ex)
+            {
+                _worldRunFailed = true;
+                LandscapeDiagnostics.Write("RP16 WORLD-RUN disabled: " + ex.Message);
+                return false;
+            }
         }
 
         public void Dispose()
@@ -582,11 +963,15 @@ void main() {
             try
             {
                 _ctx.EnsureCurrent();
+                try { _overlayPbo?.Dispose(); } catch (Exception ex) { Console.Error.WriteLine(ex); } finally { _overlayPbo = null; }
+                try { ReleaseStaticRun(); } catch (Exception ex) { Console.Error.WriteLine(ex); }
+                try { _worldRunAlternate?.Dispose(); } catch (Exception ex) { Console.Error.WriteLine(ex); } finally { _worldRunAlternate = null; _lastPrimaryOutput = null; }
+                try { _worldRunPass?.Dispose(); } catch (Exception ex) { Console.Error.WriteLine(ex); } finally { _worldRunPass = null; }
                 try { _groundProbe?.Dispose(); } catch (Exception ex) { Console.Error.WriteLine(ex); } finally { _groundProbe = null; _groundProbeOwner = null; }
                 if (_ui != null) { _ui.Dispose(); _ui = null; }
                 ReleaseScene();
                 if (_postProgram != 0) { Gl.DeleteProgram(_postProgram); _postProgram = 0; }
-                Gl.DeleteTex(_texGround); Gl.DeleteTex(_texOverlay); Gl.DeleteVao(_vao);
+                Gl.DeleteTex(_texGround); Gl.DeleteTex(_texOverlay); Gl.DeleteTex(_texOverlaySecond); Gl.DeleteVao(_vao);
                 _groundOwner = null; _groundW = _groundH = 0;
                 if (_progGround != 0) Gl.DeleteProgram(_progGround); if (_progOverlay != 0) Gl.DeleteProgram(_progOverlay);
             }

@@ -219,6 +219,26 @@ namespace GameViewer.App.Render
 
         public static int Clamp(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
 
+        // RP15: cache exact measurements across transient GdiGfx wrappers. Only
+        // translation is ignored; transformed/non-GDI callers use native measurement.
+        private readonly Dictionary<(Font Font, string Text, GdiMetricState State), SizeF> _metrics = new();
+        private readonly Queue<(Font Font, string Text, GdiMetricState State)> _metricOrder = new();
+        public long TextMetricHits { get; private set; }
+        public long TextMetricMisses { get; private set; }
+        public SizeF MeasureStableText(IGfx g, string text, Font font)
+        {
+            if (!(g is GdiGfx gdi) || string.IsNullOrEmpty(text) || font == null ||
+                text.Length > 160 || !gdi.TryGetMetricState(out var state))
+                return g.MeasureString(text, font);
+            var key = (font, text, state);
+            if (_metrics.TryGetValue(key, out SizeF value)) { ++TextMetricHits; return value; }
+            ++TextMetricMisses;
+            value = g.MeasureString(text, font);
+            if (_metrics.Count >= 2048) _metrics.Remove(_metricOrder.Dequeue());
+            _metrics.Add(key, value); _metricOrder.Enqueue(key);
+            return value;
+        }
+
         /// <summary>글자에 검은 외곽선을 둘러 어떤 배경에서도 읽히게 그린다.</summary>
         /// <remarks>
         /// 외곽선 글자는 DrawString 을 5번 부르는 비싼 그림이라, (글자, 글꼴, 색, 정렬, 배율)마다 한 번만 비트맵으로 그려 두고 그 비트맵을 찍는다.
@@ -237,7 +257,7 @@ namespace GameViewer.App.Render
             int qs = Math.Abs(m11 - 1f) < 0.01f ? 8 : (int)Math.Round(m11 * 8f);          // 배율은 1/8 단위로 묶는다
             StringAlignment ha = fmt != null ? fmt.Alignment : StringAlignment.Near, va = fmt != null ? fmt.LineAlignment : StringAlignment.Near;
             int rgb = color.ToArgb() & 0xFFFFFF;
-            string key = qs + "|" + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(font) + "|" + (int)ha + (int)va + "|" + rgb.ToString("x6") + "|" + text;
+            var key = (font, text, qs, ha, va, rgb, g.TextRenderingHint, g.SmoothingMode);
             TextEntry te;
             if (!_text.TryGetValue(key, out te))
             {
@@ -273,8 +293,8 @@ namespace GameViewer.App.Render
         public bool TextCacheOn = GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableTextCache;        // 비교/문제 확인용으로 끌 수 있다
         private const int TextPad = 3, TextCacheMax = 600;
         private sealed class TextEntry { public Bitmap Bmp; public long Used; }
-        private readonly Dictionary<string, TextEntry> _text = new Dictionary<string, TextEntry>();
-        private readonly Dictionary<long, Font> _scaledFonts = new Dictionary<long, Font>();
+        private readonly Dictionary<(Font Font, string Text, int Scale, StringAlignment H, StringAlignment V, int Rgb, System.Drawing.Text.TextRenderingHint Hint, SmoothingMode Smooth), TextEntry> _text = new();
+        private readonly Dictionary<(Font Font, int Scale), Font> _scaledFonts = new();
         private readonly System.Drawing.Imaging.ImageAttributes[] _alphaAttr = new System.Drawing.Imaging.ImageAttributes[17];
         private Bitmap _measBmp; private Graphics _meas;
         private long _textTick;
@@ -298,7 +318,7 @@ namespace GameViewer.App.Render
         private Font ScaledFont(Font f, int qs)
         {
             if (qs == 8) return f;
-            long key = ((long)System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(f) << 8) | (uint)qs;
+            var key = (f, qs);
             Font sf;
             if (!_scaledFonts.TryGetValue(key, out sf)) { sf = new Font(f.FontFamily, f.Size * qs / 8f, f.Style, f.Unit); _scaledFonts[key] = sf; }
             return sf;
@@ -334,19 +354,24 @@ namespace GameViewer.App.Render
         /// <summary>가득 차면 한동안 안 쓴 글자를 비운다. 그래도 많으면 절반 이상을 비운다.</summary>
         private void PurgeText()
         {
-            List<string> dead = new List<string>();
+            // Evict old entries first, but enforce the hard limit even if all
+            // entries were drawn this frame (crowded fights, chat, combat numbers).
+            var dead = new List<(Font Font, string Text, int Scale, StringAlignment H, StringAlignment V, int Rgb, System.Drawing.Text.TextRenderingHint Hint, SmoothingMode Smooth)>();
             long cutoff = _textTick - 120;
-            foreach (KeyValuePair<string, TextEntry> kv in _text) if (kv.Value.Used < cutoff) dead.Add(kv.Key);
+            foreach (var kv in _text) if (kv.Value.Used < cutoff) dead.Add(kv.Key);
             if (dead.Count < _text.Count / 4)
             {
-                long mid = _textTick - 20; dead.Clear();
-                foreach (KeyValuePair<string, TextEntry> kv in _text) if (kv.Value.Used < mid) dead.Add(kv.Key);
+                var items = new List<KeyValuePair<(Font Font, string Text, int Scale, StringAlignment H, StringAlignment V, int Rgb, System.Drawing.Text.TextRenderingHint Hint, SmoothingMode Smooth), TextEntry>>(_text);
+                items.Sort((a, b) => a.Value.Used.CompareTo(b.Value.Used));
+                dead.Clear();
+                for (int i = 0; i < items.Count / 4; ++i) dead.Add(items[i].Key);
             }
-            foreach (string k in dead) { _text[k].Bmp.Dispose(); _text.Remove(k); }
+            foreach (var k in dead) { _text[k].Bmp.Dispose(); _text.Remove(k); }
         }
 
         public void Dispose()
         {
+            _metrics.Clear(); _metricOrder.Clear();
             Small.Dispose(); Normal.Dispose(); Bold.Dispose(); Big.Dispose(); Huge.Dispose(); Center.Dispose();
             foreach (TextEntry te in _text.Values) te.Bmp.Dispose();
             foreach (Font sf in _scaledFonts.Values) sf.Dispose();

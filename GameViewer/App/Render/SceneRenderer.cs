@@ -96,7 +96,8 @@ namespace GameViewer.App.Render
         // The caller must own the matching GPU texture and present it with this
         // transparent overlay. A false return from the callback keeps CPU ground.
         internal bool DrawCore(IGfx g, ViewerSession s, AutoPilot pilot, ViewState v, long now,
-            Func<MapScene, ViewState, bool, Color, float, float, bool> tryGpuGround)
+            Func<MapScene, ViewState, bool, Color, float, float, bool> tryGpuGround, bool hiddenWarmup = false,
+            Func<GdiGfx, System.Collections.Generic.IReadOnlyList<WorldGpuSprite>, bool> tryWorldRun = null)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
@@ -118,6 +119,7 @@ namespace GameViewer.App.Render
             if (landA > 0f) { shx += (float)Math.Sin(now * 0.11) * landA; shy += (float)Math.Cos(now * 0.17) * landA * 0.7f; }
             float groundShakeX = Math.Max(-12f, Math.Min(12f, shx * shk));
             float groundShakeY = Math.Max(-12f, Math.Min(12f, shy * shk));
+            _mapScene?.BeginGroundFrame(hiddenWarmup);
             bool gpuGround = _mapScene != null && tryGpuGround != null &&
                 tryGpuGround(_mapScene, v, _mapFirstFrame, LastClear, groundShakeX, groundShakeY);
             if (gpuGround) g.Clear(Color.Transparent);
@@ -128,7 +130,16 @@ namespace GameViewer.App.Render
             ShadowStyle.Light = v.Settings.WeatherOn ? LightRules.Shadow(frameWeather) : LightRules.Day;
             ShadowStyle.UpdateSun(now, v.Settings.WeatherOn && s.ZoneId == 1);
             ShadowStyle.Dark = v.Settings.WeatherOn ? WeatherRules.LightNeed(ZoneTheme.Current, frameWeather) : 0f;
-            if (_mapScene != null) { if (!gpuGround) _mapScene.DrawGround(g, v, _mapFirstFrame); _mapScene.DrawEnvironmentGround(g, v, now, frameWeather, s.World.Self, s.World.PetEnabled && s.World.Pet.Active && PetView.ShownIn(s.ZoneId) ? s.World.Pet : null); _mapFirstFrame = false; Lap(0); Lap(1); }
+            if (_mapScene != null)
+            {
+                if (!gpuGround && !GameViewer.Core.Logic.RenderWorkPolicy.SkipHiddenGround(hiddenWarmup, _mapScene.GroundPrepared))
+                    _mapScene.DrawGround(g, v, _mapFirstFrame, reusePreparation: _mapScene.GroundPrepared);
+                if (!hiddenWarmup)
+                    _mapScene.DrawEnvironmentGround(g, v, now, frameWeather, s.World.Self,
+                        s.World.PetEnabled && s.World.Pet.Active && PetView.ShownIn(s.ZoneId) ? s.World.Pet : null);
+                _mapFirstFrame = false;
+                Lap(0); Lap(1);
+            }
             else
             {
                 if (d3) _groundTex.Update(_ground, v, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY);
@@ -136,7 +147,14 @@ namespace GameViewer.App.Render
                 Lap(0);
                 _ground.DrawBorderTrees(g, v, _world.Props, _world.Biome, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY); Lap(1);
             }
-            _world.DrawScene(g, s, v, now);
+            _world.DrawScene(g, s, v, now, gpuGround && !hiddenWarmup ? tryWorldRun : null);
+            // Actor draw still discovers model resources; loader-only frames do
+            // not need expensive full-screen weather, post effects or HUD.
+            if (hiddenWarmup)
+            {
+                g.ResetTransform();
+                return gpuGround;
+            }
             if (CollisionDebug && _mapScene != null) DrawCollisionDebug(g, s, v, now);
             Lap(2);
             v.MapPerfActive = _mapScene != null;
@@ -292,6 +310,6 @@ namespace GameViewer.App.Render
                 g.FillRectangle(r, v.Width - e, 0, e, v.Height);
         }
 
-        public void Dispose() { if (_mapScene != null) _mapScene.Dispose(); if (_mapOf != null) MapOverview.Release(_mapOf); _world.Dispose(); _ground.Dispose(); _groundTex.Dispose(); _air.Dispose(); Res.Dispose(); }
+        public void Dispose() { if (_mapScene != null) _mapScene.Dispose(); if (_mapOf != null) MapOverview.Release(_mapOf); _world.Dispose(); _ground.Dispose(); _groundTex.Dispose(); _air.Dispose(); _weather.Dispose(); Res.Dispose(); }
     }
 }

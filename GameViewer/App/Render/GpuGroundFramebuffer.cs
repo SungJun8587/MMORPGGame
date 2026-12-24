@@ -10,13 +10,17 @@ namespace GameViewer.App.Render
         private const uint DrawTarget = 0x8CA9;
         private readonly GpuTextureDomain domain;
         private readonly long limit;
+        private readonly int maxTextureSize;
         private uint fbo, color;
+        private uint spareFbo, spareColor;
+        private int spareWidth, spareHeight;
+        internal long ResizeReuses { get; private set; }
         private GpuTextureHandle handle;
         private bool disposed, active, completed;
         private int previousDraw;
         internal int Width { get; private set; }
         internal int Height { get; private set; }
-        internal long Bytes => (long)Width * Height * 4;
+        internal long Bytes => ((long)Width * Height + (long)spareWidth * spareHeight) * 4;
         internal long Allocations { get; private set; }
         internal long Reuses { get; private set; }
 
@@ -26,6 +30,8 @@ namespace GameViewer.App.Render
             domain = GpuTextureDomain.CaptureCurrent()
                 ?? throw new InvalidOperationException("Current GL context required");
             limit = limitBytes;
+            Gl.GetIntegerv(0x0D33u, out int max);
+            maxTextureSize = max;
         }
 
         private void Check()
@@ -38,8 +44,7 @@ namespace GameViewer.App.Render
         {
             Check();
             if (active) throw new InvalidOperationException("Ground pass active");
-            Gl.GetIntegerv(0x0D33u, out int max);
-            if (w <= 0 || h <= 0 || w > max || h > max ||
+            if (w <= 0 || h <= 0 || w > maxTextureSize || h > maxTextureSize ||
                 (long)w * h > limit / 4) return false;
             if (fbo != 0 && Width == w && Height == h) { Reuses++; return true; }
             if (Gl.GetError() != 0) return false;
@@ -51,6 +56,25 @@ namespace GameViewer.App.Render
             if (fbo != 0 && (unchecked((uint)draw) == fbo ||
                 unchecked((uint)read) == fbo || unchecked((uint)texture) == color))
                 return false;
+            // Retain at most one previous size within the same total byte
+            // budget. A same-context command stream orders prior samples before
+            // future rendering, so no CPU fence wait is required.
+            if (spareFbo != 0 && (unchecked((uint)draw) == spareFbo ||
+                unchecked((uint)read) == spareFbo || unchecked((uint)texture) == spareColor)) return false;
+            if (spareFbo != 0 && spareWidth == w && spareHeight == h)
+            {
+                handle?.Invalidate(); handle = null;
+                (fbo, spareFbo) = (spareFbo, fbo);
+                (color, spareColor) = (spareColor, color);
+                int oldW = Width, oldH = Height;
+                Width = spareWidth; Height = spareHeight;
+                spareWidth = oldW; spareHeight = oldH;
+                completed = false;
+                ++Reuses; ++ResizeReuses;
+                return true;
+            }
+            // Drop the older spare before allocation, bounding retained VRAM.
+            ReleaseSpare();
             uint nextFbo = 0, nextColor = 0;
             try
             {
@@ -70,9 +94,14 @@ namespace GameViewer.App.Render
                     Gl.TEXTURE_2D, nextColor, 0);
                 if (Gl.CheckFramebufferStatus(DrawTarget) != Gl.FRAMEBUFFER_COMPLETE ||
                     Gl.GetError() != 0) return false;
-                var nextHandle = new GpuTextureHandle(domain, nextColor, w, h, true, true);
-                Release();
-                fbo = nextFbo; color = nextColor; handle = nextHandle;
+                handle?.Invalidate(); handle = null;
+                if (fbo != 0 && ((long)Width * Height + (long)w * h) <= limit / 4)
+                {
+                    spareFbo = fbo; spareColor = color;
+                    spareWidth = Width; spareHeight = Height;
+                }
+                else Release();
+                fbo = nextFbo; color = nextColor;
                 Width = w; Height = h; completed = false;
                 nextFbo = nextColor = 0;
                 Allocations++;
@@ -94,6 +123,9 @@ namespace GameViewer.App.Render
             if (!TryEnsure(w, h)) return false;
             Gl.GetIntegerv(0x8CA6u, out previousDraw);
             if (unchecked((uint)previousDraw) == fbo) return false;
+            // A new pass will overwrite the existing storage. Never allow
+            // a stale borrowed handle to refer to the new pixels.
+            handle?.Invalidate(); handle = null;
             Gl.BindFramebuffer(DrawTarget, fbo);
             active = true; completed = false;
             return true;
@@ -107,16 +139,25 @@ namespace GameViewer.App.Render
             active = false; completed = true;
         }
 
-        // Borrowed until resize/disposal. Do not sample while attached for drawing.
+        // Borrowed until the next pass/resize/disposal. Do not sample while attached for drawing.
         internal bool TryGetTexture(out GpuTextureHandle texture)
         {
             Check();
             texture = null;
-            if (active || !completed || handle == null) return false;
+            if (active || !completed || color == 0) return false;
             Gl.GetIntegerv(0x8CA6u, out int draw);
             if (unchecked((uint)draw) == fbo) return false;
+            handle ??= new GpuTextureHandle(domain, color, Width, Height, true, true);
             texture = handle;
             return true;
+        }
+
+        private void ReleaseSpare()
+        {
+            if (spareFbo != 0) Gl.DeleteFbo(spareFbo);
+            if (spareColor != 0) Gl.DeleteTex(spareColor);
+            spareFbo = spareColor = 0;
+            spareWidth = spareHeight = 0;
         }
 
         private void Release()
@@ -133,6 +174,7 @@ namespace GameViewer.App.Render
             Check();
             if (active) End();
             Release();
+            ReleaseSpare();
             domain.Invalidate();
             disposed = true;
         }
@@ -144,7 +186,7 @@ namespace GameViewer.App.Render
             if (domain.IsCurrent) throw new InvalidOperationException("Context still current");
             handle?.Invalidate(); handle = null;
             domain.Invalidate();
-            fbo = color = 0; Width = Height = 0;
+            fbo = color = spareFbo = spareColor = 0; Width = Height = spareWidth = spareHeight = 0;
             active = false; disposed = true;
         }
     }

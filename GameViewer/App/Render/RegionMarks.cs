@@ -59,7 +59,7 @@ namespace GameViewer.App.Render
         /// <summary>지역 이름 글자(판 없이 윤곽 글자만). (cx, topY)는 글자 위쪽 가운데. 글자 가로 폭 + 여백을 돌려준다.</summary>
         public static float Label(IGfx g, Resources res, string text, float cx, float topY, Font font, Color tint)
         {
-            float tw = g.MeasureString(text, font).Width;
+            float tw = res.MeasureStableText(g, text, font).Width;
             res.OutlinedText(g, text, font, Color.FromArgb(255, 244, 252, 226), cx, topY + 1f, res.Center);
             return tw + 4f;
         }
@@ -82,7 +82,7 @@ namespace GameViewer.App.Render
                 foreach (Entry e in _labels)
                 {
                     if (e.Priority != priority || !_area.Contains(e.X, e.Y)) continue;
-                    float w = g.MeasureString(e.Text, e.Font).Width + 8f, h = e.Font.Height + 6f;
+                    float w = res.MeasureStableText(g, e.Text, e.Font).Width + 8f, h = e.Font.Height + 6f;
                     if (w > _area.Width - 4f || h > _area.Height - 4f) continue;
                     for (int i = 0; i < 6; ++i)
                     {

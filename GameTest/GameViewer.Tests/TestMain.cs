@@ -366,6 +366,16 @@ namespace GameViewer.Tests
             T.Run("model3d: skinning", Model3DTests.Skinning);
             T.Run("model3d: sampling", Model3DTests.Sampling);
             T.Run("model3d: animator", Model3DTests.Animator);
+            T.Run("combat animation: movement", CombatAnimationRegressionTests.Movement);
+            T.Run("combat animation: events", CombatAnimationRegressionTests.Events);
+            T.Run("combat animation: clip selection", CombatAnimationRegressionTests.Clips);
+            T.Run("render performance: ground work", RenderPerformanceRegressionTests.GroundWork);
+            T.Run("render performance: RP17-RP26 continuity and pacing", RenderPerformanceRegressionTests.ContinuityAndPacing);
+            T.Run("render performance: RP27-RP32 composition and reuse", RenderPerformanceRegressionTests.SharedCompositionAndReuse);
+            T.Run("render performance: RP33-RP42 hybrid recovery", RenderPerformanceRegressionTests.HybridRecovery);
+            T.Run("render performance: exact poses", RenderPerformanceRegressionTests.ExactPose);
+            T.Run("render performance: GPU warmup, LOD and presentation", RenderPerformanceRegressionTests.WarmupAndPresentation);
+            T.Run("render performance: actor readback, text metrics and ordered world runs", RenderPerformanceRegressionTests.ActorReadbackAndWorldRuns);
             T.Run("model3d: camera", Model3DTests.Camera);
             T.Run("model3d: registry", Model3DTests.Registry);
             T.Run("model3d: vertex buffer", Model3DTests.VertexBuffer);

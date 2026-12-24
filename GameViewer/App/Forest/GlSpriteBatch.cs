@@ -10,7 +10,7 @@ namespace GameViewer.App.Forest
     internal sealed class GlSpriteBatch : IDisposable
     {
         private const int Stride = 7, Capacity = 2048 * 6;
-        private readonly float[] _data = new float[Capacity * Stride];
+        private readonly float[] _data = GC.AllocateUninitializedArray<float>(Capacity * Stride, pinned: true);
         private uint _program, _vao, _vbo, _texture;
         private int _count, _width, _height, _screen, _sampler;
         private bool _active;
@@ -83,9 +83,7 @@ void main(){ oColor=texture(uTex,vUv)*vAlpha; }";
             Gl.UseProgram(_program); Gl.Uniform2f(_screen,_width,_height); Gl.Uniform1i(_sampler,0);
             Gl.ActiveTexture(Gl.TEXTURE0); Gl.BindTexture(Gl.TEXTURE_2D,_texture); TextureBinds++;
             Gl.BindVertexArray(_vao); Gl.BindBuffer(Gl.ARRAY_BUFFER,_vbo);
-            var pin=GCHandle.Alloc(_data,GCHandleType.Pinned);
-            try { Gl.BufferData(Gl.ARRAY_BUFFER,(IntPtr)(_count*Stride*4),pin.AddrOfPinnedObject(),0x88E0u); }
-            finally { pin.Free(); }
+            Gl.BufferData(Gl.ARRAY_BUFFER,(IntPtr)(_count*Stride*4),Marshal.UnsafeAddrOfPinnedArrayElement(_data,0),0x88E0u);
             Gl.DrawArrays(Gl.TRIANGLES,0,_count); DrawCalls++; _count=0;
         }
         public void End(){ if(!_active) return; Flush(); _active=false; }

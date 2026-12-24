@@ -51,6 +51,8 @@ internal sealed class ToolHome : Form
         navigation.Controls.Add(bar);
         navigation.Controls.Add(menuHeader);
         var menuEntries = new List<(Control Control, bool IsHeading)>();
+        var menuGroups = new List<(Label Heading, List<Button> Buttons)>();
+        List<Button>? currentGroup = null;
         void FilterMenu()
         {
             string query = menuSearch.Text.Trim();
@@ -58,9 +60,22 @@ internal sealed class ToolHome : Form
             bar.SuspendLayout();
             try
             {
+                foreach (var group in menuGroups)
+                {
+                    bool groupMatches = group.Heading.Text.Contains(query, StringComparison.OrdinalIgnoreCase);
+                    bool anyVisible = false;
+                    foreach (var button in group.Buttons)
+                    {
+                        bool visible = query.Length == 0 || groupMatches || button.Text.Contains(query, StringComparison.OrdinalIgnoreCase);
+                        button.Visible = visible;
+                        anyVisible |= visible;
+                    }
+                    group.Heading.Visible = anyVisible;
+                }
+                // Standalone entries, if introduced later, remain searchable.
                 foreach (var entry in menuEntries)
-                    entry.Control.Visible = query.Length == 0
-                        || (!entry.IsHeading && entry.Control.Text.Contains(query, StringComparison.OrdinalIgnoreCase));
+                    if (!entry.IsHeading && !menuGroups.Any(g => g.Buttons.Contains(entry.Control)))
+                        entry.Control.Visible = query.Length == 0 || entry.Control.Text.Contains(query, StringComparison.OrdinalIgnoreCase);
             }
             finally
             {
@@ -84,6 +99,7 @@ internal sealed class ToolHome : Form
             button.Click += (_, _) => { try { if (requiresGameData && loadedRoot == null) throw new InvalidOperationException("GameData 경로를 먼저 적용하세요."); action(); } catch(Exception ex) { status.Text = ex.Message; MessageBox.Show(this, ex.Message, "GameTool", MessageBoxButtons.OK, MessageBoxIcon.Error); } };
             bar.Controls.Add(button);
             menuEntries.Add((button, false));
+            currentGroup?.Add(button);
         }
         void Group(string title)
         {
@@ -92,8 +108,12 @@ internal sealed class ToolHome : Form
                 Font = new Font(Font, FontStyle.Bold), TextAlign = ContentAlignment.BottomLeft };
             bar.Controls.Add(heading);
             menuEntries.Add((heading, true));
+            currentGroup = new List<Button>();
+            menuGroups.Add((heading, currentGroup));
         }
         Group("프로젝트");
+        Add("프로젝트 상태 점검", () => { using var dialog = new ProjectHealthDialog(FindRepositoryRoot(), loadedRoot); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("통합 개발 대시보드 / 원클릭 검증", () => { using var dialog = new DevelopmentDashboardDialog(FindRepositoryRoot(), loadedRoot); dialog.ShowDialog(this); }, requiresGameData: false);
         Add("GameData 선택", () => { using var d = new FolderBrowserDialog(); if(d.ShowDialog(this)==DialogResult.OK) { data.Text=d.SelectedPath; RefreshMaps(); } }, requiresGameData: false);
         Add("새로 고침", RefreshMaps, requiresGameData: false);
         Group("월드 제작");
@@ -119,6 +139,7 @@ internal sealed class ToolHome : Form
         Add("충돌 / 이동 영역 검토", () => { if(maps.SelectedItem is string file) { using var dialog = new NavigationReviewDialog(data.Text, file); dialog.ShowDialog(this); } });
         Add("경로 미리보기", () => { using var d = new RoutePreviewDialog(data.Text, SelectedMap()); d.ShowDialog(this); });
         Add("월드 데이터 검증", () => { using var d = new WorldAuditDialog(data.Text); d.ShowDialog(this); });
+        Add("GameData 정합성 / 안전 백업", () => { using var d = new GameDataSafetyDialog(data.Text); d.ShowDialog(this); });
         Add("클라이언트 데이터 비교", () => { using var d = new ClientDataAuditDialog(data.Text); d.ShowDialog(this); });
         Add("맵 파이프라인 / 안전 관리", () => { try { using var dialog = new MapPipelineDialog(data.Text); dialog.ShowDialog(this); } catch(Exception ex) { MessageBox.Show(this,ex.Message); } });
         Add("GPU Water 시각 검토", () => { using var dialog = new WaterAlphaReviewDialog(); dialog.ShowDialog(this); }, requiresGameData: false);

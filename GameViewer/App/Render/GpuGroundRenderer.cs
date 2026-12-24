@@ -8,8 +8,9 @@ namespace GameViewer.App.Render
     // flush external draws, and restore GL state after this pass.
     // Caller must establish color write mask, additive blend equation,
     // texture unit 0 sampler, fill polygon mode and disable other interfering states.
-    // No CPU drawing inside the callback. On false, redraw ALL ground on CPU.
-    internal sealed class GpuGroundRenderer : IGpuGroundGfx, IDisposable
+    // Missing supported bitmap draws can rasterize a bounded screen-clipped chunk.
+    // On unsupported operations or failed recovery, discard the pass and use GDI.
+    internal sealed class GpuGroundRenderer : IGpuGroundGfx, IGpuGroundPrewarm, IGpuGroundHybridGfx, IDisposable
     {
         private readonly GpuGroundFramebuffer target;
         private readonly GpuGroundBatch batch;
@@ -19,7 +20,7 @@ namespace GameViewer.App.Render
         internal long Drawn => batch.Drawn;
         internal long Deferred => batch.Deferred;
 
-        internal string CacheReport => batch.CacheReport;
+        internal string CacheReport => batch.CacheReport + $" fboAlloc={target.Allocations} fboReuse={target.Reuses} fboResizeReuse={target.ResizeReuses} fboBytes={target.Bytes}";
         internal GpuGroundRenderer(long limitBytes = 256L * 1024 * 1024, long uploadBytes = 8L * 1024 * 1024, int maxUploads = 2)
         {
             target = new GpuGroundFramebuffer();
@@ -30,7 +31,7 @@ namespace GameViewer.App.Render
         // Callback returns false if any required ground operation is unsupported.
         // Texture is borrowed until next pass/resize/disposal.
         internal bool TryRender(int width, int height,
-            Func<IGpuGroundGfx, bool> draw, out GpuTextureHandle texture)
+            Func<IGpuGroundGfx, bool> draw, out GpuTextureHandle texture, bool warming = false, bool allowRecovery = false)
         {
             if (disposed) throw new ObjectDisposedException(nameof(GpuGroundRenderer));
             if (active) throw new InvalidOperationException("Nested ground pass");
@@ -56,13 +57,13 @@ namespace GameViewer.App.Render
                 Gl.Clear(Gl.COLOR_BUFFER_BIT);
                 Gl.Enable(Gl.BLEND);
                 Gl.BlendFunc(Gl.ONE, Gl.ONE_MINUS_SRC_ALPHA);
-                batch.Begin(width, height);
+                batch.Begin(width, height, warming, allowRecovery);
                 started = true;
                 success = draw(this) && !failed;
             }
             finally
             {
-                try { if (started) batch.End(); }
+                try { if (started) batch.End(warming); }
                 finally
                 {
                     active = false;
@@ -79,6 +80,16 @@ namespace GameViewer.App.Render
             return true;
         }
 
+        internal bool PrepareRequired(Bitmap image) => batch.PrepareRequired(image);
+        internal void DrawExternal(uint texture, RectangleF dest, bool bottomLeft) =>
+            batch.DrawExternal(texture, dest, bottomLeft);
+
+        internal void DrawExternalRegion(uint texture, RectangleF dest, RectangleF uv) =>
+            batch.DrawExternalRegion(texture, dest, uv);
+
+        internal bool DrawPreparedWorldSprites(System.Collections.Generic.IReadOnlyList<WorldGpuSprite> sprites, float dx, float dy) =>
+            batch.DrawPreparedWorldSprites(sprites, dx, dy);
+
         public bool TryDrawGround(Bitmap source, RectangleF destination)
         {
             if (!active) throw new InvalidOperationException("Ground pass required");
@@ -87,6 +98,26 @@ namespace GameViewer.App.Render
             if (!ok) failed = true;
             return ok;
         }
+
+        bool IGpuGroundHybridGfx.TryDrawHybrid(Bitmap source, RectangleF destination,
+            System.Drawing.Drawing2D.InterpolationMode mode, System.Drawing.Drawing2D.PixelOffsetMode pixel,
+            bool sourceCopy, Bitmap backup, out bool usedBackup)
+        {
+            if (!active) throw new InvalidOperationException("Ground pass required");
+            bool ok = batch.TryDrawHybrid(source,destination,mode,pixel,sourceCopy,backup,out usedBackup);
+            if (!ok) failed = true;
+            return ok;
+        }
+
+        bool IGpuGroundPrewarm.PrepareOptional(Bitmap source, bool request, bool directional)
+        {
+            if (!active) throw new InvalidOperationException("Ground pass required");
+            return batch.PrepareOptional(source, request, directional);
+        }
+
+        void IGpuGroundPrewarm.MarkSuperseded(Bitmap source) => batch.MarkSuperseded(source);
+
+        void IGpuGroundPrewarm.ProtectFallback(Bitmap source) => batch.ProtectFallback(source);
 
         internal void Remove(Bitmap source)
         {

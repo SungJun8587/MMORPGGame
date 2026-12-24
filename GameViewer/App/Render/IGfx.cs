@@ -18,9 +18,13 @@ using System.Drawing.Text;
 namespace GameViewer.App.Render
 {
     /// <summary>Save/Restore 가 주고받는 표식. 안쪽 값(Token)은 구현마다 다르다(GDI+ 는 GraphicsState, Skia 는 저장 깊이).</summary>
+    internal readonly record struct GdiMetricState(bool TranslationOnly, float DpiX, float DpiY,
+        GraphicsUnit Unit, float PageScale, TextRenderingHint Hint, int Contrast);
+
     public sealed class GfxState
     {
         public readonly object Token;
+        internal GdiMetricState? MetricState;
         public GfxState(object token) { Token = token; }
     }
 
@@ -182,7 +186,13 @@ namespace GameViewer.App.Render
     /// <summary>GDI+ Graphics 를 그대로 감싼 구현. Graphics 를 빌려 쓰면(생성자) 닫지 않고, FromImage 로 만든 것은 닫을 때 함께 닫는다.</summary>
     public sealed class GdiGfx : IGfx, IDisposable
     {
-        private readonly Graphics _g;
+        private Graphics _g;
+        private int _saveDepth;
+        internal Func<bool> PrefixAvailable { get; set; }
+        internal Func<uint, int, RectangleF, bool> DirectActorConsumer { get; set; }
+        internal Func<Bitmap, RectangleF, bool> StaticLayerConsumer { get; set; }
+        internal bool CanConsumePrefix => _saveDepth == 0 && _owns && _image is Bitmap;
+        private GdiMetricState? _metricState;
         private readonly bool _owns;
         private readonly Image _image;           // FromImage 로 만든 경우 그 이미지(닫을 때 변경 표시)
 
@@ -190,23 +200,72 @@ namespace GameViewer.App.Render
         private GdiGfx(Graphics g, Image image) { _g = g; _owns = true; _image = image; }
         public static GdiGfx FromImage(Image image) { GfxImages.Touch(image); return new GdiGfx(Graphics.FromImage(image), image); }
         /// <summary>GDI+ 원본(마우스 좌표계 변환, 화면 복사 같은 GDI+ 전용 작업용). SkiaSharp 구현에는 없다.</summary>
-        public Graphics Native { get { return _g; } }
+        public Graphics Native { get { _metricState = null; return _g; } }
+        internal bool TryGetMetricState(out GdiMetricState state)
+        {
+            // Only owned Graphics have all changes mediated by this wrapper.
+            if (!_owns) { state = default; return false; }
+            if (!_metricState.HasValue)
+            {
+                var e = GetTransformElements();
+                _metricState = new GdiMetricState(
+                    GameViewer.Core.Logic.RenderWorkPolicy.StableTextEligible(1, e[0], e[1], e[2], e[3]),
+                    _g.DpiX, _g.DpiY, _g.PageUnit, _g.PageScale, _g.TextRenderingHint, _g.TextContrast);
+            }
+            state = _metricState.Value;
+            return state.TranslationOnly;
+        }
         public void Dispose() { if (_owns) { _g.Dispose(); GfxImages.Touch(_image); } }
 
         public SmoothingMode SmoothingMode { get { return _g.SmoothingMode; } set { _g.SmoothingMode = value; } }
         public InterpolationMode InterpolationMode { get { return _g.InterpolationMode; } set { _g.InterpolationMode = value; } }
         public CompositingMode CompositingMode { get { return _g.CompositingMode; } set { _g.CompositingMode = value; } }
         public PixelOffsetMode PixelOffsetMode { get { return _g.PixelOffsetMode; } set { _g.PixelOffsetMode = value; } }
-        public TextRenderingHint TextRenderingHint { get { return _g.TextRenderingHint; } set { _g.TextRenderingHint = value; } }
+        public TextRenderingHint TextRenderingHint { get { return _g.TextRenderingHint; } set { _g.TextRenderingHint = value; _metricState = null; } }
         public float[] GetTransformElements() { using (Matrix m = _g.Transform) return m.Elements; }
-        public GfxState Save() { return new GfxState(_g.Save()); }
-        public void Restore(GfxState state) { _g.Restore((GraphicsState)state.Token); }
-        public void ResetTransform() { _g.ResetTransform(); }
+        public GfxState Save() { var state = _g.Save(); ++_saveDepth; return new GfxState(state) { MetricState = _metricState }; }
+        public void Restore(GfxState state) { _g.Restore((GraphicsState)state.Token); _saveDepth = Math.Max(0, _saveDepth - 1); _metricState = state.MetricState; }
+        public void ResetTransform() { _g.ResetTransform(); if (_metricState.HasValue) _metricState = _metricState.Value with { TranslationOnly = true }; }
         public void TranslateTransform(float dx, float dy) { _g.TranslateTransform(dx, dy); }
-        public void RotateTransform(float degrees) { _g.RotateTransform(degrees); }
-        public void ScaleTransform(float sx, float sy) { _g.ScaleTransform(sx, sy); }
+        public void RotateTransform(float degrees) { _g.RotateTransform(degrees); _metricState = null; }
+        public void ScaleTransform(float sx, float sy) { _g.ScaleTransform(sx, sy); _metricState = null; }
         public void SetClip(RectangleF rect, CombineMode mode) { _g.SetClip(rect, mode); }
         public void SetClip(GraphicsPath path, CombineMode mode) { _g.SetClip(path, mode); }
+
+        // Called only at the world painter's top level, without saved states.
+        // The callback is transactional: on false the original bitmap stays intact.
+        internal bool TryConsumeWorldPrefix(Func<Bitmap, float, float, bool> consume)
+        {
+            if (!CanConsumePrefix || !(_image is Bitmap bitmap) || _g.CompositingMode != CompositingMode.SourceOver)
+                return false;
+            using (var clip = _g.Clip) if (!clip.IsInfinite(_g)) return false;
+            using var matrix = _g.Transform;
+            var e = matrix.Elements;
+            if (e[0] != 1f || e[1] != 0f || e[2] != 0f || e[3] != 1f) return false;
+            var smooth = _g.SmoothingMode; var interpolation = _g.InterpolationMode;
+            var pixel = _g.PixelOffsetMode; var text = _g.TextRenderingHint;
+            var contrast = _g.TextContrast; var quality = _g.CompositingQuality;
+            var origin = _g.RenderingOrigin; var unit = _g.PageUnit; var scale = _g.PageScale;
+            if (scale != 1f || (unit != GraphicsUnit.Display && unit != GraphicsUnit.Pixel) ||
+                (interpolation != InterpolationMode.Bilinear && interpolation != InterpolationMode.Default &&
+                 interpolation != InterpolationMode.HighQualityBilinear)) return false;
+            _g.Flush(FlushIntention.Sync);
+            _g.Dispose();
+            bool accepted = false;
+            try { accepted = consume(bitmap, e[4], e[5]); }
+            finally
+            {
+                _g = Graphics.FromImage(bitmap);
+                _metricState = null;
+                _g.PageUnit = unit; _g.PageScale = scale; _g.Transform = matrix;
+                _g.SmoothingMode = smooth; _g.InterpolationMode = interpolation;
+                _g.PixelOffsetMode = pixel; _g.TextRenderingHint = text;
+                _g.TextContrast = contrast; _g.CompositingQuality = quality;
+                _g.RenderingOrigin = origin; _g.CompositingMode = CompositingMode.SourceOver;
+            }
+            if (accepted) _g.Clear(Color.Transparent);
+            return accepted;
+        }
 
         public void Clear(Color color) { _g.Clear(color); }
         public void DrawLine(Pen pen, float x1, float y1, float x2, float y2) { _g.DrawLine(pen, x1, y1, x2, y2); }

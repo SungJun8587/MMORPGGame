@@ -144,12 +144,11 @@ namespace GameViewer.App.Render
             }
 
             if (asset != null && asset.Frames == null) asset = null;       // 3D 전용 항목: 이미지 시트가 없으니 3D 가 안 될 때는 코드로 그린 그림으로
-            float walked;
-            bool walking = e.WalkingAt(now, out walked);
+            bool walking = e.AnimationMovingAt(now, out double walked);
             int frame;
             long atkAge = now - e.AttackAnimMs;
             if (!monster && atkAge >= 0 && atkAge < 280) frame = FrameAttack0 + Math.Min(AttackFrames - 1, (int)(atkAge * AttackFrames / 280));
-            else if (walking) frame = ((int)(walked / (monster ? 0.34f : 0.4f)) & 7);
+            else if (walking) frame = (int)((walked / (monster ? 0.34f : 0.4f)) % 8);
             else if (AnimatesIdle(monster, tpl)) frame = (int)((now / 120 + (long)(e.Id & 7)) & 7);
             else frame = FrameIdle;
             if (e.Dead) frame = FrameIdle;
@@ -167,7 +166,7 @@ namespace GameViewer.App.Render
             {
                 dir = asset.IndexFor(e.FaceX, e.FaceY); left = false; frame = 0;
                 // 걷기 프레임이 있으면 걸은 거리에 맞춰 넘긴다 (frame 0 은 서 있는 그림이라 1부터)
-                if (walking && !e.Dead && asset.WalkCount > 0) { frame = 1 + ((int)(walked / (monster ? 0.34f : HeroStridePx * asset.Scale)) % asset.WalkCount); walkAnim = true; }
+                if (walking && !e.Dead && asset.WalkCount > 0) { frame = 1 + (int)((walked / (monster ? 0.34f : HeroStridePx * asset.Scale)) % asset.WalkCount); walkAnim = true; }
                 // 공격/시전 중인 영웅: 코드로 그린 무기(HeroWeapons)가 휘둘러지는 동안 몸에 그려진 무기는 흐리게 한 그림으로 바꾼다
                 if (!monster && !e.Dead && asset.Weapon != null)
                 {
@@ -191,6 +190,11 @@ namespace GameViewer.App.Render
                             frame = DeathFrame0 + (e.DeadAtMs <= 0 || age >= 420 ? asset.DeathCount - 1 : Math.Min(asset.DeathCount - 1, (int)(age * (asset.DeathCount - 1) / 420)));
                             baked = true; weaponPose = 0;
                         }
+                    }
+                    else if (!e.IsBoss && !e.Casting && e.HitPower >= 0.85f && asset.Hit != null &&
+                             now >= e.HitFlashMs && now - e.HitFlashMs < 120)
+                    {
+                        frame = HitFrame; baked = true; walkAnim = false; weaponPose = 0;
                     }
                     else if (frame == 0)
                     {
@@ -252,12 +256,37 @@ namespace GameViewer.App.Render
         private bool Draw3D(IGfx g, Entity e, ModelSpec spec, Look look, ViewState v, long now, float sx, float sy, bool hurt)
         {
             double renderScale = v.Scale * (e.IsPlayer && !e.IsMonster && ZoneTheme.CurrentZoneId == 1 && v.Settings.Quality == GfxQuality.High ? 1.25 : 1.0);
-            Bitmap bmp = MonsterGl.Frame(e, spec, look.H, renderScale, now, hurt, !e.IsMonster && e.Id == LocalHeroId ? WeaponEnhance : 0, !e.IsMonster && e.Id == LocalHeroId ? WeaponTier : 0,
-                e.IsMonster && e.Id != v.SelectedId && e.Id != v.HoverId);
-            if (bmp == null) return false;
             float cw = MonsterCamera.CellWorld(look.H) * (float)v.Scale;
-            float hop = e.Dead ? 0f : HoverOf(e, now, false, 0f);          // 걷는 동작은 뼈대 애니메이션이 하므로 통통거림은 빼고 날아다니는 부유만
-            Blit(g, bmp, sx - cw / 2f, sy - cw * MonsterCamera.FootRowFrac - hop * (float)v.Scale, cw, cw, e.IsPlayer && !e.IsMonster && ZoneTheme.CurrentZoneId == 1 && !hurt);
+            float hop = e.Dead ? 0f : HoverOf(e, now, false, 0f);
+            float left = sx - cw / 2f, top = sy - cw * MonsterCamera.FootRowFrac - hop * (float)v.Scale;
+            // Cull only a loaded remote idle body outside a conservative rectangle.
+            // Shadows, effects and nameplates are independent painter operations.
+            // Keep local/selected/hover actors and all combat transitions current.
+            if (RenderWorkPolicy.OutsideStaticSprite(left - 32f, top - 32f, cw + 64f, cw + 64f, v.Width, v.Height) &&
+                e.Id != LocalHeroId && e.Id != v.SelectedId && e.Id != v.HoverId &&
+                Alpha == 1f && !e.Dead && !hurt && !e.Casting &&
+                now - e.AttackAnimMs > 2000 && now - e.HitFlashMs > 1000 &&
+                !e.AnimationMovingAt(now, out _) && MonsterGl.CanDraw(spec))
+                return true;
+            bool direct = false;
+            bool springHero = e.IsPlayer && !e.IsMonster && ZoneTheme.CurrentZoneId == 1 && !hurt;
+            Func<uint, int, bool> tryDirect = null;
+            if (g is GdiGfx gd && gd.CanConsumePrefix && gd.DirectActorConsumer != null && gd.PrefixAvailable?.Invoke() == true &&
+                Alpha == 1f && !springHero && ShadowStyle.ActorTint == null && !e.Dead && !hurt && !e.Casting)
+            {
+                int plannedCell = (int)Math.Ceiling(MonsterCamera.CellWorld(look.H) * renderScale);
+                plannedCell = Math.Clamp((plannedCell + 15) & ~15, 64, MonsterGl.ResolveTextureSide);
+                var transform = gd.GetTransformElements();
+                if (transform[0] == 1f && transform[1] == 0f && transform[2] == 0f && transform[3] == 1f &&
+                    RenderWorkPolicy.DirectActorPixelMatch(left + transform[4], top + transform[5], cw, cw, plannedCell))
+                    tryDirect = (texture, cell) => direct = gd.DirectActorConsumer(texture, cell, new RectangleF(left, top, cw, cw));
+            }
+            Bitmap bmp = MonsterGl.Frame(e, spec, look.H, renderScale, now, hurt, !e.IsMonster && e.Id == LocalHeroId ? WeaponEnhance : 0, !e.IsMonster && e.Id == LocalHeroId ? WeaponTier : 0,
+                e.IsMonster && e.Id != v.SelectedId && e.Id != v.HoverId,
+                e.IsPlayer && !e.IsMonster && e.Id != LocalHeroId && e.Id != v.SelectedId && e.Id != v.HoverId, tryDirect);
+            if (direct) return true;
+            if (bmp == null) return false;
+            Blit(g, bmp, left, top, cw, cw, e.IsPlayer && !e.IsMonster && ZoneTheme.CurrentZoneId == 1 && !hurt);
             return true;
         }
 
@@ -265,7 +294,7 @@ namespace GameViewer.App.Render
         /// 몸이 땅에서 뜬 높이(월드 단위). 걷기 프레임이 없는 몬스터의 걸음 통통거림(작게: 크게 뛰면 땅에서 떠 보인다)과 날아다니는 몬스터(박쥐, 날개 해골 기사)의 부유.
         /// 그림자가 이 값에 맞춰 작아지고 옅어지도록 WorldRenderer 도 같은 값을 쓴다.
         /// </summary>
-        public static float HoverOf(Entity e, long now, bool stepHop, float walked)
+        public static float HoverOf(Entity e, long now, bool stepHop, double walked)
         {
             float hop = stepHop ? Math.Abs((float)Math.Sin(walked * 3.4f)) * 0.07f : 0f;
             if (e.IsMonster && MonsterTraits.IsFlying(e.TemplateId)) hop += 0.45f + 0.14f * (float)Math.Sin(now / 230.0 + (e.Id & 15));
@@ -276,7 +305,7 @@ namespace GameViewer.App.Render
         public static float HoverNow(Entity e, long now)
         {
             AssetSet a = AssetSprites.Find(e.IsMonster, e.TemplateId);
-            float walked; bool walking = e.WalkingAt(now, out walked);
+            bool walking = e.AnimationMovingAt(now, out double walked);
             bool stepHop = walking && !e.Dead && a != null && a.Frames != null && a.WalkCount == 0;
             return HoverOf(e, now, stepHop, walked);
         }

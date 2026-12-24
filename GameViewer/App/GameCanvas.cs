@@ -264,6 +264,7 @@ namespace GameViewer.App
                     $"Collision debug {_renderer.CollisionDebug} | Log {PerfLog} | CPU-side timings"
                 };
             }
+            if (PerfLog) WritePerformanceLog($"RP15 TEXT-METRICS hits={_renderer.Res.TextMetricHits} misses={_renderer.Res.TextMetricMisses} outlinedEntries={_renderer.Res.TextCacheCount} outlinedMisses={_renderer.Res.TextCacheMisses}");
             if (PerfLog) WritePerformanceLog($"PERF {now} FPS {_view.Fps:0.0} | {_view.PerfTiming} | {_view.PerfMemory} | {_view.PerfReadback} | {_view.PerfScene} | {intervalSummary} | {monsterSummary} | {monsterCacheSummary} | {bitmapPoolSummary} | {asyncSummary} | {pboSummary}");
             if (PerfLog)
                 WritePerformanceLog(FormattableString.Invariant($"GPU samples={n} modelBytes={Forest.MonsterGl.ObservedModelGpuBytes} evictions={Forest.MonsterGl.ModelCacheEvictions - _perfModelEvictions} trimMs={Forest.MonsterGl.ModelTrimMilliseconds - _perfModelTrimMs:F3} readCalls={Forest.MonsterGl.ReadbackCalls - _perfReadCalls} readBytes={Forest.MonsterGl.ReadbackBytes - _perfReadBytes} readMs={Forest.MonsterGl.ReadbackMilliseconds - _perfReadMs:F3} resolveMs={Forest.MonsterGl.ResolveMilliseconds - _perfResolveMs:F3} copyMs={Forest.MonsterGl.ReadbackCopyMilliseconds - _perfCopyMs:F3}"));
@@ -537,7 +538,7 @@ namespace GameViewer.App
         public void StartSession(float arrivalX, float arrivalY)
         {
             if (_dockEdit != null) CloseDockEdit();
-            _worldFramePresented = false; _preparedMap = null; _groundShown = false; _worldLoadProgress = 0f; _worldLoadProgressAt = 0; _worldLoadCompleteShown = false;
+            _worldFramePresented = false; _preparedMap = null; _groundShown = false; _worldLoadProgress = 0f; _worldLoadProgressAt = 0; _worldLoadCompleteShown = false; _gpuRevealDeadline = 0;
             ViewerSession prev = _session;
             if (prev != null) { prev.Leave(); prev.Dispose(); }
             _session = new ViewerSession(_cfg, _data);
@@ -1197,7 +1198,7 @@ namespace GameViewer.App
             {
                 _perfStarted = false;
                 _preparedMap = null; _groundShown = false; _readyFrameCount = 0; _resourceWaitExpired = false;
-                _worldLoadProgress = 0f; _worldLoadProgressAt = 0; _worldLoadCompleteShown = false;
+                _worldLoadProgress = 0f; _worldLoadProgressAt = 0; _worldLoadCompleteShown = false; _gpuRevealDeadline = 0;
                 try { using (GdiGfx g = GdiGfx.FromImage(_frame)) { if (_phase != Phase.Playing) DrawStart(g); else DrawAccountFrame(g); } }
                 catch (Exception ex) { if (!_paintFailed) { _paintFailed = true; RenderDiagnostic("Start/account paint failed", ex); Console.Error.WriteLine(ex); } e.Graphics.Clear(Color.Black); e.Graphics.DrawString("Start render failed. See GameViewer/Logs/render-diagnostic.log", SystemFonts.DefaultFont, Brushes.White, 12, 12); return; }
                 _view.Cam3D = null;
@@ -1213,7 +1214,7 @@ namespace GameViewer.App
             }
             var map = _session?.Data?.Map;
             if (!ReferenceEquals(map, _preparedMap)) {
-                _preparedMap = map; _groundWaitStarted = Now; _groundShown = false; _readyFrameCount = 0; _resourceWaitExpired = false; _worldLoadProgress = 0f; _worldLoadProgressAt = 0; _worldLoadCompleteShown = false; _worldFramePresented = false;
+                _preparedMap = map; _groundWaitStarted = Now; _groundShown = false; _readyFrameCount = 0; _resourceWaitExpired = false; _worldLoadProgress = 0f; _worldLoadProgressAt = 0; _worldLoadCompleteShown = false; _worldFramePresented = false; _gpuRevealDeadline = 0;
             }
             // Present a visible zero frame before the first expensive world draw.
             if (map != null && GameViewer.Core.Config.EngineConfig.Current.Graphics.WaitForInitialGround
@@ -1228,6 +1229,11 @@ namespace GameViewer.App
                 _perfStarted = false;
                 return;
             }
+            // The zero-percent loader has already been presented. Open the world
+            // presenter before the first expensive ground pass, not after it.
+            if (map != null && _session.State == SessionState.InZone && _session.World.Self != null &&
+                GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableGpuGroundRendering)
+                TryEnableGl();
             _gpuGroundFrame = null;
             long perfStart = Stopwatch.GetTimestamp();
             long perfAllocStart = GC.GetAllocatedBytesForCurrentThread();
@@ -1285,13 +1291,23 @@ namespace GameViewer.App
                     TryEnableGl();
                     openedGl = _gl != null;
                 }
-                if (resourcesReady && !openedGl) ++_readyFrameCount;
+                bool gpuEligible = _gl != null && !_gpuGroundLiveFailed && _zoneLoad == null &&
+                    !_session.AccountUi && GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableGpuGroundRendering;
+                // CPU readiness is mandatory. GPU readiness gets only a bounded extra
+                // wait (measured once, not reset by intermittent cache misses).
+                if (resourcesReady && _gpuRevealDeadline == 0)
+                    _gpuRevealDeadline = Now + GameViewer.Core.Logic.RenderWorkPolicy.HybridRevealWaitMs(
+                        GameViewer.Core.Config.EngineConfig.Current.Graphics.GpuGroundRevealWaitMs,
+                        GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableGpuGroundChunkRecovery);
+                bool gpuWaiting = resourcesReady && GameViewer.Core.Logic.RenderWorkPolicy.WaitForGpuGround(
+                    gpuEligible, _gpuGroundFrame != null, Now, _gpuRevealDeadline);
+                if (resourcesReady && !openedGl && !gpuWaiting) ++_readyFrameCount;
                 else _readyFrameCount = 0;
                 if (_readyFrameCount >= 4 && _worldLoadCompleteShown)
                 {
                     _groundShown = true;
                     _resourceWaitExpired = _readyFrameCount < 4;
-                    if (PerfLog) WritePerformanceLog("WORLD-REVEAL groundReady=" + _renderer.VisibleGroundReady + " modelPending=" + Forest.MonsterGl.FrameResourcesPending + " uploadSteps=" + Forest.MonsterGl.UploadSteps + " uploadMs=" + Forest.MonsterGl.UploadMilliseconds.ToString("F1") + " stableFrames=" + _readyFrameCount + " waitMs=" + (Now - _groundWaitStarted));
+                    if (PerfLog) WritePerformanceLog("WORLD-REVEAL groundReady=" + _renderer.VisibleGroundReady + " modelPending=" + Forest.MonsterGl.FrameResourcesPending + " uploadSteps=" + Forest.MonsterGl.UploadSteps + " uploadMs=" + Forest.MonsterGl.UploadMilliseconds.ToString("F1") + " gpuReady=" + (_gpuGroundFrame != null) + " stableFrames=" + _readyFrameCount + " waitMs=" + (Now - _groundWaitStarted));
                 }
                 else {
                     var ground = _renderer.VisibleGroundCounts();
@@ -1301,7 +1317,7 @@ namespace GameViewer.App
                     if (PerfLog && Now - _lastLoadingChunkReport >= 1000)
                     {
                         _lastLoadingChunkReport = Now;
-                        WritePerformanceLog("WORLD-LOAD groundChunks=" + ground.Ready + "/" + ground.Total + " groundReady=" + _renderer.VisibleGroundReady + " modelPending=" + Forest.MonsterGl.FrameResourcesPending + " elapsedMs=" + (Now - _groundWaitStarted));
+                        WritePerformanceLog("WORLD-LOAD groundChunks=" + ground.Ready + "/" + ground.Total + " groundReady=" + _renderer.VisibleGroundReady + " modelPending=" + Forest.MonsterGl.FrameResourcesPending + " gpuWaiting=" + gpuWaiting + " gpuReady=" + (_gpuGroundFrame != null) + " gpuWaitRemainingMs=" + Math.Max(0L, _gpuRevealDeadline - Now) + " elapsedMs=" + (Now - _groundWaitStarted));
                     }
                     bool complete = _readyFrameCount >= 4;
                     AdvanceLoadingProgress(ref _worldLoadProgress, ref _worldLoadProgressAt, complete ? 1f : Math.Min(.95f, progress), Now);
@@ -1315,7 +1331,10 @@ namespace GameViewer.App
                         RenderDiagnostic("World loading stalled", new TimeoutException("groundReady=" + _renderer.VisibleGroundReady + " modelPending=" + Forest.MonsterGl.FrameResourcesPending));
                     }
                     using (GdiGfx loading = GdiGfx.FromImage(_frame))
-                        _start.DrawLoading(loading, _view.Width, _view.Height, _worldLoadProgress, complete ? "월드 준비 완료" : _resourceWaitExpired ? "리소스 준비 지연 - 로그 확인" : _renderer.VisibleGroundReady ? "3D 리소스 준비 중" : (ground.Total > 0 ? $"지형 리소스 준비 중 ({ground.Ready}/{ground.Total})" : "지형 리소스 준비 중"), Now, worldLoading: true);
+                    {
+                        loading.Clear(Color.Black);
+                        _start.DrawLoading(loading, _view.Width, _view.Height, _worldLoadProgress, complete ? "월드 준비 완료" : _resourceWaitExpired ? "리소스 준비 지연 - 로그 확인" : gpuWaiting ? "GPU 지형 텍스처 준비 중" : _renderer.VisibleGroundReady ? "3D 리소스 준비 중" : (ground.Total > 0 ? $"지형 리소스 준비 중 ({ground.Ready}/{ground.Total})" : "지형 리소스 준비 중"), Now, worldLoading: true);
+                    }
                     if (PresentGl(false)) ++_diagnosticGl;
                     else e.Graphics.DrawImageUnscaled(_frame, 0, 0);
                     if (complete && _worldLoadProgress >= 1f) _worldLoadCompleteShown = true;
@@ -1378,6 +1397,7 @@ namespace GameViewer.App
         private long _worldLoadProgressAt;
         private long _lastLoadingChunkReport;
         private bool _worldLoadCompleteShown;
+        private long _gpuRevealDeadline;
         private bool GameplayReady => _session != null && _session.State == SessionState.InZone && _session.World.Self != null && _worldFramePresented && (!MapZone || !GameViewer.Core.Config.EngineConfig.Current.Graphics.WaitForInitialGround || _groundShown);
         private Game.MapCore.MapFile _preparedMap;
         private long _groundWaitStarted;
@@ -1429,7 +1449,6 @@ namespace GameViewer.App
         // UC08CD6: Observe texture-cache progress without changing the GL ownership
         // or bypassing the CPU fallback when the GPU frame is incomplete.
         private long _gpuGroundLastUploads = -1;
-        private long _gpuGroundLastEvictions = -1;
         private int _gpuGroundStalledAttempts;
         private string _gpuGroundWaitReason = "-";
 
@@ -1475,24 +1494,25 @@ namespace GameViewer.App
         }
 
 
+        private string _lastGpuRejectReason;
         private void ReportGpuGround(long now)
         {
             if (!PerfLog || now - _gpuGroundReportAt < 5000) return;
             _gpuGroundReportAt = now;
             WritePerformanceLog(FormattableString.Invariant(
-                $"RQ04E4 GPU attempts={_gpuGroundAttempts} accepted={_gpuGroundAccepted} cooldown={_gpuGroundCooldown} errors={_gpuGroundErrors} avgAttemptMs={_gpuGroundAttemptMs / Math.Max(1L, _gpuGroundAttempts):F2} retryRemainingMs={Math.Max(0L, _gpuGroundRetryAt - now)} wait={_gpuGroundWaitReason} stalled={_gpuGroundStalledAttempts} last={_gpuGroundLastReport}"));
+                $"RQ04E4 GPU attempts={_gpuGroundAttempts} accepted={_gpuGroundAccepted} cooldown={_gpuGroundCooldown} errors={_gpuGroundErrors} warming={InitialGroundWarmup} exactPoseBitmapHits={Forest.MonsterGl.ExactPoseBitmapHits} directActor={Forest.MonsterGl.DirectActorComposites} directAvoidedBytes={Forest.MonsterGl.DirectActorReadbackBytesAvoided} fenceSubmitted={Forest.SharedActorFence.Submitted} fenceCompleted={Forest.SharedActorFence.Completed} fenceRecovery={Forest.SharedActorFence.RecoveryFinishes} fenceUnavailable={Forest.SharedActorFence.Unavailable} miniMapAttempts={_gpuMiniMapAttempts} miniMapAccepted={_gpuMiniMapAccepted} avgAttemptMs={_gpuGroundAttemptMs / Math.Max(1L, _gpuGroundAttempts):F2} retryRemainingMs={Math.Max(0L, _gpuGroundRetryAt - now)} wait={_gpuGroundWaitReason} stalled={_gpuGroundStalledAttempts} last={_gpuGroundLastReport}"));
         }
 
         private bool TryLiveGround(MapScene map, ViewState view, bool first, Color clear, float dx, float dy)
         {
-            if (_gpuGroundLiveFailed || _gl == null || !MapZone || !_groundShown || _zoneLoad != null || _session.AccountUi) return false;
+            if (_gpuGroundLiveFailed || _gl == null || !MapZone || _zoneLoad != null || _session.AccountUi) return false;
             if (_gpuGroundRetryOwner == null || !_gpuGroundRetryOwner.TryGetTarget(out var retryOwner) || !ReferenceEquals(retryOwner, map))
             {
                 _gpuGroundRetryOwner = new WeakReference<MapScene>(map);
                 _gpuGroundRetryAt = 0;
                 _gpuGroundRejectStreak = 0;
                 _gpuGroundStalledAttempts = 0;
-                _gpuGroundLastUploads = _gpuGroundLastEvictions = -1;
+                _gpuGroundLastUploads = -1;
                 _gpuGroundWaitReason = "-";
             }
             long now = Now;
@@ -1506,10 +1526,11 @@ namespace GameViewer.App
             var groundTimer = Stopwatch.StartNew();
             try
             {
-                bool ok = _gl.TryGround(map, view, first, dx, dy, out _gpuGroundFrame, out string report);
+                bool ok = _gl.TryGround(map, view, first, dx, dy, out _gpuGroundFrame, out string report, warming: InitialGroundWarmup);
                  _gpuGroundLastReport = report;
                 if (ok)
                 {
+                    _gpuGroundLastUploads = ReadGpuGroundCounter(report, "uploads");
                     _gpuGroundAccepted++;
                     _gpuGroundRejectStreak = 0;
                     _gpuGroundRetryAt = 0;
@@ -1524,16 +1545,16 @@ namespace GameViewer.App
                 // polling quickly; if they stall, stop spending CPU time on a
                 // known-incomplete GPU pass. The GDI fallback remains authoritative.
                 long uploads = ReadGpuGroundCounter(report, "uploads");
-                long evictions = ReadGpuGroundCounter(report, "evictions");
-                bool progressed = (uploads >= 0 && _gpuGroundLastUploads >= 0 && uploads > _gpuGroundLastUploads) ||
-                                  (evictions >= 0 && _gpuGroundLastEvictions >= 0 && evictions > _gpuGroundLastEvictions);
+                bool progressed = uploads > 0 && uploads > Math.Max(0L, _gpuGroundLastUploads); // eviction alone is not progress
                 _gpuGroundLastUploads = uploads;
-                _gpuGroundLastEvictions = evictions;
                 _gpuGroundWaitReason = ClassifyGpuGroundWait(report);
+                if (PerfLog && !string.Equals(_lastGpuRejectReason, _gpuGroundWaitReason, StringComparison.Ordinal))
+                    WritePerformanceLog("RP33 GROUND-REJECT " + _gpuGroundWaitReason + " " + report);
+                _lastGpuRejectReason = _gpuGroundWaitReason;
                 _gpuGroundStalledAttempts = progressed ? 0 : Math.Min(30, _gpuGroundStalledAttempts + 1);
                 int delay;
                 if (_gpuGroundWaitReason == "textures-pending" || _gpuGroundWaitReason == "texture-cache-pressure")
-                    delay = progressed ? 50 : Math.Min(1000, 75 + 75 * _gpuGroundStalledAttempts);
+                    delay = InitialGroundWarmup ? GameViewer.Core.Logic.RenderWorkPolicy.GroundRetryMs(true, progressed, _gpuGroundStalledAttempts) : GameViewer.Core.Logic.RenderWorkPolicy.LiveTextureRetryMs(progressed, _gpuGroundStalledAttempts);
                 else
                     delay = _gpuGroundRejectStreak <= 24 ? 100 :
                         Math.Min(2000, 100 * (1 << (_gpuGroundRejectStreak - 25)));
@@ -1592,17 +1613,16 @@ namespace GameViewer.App
             if (!(g is GdiGfx)) reason = "non-gdi-draw-target";
             else if (!graphics.EnableGpuGroundRendering) reason = "gpu-ground-disabled";
             else if (_gpuGroundLiveFailed) reason = "live-ground-permanently-failed";
-            else if (!_groundShown) reason = "initial-ground-not-shown";
             else if (!MapZone) reason = "not-map-zone";
             else if (_gl == null)
                 reason = _glFailed ? "gl-initialization-failed" :
                     !Forest.ZoneGl.Enabled ? "zone-gl-disabled" :
                     _cfg.Renderer == "skia" ? "renderer-skia" :
                     !IsHandleCreated ? "window-handle-missing" :
-                    !_worldFramePresented ? "waiting-first-world-frame" : "gl-not-created";
+                    "gl-not-created";
             else if (_zoneLoad != null) reason = "zone-loading";
             else if (Now < _gpuGroundRetryAt) reason = "gpu-ground-cooldown";
-            else reason = "gpu-ground-eligible";
+            else reason = InitialGroundWarmup ? "gpu-ground-warming" : "gpu-ground-eligible";
 
             long now = Now;
             if (reason == _gpuGroundGateLast && now - _gpuGroundGateReportAt < 5000) return;
@@ -1611,18 +1631,116 @@ namespace GameViewer.App
             WritePerformanceLog($"UC08CD3 GPU-GATE reason={reason} gl={_gl != null} glFailed={_glFailed} zoneGlEnabled={Forest.ZoneGl.Enabled} renderer={_cfg.Renderer} handle={IsHandleCreated} worldFramePresented={_worldFramePresented} groundShown={_groundShown} mapZone={MapZone} zoneLoading={_zoneLoad != null} liveFailed={_gpuGroundLiveFailed} gpuGroundEnabled={graphics.EnableGpuGroundRendering} gpuProbeEnabled={graphics.EnableGpuGroundProbe} attempts={_gpuGroundAttempts} accepted={_gpuGroundAccepted} wait={_gpuGroundWaitReason} stalled={_gpuGroundStalledAttempts} last={_gpuGroundLastReport}");
         }
 
+        private bool InitialGroundHidden => InitialGroundWarmup && !_worldLoadCompleteShown;
+        private bool InitialGroundWarmup => MapZone && !_groundShown &&
+            _zoneLoad == null && !_session.AccountUi &&
+            GameViewer.Core.Config.EngineConfig.Current.Graphics.WaitForInitialGround;
+
+        private long _worldRunAttempts, _worldRunAccepted, _worldRunReportAt;
+        private int _gpuCompositions, _gpuActorAttempts;
+        private double _gpuCompositionMs;
+        // Cap incremental full-screen prefix transactions; remaining draws keep GDI.
+        private bool CanComposeMore => _gpuCompositions < 3 && _gpuCompositionMs < 4.0;
+        private bool CanComposeActor => CanComposeMore && _gpuActorAttempts < 3;
+        private long _gpuMiniMapAttempts, _gpuMiniMapAccepted;
+        private readonly WorldGpuSprite[] _miniMapSingle = new WorldGpuSprite[1];
+        private bool TryLiveActor(GdiGfx g, uint actor, int cell, RectangleF rect)
+        {
+            if (_gl == null || _gpuGroundFrame == null || !_groundShown || !CanComposeActor || (long)_view.Width * _view.Height > 4194304) return false;
+            // Avoid expensive prefix upload unless exact pixel mapping survives shake.
+            var e = g.GetTransformElements();
+            if (!GameViewer.Core.Logic.RenderWorkPolicy.DirectActorPixelMatch(rect.X + e[4], rect.Y + e[5], rect.Width, rect.Height, cell)) return false;
+            ++_gpuActorAttempts;
+            long started = Stopwatch.GetTimestamp();
+            GpuTextureHandle composed = null;
+            bool ok = g.TryConsumeWorldPrefix((bitmap, dx, dy) =>
+            {
+                var dest = rect; dest.Offset(dx, dy);
+                return _gl.TryDirectActor(_gpuGroundFrame, bitmap, actor, cell, dest, out composed);
+            });
+            _gpuCompositionMs += (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
+            if (ok) { _gpuGroundFrame = composed; ++_gpuCompositions; }
+            return ok;
+        }
+        private bool TryLiveStaticLayer(GdiGfx g, Bitmap image, RectangleF dest)
+        {
+            if (_gl == null || _gpuGroundFrame == null || !_groundShown || !CanComposeMore || (long)_view.Width * _view.Height > 4194304) return false;
+            GpuTextureHandle composed = null;
+            var e = g.GetTransformElements();
+            if (e[0] != 1f || e[1] != 0f || e[2] != 0f || e[3] != 1f ||
+                dest.X + e[4] != MathF.Round(dest.X + e[4]) || dest.Y + e[5] != MathF.Round(dest.Y + e[5])) return false;
+            ++_gpuMiniMapAttempts;
+            long started = Stopwatch.GetTimestamp();
+            _miniMapSingle[0] = new WorldGpuSprite(image, dest);
+            bool ok;
+            try { ok = g.TryConsumeWorldPrefix((bitmap, dx, dy) =>
+                _gl.TryWorldObjectRun(_gpuGroundFrame, bitmap, _miniMapSingle, dx, dy, out composed)); }
+            finally { _miniMapSingle[0] = default; }
+            _gpuCompositionMs += (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
+            if (ok) { _gpuGroundFrame = composed; ++_gpuCompositions; ++_gpuMiniMapAccepted; }
+            return ok;
+        }
+
+        private bool TryLiveWorldRun(GdiGfx g, System.Collections.Generic.IReadOnlyList<WorldGpuSprite> sprites)
+        {
+            if (_gl == null || _gpuGroundFrame == null || !_groundShown || !CanComposeMore ||
+                !GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableGpuWorldObjectRuns) return false;
+            double pixels = 0;
+            var screen = new RectangleF(0, 0, _view.Width, _view.Height);
+            foreach (var sprite in sprites)
+            {
+                var visible = RectangleF.Intersect(screen, sprite.Destination);
+                pixels += (double)visible.Width * visible.Height;
+            }
+            bool warmOnly = !GameViewer.Core.Logic.RenderWorkPolicy.CommitWorldRun(
+                sprites.Count, pixels, _view.Width, _view.Height, true);
+            ++_worldRunAttempts;
+            long started = Stopwatch.GetTimestamp();
+            GpuTextureHandle composed = null;
+            bool ok = g.TryConsumeWorldPrefix((bitmap, dx, dy) =>
+                _gl.TryWorldObjectRun(_gpuGroundFrame, bitmap, sprites, dx, dy, out composed, warmOnly));
+            _gpuCompositionMs += (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
+            if (ok)
+            {
+                _gpuGroundFrame = composed;
+                ++_gpuCompositions;
+                ++_worldRunAccepted;
+            }
+            if (PerfLog && Now >= _worldRunReportAt)
+            {
+                _worldRunReportAt = Now + 5000;
+                WritePerformanceLog(FormattableString.Invariant($"RP45 WORLD-RUN attempts={_worldRunAttempts} accepted={_worldRunAccepted} sprites={sprites.Count} warmOnly={warmOnly} last={ok} ms={(Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency:F2} staticHits={_gl.StaticRunHits} staticBuilds={_gl.StaticRunBuilds} staticTranslatedHits={_gl.StaticRunTranslatedHits} preflightImages={_gl.WorldRunPreflightImages} preflightMisses={_gl.WorldRunPreflightMisses} preflightMs={_gl.WorldRunPreflightMs:F2}"));
+            }
+            return ok;
+        }
+
         private void DrawPlayingFrame(IGfx g)
         {
             ApplyZone1CameraSafety(Now);
             _gpuGroundFrame = null;
+            _gpuCompositions = _gpuActorAttempts = 0;
+            _gpuCompositionMs = 0;
+            if (g is GdiGfx gd)
+            {
+                var graphics = GameViewer.Core.Config.EngineConfig.Current.Graphics;
+                gd.PrefixAvailable = () => _gpuGroundFrame != null && CanComposeActor && _groundShown && (long)_view.Width * _view.Height <= 4194304;
+                gd.DirectActorConsumer = graphics.EnableGpuDirectActorComposition && graphics.EnableSharedRenderContexts && !_gpuGroundLiveFailed
+                    ? (actor, cell, rect) => TryLiveActor(gd, actor, cell, rect) : null;
+                gd.StaticLayerConsumer = graphics.EnableGpuMiniMapLayer && !_gpuGroundLiveFailed
+                    ? (image, rect) => TryLiveStaticLayer(gd, image, rect) : null;
+            }
             ReportGpuGroundGate(g);
-            if (g is GdiGfx && !_gpuGroundLiveFailed && _groundShown && _gl != null && MapZone &&
+            if (g is GdiGfx && !_gpuGroundLiveFailed && _gl != null && MapZone &&
                 GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableGpuGroundRendering)
-                _renderer.DrawCore(g, _session, _pilot, _view, _session.World.RenderTime(Now), TryLiveGround);
+                _renderer.DrawCore(g, _session, _pilot, _view, _session.World.RenderTime(Now), TryLiveGround, InitialGroundHidden,
+                    GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableGpuWorldObjectRuns ? TryLiveWorldRun : null);
             else if (g is GdiGfx && !_gpuGroundLiveFailed && GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableGpuGroundProbe)
                 _renderer.DrawCore(g, _session, _pilot, _view, _session.World.RenderTime(Now), ProbeGpuGround);
             else
                 _renderer.Draw(g, _session, _pilot, _view, _session.World.RenderTime(Now));
+            // The opaque loading screen will replace this frame. No HUD/UI work.
+            if (InitialGroundHidden && g is GdiGfx && !_gpuGroundLiveFailed && _gl != null &&
+                GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableGpuGroundRendering) return;
             if (_session.AccountUi && !_demoMode) _acct.Draw(g, _session, _data, _view.Width, _view.Height, Now);
             _ui.Resize(_view.Width, _view.Height, _view.Settings.UiScalePercent, _view.Settings.DockScalePercent, _view.Settings.TrackerScalePercent, GameViewer.Core.Config.EngineConfig.Pending.HudLayout?.MenuScale ?? 100, GameViewer.Core.Config.EngineConfig.Pending.HudLayout?.TrackerScale ?? 100);
             if (!UiViaGl)           // GL 로 직접 그리는 중이면 PresentGl 이 UI 를 그린다
@@ -3163,7 +3281,7 @@ namespace GameViewer.App
                     probe = message => WritePerformanceLog($"IMAGE-PROBE {_lastImageProbe} {message}");
                 }
                 var hybridGround = world && flat ? _gpuGroundFrame : null;
-                bool presented = _gl.Present(_view.Width, _view.Height, ground3d ? _zcam : null, ground3d ? _renderer.GroundTex : null, hybridGround == null ? _frame : null, c.R / 255f, c.G / 255f, c.B / 255f, world && UiViaGl ? (Action<IUiCanvas>)DrawUiWithDockEdit : null, _view.Settings.Quality == GfxQuality.High ? 2 : _view.Settings.Quality == GfxQuality.Medium ? 1 : 0, probe, hybridGround, hybridGround != null ? _frame : null);
+                bool presented = _gl.Present(_view.Width, _view.Height, ground3d ? _zcam : null, ground3d ? _renderer.GroundTex : null, hybridGround == null ? _frame : null, c.R / 255f, c.G / 255f, c.B / 255f, world && UiViaGl ? (Action<IUiCanvas>)DrawUiWithDockEdit : null, _view.Settings.Quality == GfxQuality.High ? 2 : _view.Settings.Quality == GfxQuality.Medium ? 1 : 0, probe, hybridGround, hybridGround != null ? _frame : null, PerfLog ? (Action<string>)WritePerformanceLog : null);
                 if (!presented) throw new InvalidOperationException("Zone GL Present returned false: " + _gl.LastError);
                 probe?.Invoke("SWAP returned success");
                 return true;

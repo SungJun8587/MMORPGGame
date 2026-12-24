@@ -35,6 +35,17 @@ namespace GameViewer.App.Render
         private readonly System.Collections.Generic.List<Action> lodChanges =
             new System.Collections.Generic.List<Action>();
         internal void StageLodChange(Action change) => lodChanges.Add(change);
+        internal bool PrepareOptional(Bitmap image, bool request = true, bool directional = false) =>
+            target is IGpuGroundPrewarm prewarm && prewarm.PrepareOptional(image, request, directional);
+        internal void ProtectFallback(Bitmap image)
+        {
+            if (target is IGpuGroundPrewarm prewarm) prewarm.ProtectFallback(image);
+        }
+        internal void StageSuperseded(Bitmap image)
+        {
+            if (target is IGpuGroundPrewarm prewarm)
+                StageLodChange(() => prewarm.MarkSuperseded(image));
+        }
         internal void CommitLodChanges()
         {
             if (!Accepted) return;
@@ -83,9 +94,14 @@ namespace GameViewer.App.Render
         public void ScaleTransform(float sx,float sy) => transform.Scale(sx,sy);
         public void SetClip(RectangleF rect, CombineMode mode) => Reject("rectangle clip");
         public void SetClip(GraphicsPath path, CombineMode mode) => Reject("path clip");
-        public bool TryDrawGround(Bitmap source, RectangleF destination)
+        public bool TryDrawGround(Bitmap source, RectangleF destination) =>
+            TryDrawGround(source, destination, null, out _);
+
+        internal bool TryDrawGround(Bitmap source, RectangleF destination, Bitmap backup, out bool usedBackup)
         {
+            usedBackup = false;
             if (disposed) throw new ObjectDisposedException(nameof(GpuGroundGfxAdapter));
+            if (source == null) { Reject("missing bitmap"); return false; }
             var e=transform.Elements;
             if (e[0]!=1 || e[1]!=0 || e[2]!=0 || e[3]!=1)
             { Reject("non-translation transform"); return false; }
@@ -94,7 +110,15 @@ namespace GameViewer.App.Render
             bool copy=CompositingMode==CompositingMode.SourceCopy;
             if (copy) Gl.Disable(Gl.BLEND);
             bool ok;
-            try { ok=target.TryDrawGround(source,destination); }
+            try {
+                var mode = InterpolationMode;
+                if (mode == InterpolationMode.HighQualityBilinear &&
+                    (destination.Width > source.Width || destination.Height > source.Height) && !copy)
+                    mode = InterpolationMode.HighQualityBicubic;
+                ok = target is IGpuGroundHybridGfx hybrid
+                    ? hybrid.TryDrawHybrid(source,destination,mode,PixelOffsetMode,copy,backup,out usedBackup)
+                    : target.TryDrawGround(source,destination);
+            }
             finally { if(copy) Gl.Enable(Gl.BLEND); }
             if (!ok) Reject("texture deferred");
             return ok;

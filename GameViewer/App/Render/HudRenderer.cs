@@ -20,26 +20,7 @@ namespace GameViewer.App.Render
     public sealed class HudRenderer
     {
         private readonly Resources _res;
-        // Frame-local metrics: never reuse measurements across render backends or DPI changes.
-        // Measurements are reusable while the graphics backend and viewport remain unchanged.
-        // Bound the cache to avoid retaining arbitrary chat/combat text indefinitely.
-        private const int HudMetricCacheLimit = 1024;
-        private readonly Dictionary<(Font Font, string Text), SizeF> _hudMetrics = new Dictionary<(Font, string), SizeF>();
-        private IGfx _cachedMetricsGfx;
-        private int _cachedMetricWidth = -1, _cachedMetricHeight = -1;
-        private IGfx _metricsGfx;
-        private SizeF MeasureHudText(IGfx g, string text, Font font)
-        {
-            if (!ReferenceEquals(_metricsGfx, g) || text == null)
-                return g.MeasureString(text, font);
-            if (_hudMetrics.Count >= HudMetricCacheLimit)
-                _hudMetrics.Clear();
-            var key = (font, text);
-            if (_hudMetrics.TryGetValue(key, out SizeF size)) return size;
-            size = g.MeasureString(text, font);
-            _hudMetrics[key] = size;
-            return size;
-        }
+        private SizeF MeasureHudText(IGfx g, string text, Font font) => _res.MeasureStableText(g, text, font);
 
         // UC08CD10: sample HUD subpasses instead of profiling every frame.
         // Samples are emitted to the existing frame log only when performance diagnostics are enabled.
@@ -210,21 +191,10 @@ namespace GameViewer.App.Render
 
         public void Draw(IGfx g, ViewerSession s, AutoPilot pilot, ViewState v, long now)
         {
-            // A different backend or viewport may use different text metrics.
-            if (!ReferenceEquals(_cachedMetricsGfx, g) || _cachedMetricWidth != v.Width || _cachedMetricHeight != v.Height)
-            {
-                _hudMetrics.Clear();
-                _cachedMetricsGfx = g;
-                _cachedMetricWidth = v.Width;
-                _cachedMetricHeight = v.Height;
-            }
             // Sampling is gated and never changes rendering decisions.
             bool profileHud = GameViewer.Core.Config.EngineConfig.Current.Diagnostics.EnablePerformanceLog
                 && (++_hudProfileFrame % HudProfilePeriod == 0);
             long hudStep = profileHud ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-            _metricsGfx = g;
-            try
-            {
             _mouseX = v.MouseX; _mouseY = v.MouseY;
             HudTopFrame.Active = HudTopFrame.Ready && s.State == SessionState.InZone && s.World.Self != null;
             DrawInfoPanel(g, s, pilot, v, now);
@@ -290,11 +260,6 @@ namespace GameViewer.App.Render
             _live.DrawIntro(g, s, v, now);
             _live.DrawRegionBanner(g, s, v, now);
             if (profileHud) { HudProfileStep(5, ref hudStep); HudProfileReport(now); }
-            }
-            finally
-            {
-                _metricsGfx = null;
-            }
         }
 
         // ------------------------------------------------------------------ 영웅 선택 창 (H)

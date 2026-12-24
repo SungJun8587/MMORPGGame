@@ -118,8 +118,14 @@ void main()
         private sealed class Tex { public uint Id; public int W, H; public long Used; }
 
         private readonly GdiUiCanvas _raster = new GdiUiCanvas();
-        private readonly Dictionary<string, Tex> _cache = new Dictionary<string, Tex>();
-        private readonly List<KeyValuePair<string, Tex>> _evict = new List<KeyValuePair<string, Tex>>();
+        private readonly Bitmap[] _rasterScratch = new Bitmap[4];
+        private readonly long[] _rasterScratchUse = new long[4];
+        private long _scratchSerial;
+        public long RasterScratchHits { get; private set; }
+        private readonly record struct RasterKey(string Text, double Size, bool Bold, bool Wrap,
+            int Align, int Argb, float Width, float Height, int Kind, uint Id, int Grade);
+        private readonly Dictionary<RasterKey, Tex> _cache = new();
+        private readonly List<KeyValuePair<RasterKey, Tex>> _evict = new();
         private const long CacheLimitBytes = 64L * 1024 * 1024;
         private const int CacheLimitCount = 900;
         public int MaxTextureSize { get; }
@@ -198,7 +204,7 @@ void main()
         {
             Flush();
             _sprites?.End();
-            if (_cache.Count > CacheLimitCount || RasterCacheBytes > CacheLimitBytes) Purge();
+            if (_cache.Count > CacheLimitCount || RasterCacheBytes > CacheLimitBytes || (_frame % 120 == 0)) Purge();
             Gl.Disable(Gl.SCISSOR_TEST); Gl.Disable(Gl.BLEND);
             _scales.Clear(); _clips.Clear();
         }
@@ -211,7 +217,7 @@ void main()
             _evict.Sort((a, b) => a.Value.Used.CompareTo(b.Value.Used));
             foreach (var kv in _evict)
             {
-                if (_cache.Count <= CacheLimitCount && RasterCacheBytes <= CacheLimitBytes) break;
+                if (_cache.Count <= CacheLimitCount && RasterCacheBytes <= CacheLimitBytes && _frame - kv.Value.Used <= 600) break;
                 Gl.DeleteTex(kv.Value.Id);
                 RasterCacheBytes -= (long)kv.Value.W * kv.Value.H * 4;
                 _cache.Remove(kv.Key);
@@ -233,6 +239,7 @@ void main()
             Gl.DeleteBuf(_batchVbo); _batchVbo = 0;
             Gl.DeleteVao(_batchVao); _batchVao = 0;
             Gl.DeleteVao(_vao); _vao = 0;
+            for (int i = 0; i < _rasterScratch.Length; ++i) { _rasterScratch[i]?.Dispose(); _rasterScratch[i] = null; }
             _raster.Dispose();
         }
 
@@ -389,14 +396,43 @@ void main()
             catch { Gl.DeleteTex(t); _boundTexture = 0; throw; }
         }
 
-        private Tex Raster(string key, int w, int h, Action<GdiUiCanvas> draw)
+        private bool TryRaster(RasterKey key, out Tex t)
+        {
+            if (!_cache.TryGetValue(key, out t)) return false;
+            t.Used = _frame; ++RasterCacheHits;
+            return true;
+        }
+
+        private Tex Raster(RasterKey key, int w, int h, Action<GdiUiCanvas> draw)
         {
             Tex t;
-            if (_cache.TryGetValue(key, out t)) { t.Used = _frame; ++RasterCacheHits; return t; }
             ++RasterCacheMisses;
             int limit = Math.Min(2048, MaxTextureSize);
             w = Math.Max(1, Math.Min(limit, w)); h = Math.Max(1, Math.Min(limit, h));
-            using (Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb))
+            bool reusable = GameViewer.Core.Logic.RenderWorkPolicy.UiScratchEligible(w, h);
+            Bitmap bmp;
+            if (reusable)
+            {
+                int victim = 0, match = -1;
+                for (int i = 0; i < _rasterScratch.Length; ++i)
+                {
+                    var candidate = _rasterScratch[i];
+                    if (candidate != null && candidate.Width == w && candidate.Height == h)
+                    { match = i; break; }
+                    if (_rasterScratchUse[i] < _rasterScratchUse[victim]) victim = i;
+                }
+                int slot = match >= 0 ? match : victim;
+                if (match >= 0) ++RasterScratchHits;
+                else
+                {
+                    _rasterScratch[slot]?.Dispose(); _rasterScratch[slot] = null;
+                    _rasterScratch[slot] = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+                }
+                _rasterScratchUse[slot] = ++_scratchSerial;
+                bmp = _rasterScratch[slot];
+            }
+            else bmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+            try
             {
                 using (GdiGfx g = GdiGfx.FromImage(bmp))
                 {
@@ -407,6 +443,7 @@ void main()
                 }
                 t = new Tex { Id = Upload(bmp), W = w, H = h, Used = _frame };
             }
+            finally { if (!reusable) bmp.Dispose(); }
             try { _cache.Add(key, t); }
             catch { Gl.DeleteTex(t.Id); _boundTexture = 0; throw; }
             RasterCacheBytes += (long)t.W * t.H * 4;
@@ -439,10 +476,12 @@ void main()
         {
             if (string.IsNullOrEmpty(s) || r.W <= 0 || r.H <= 0) return;
             int w = (int)Math.Ceiling(r.W) + 3, h = (int)Math.Ceiling(r.H) + 3;
-            StringBuilder k = new StringBuilder(s.Length + 40);
-            k.Append('T').Append(st.Size.ToString("0.#")).Append(st.Bold ? 'b' : 'n').Append(st.Wrap ? 'w' : 'o').Append((int)st.Align).Append('|').Append(st.Argb).Append('|').Append(w).Append('x').Append(h).Append('|').Append(s);
-            UiRect local = new UiRect(1, 1, r.W, r.H);
-            Tex t = Raster(k.ToString(), w, h, delegate (GdiUiCanvas c) { c.Text(s, local, st); });
+            var k = new RasterKey(s, st.Size, st.Bold, st.Wrap, (int)st.Align, st.Argb, r.W, r.H, -1, 0, 0);
+            if (!TryRaster(k, out Tex t))
+            {
+                UiRect local = new UiRect(1, 1, r.W, r.H);
+                t = Raster(k, w, h, delegate (GdiUiCanvas c) { c.Text(s, local, st); });
+            }
             DrawTex(t, (float)Math.Round(r.X) - 1, (float)Math.Round(r.Y) - 1, 1f);
         }
 
@@ -450,8 +489,9 @@ void main()
         {
             if (r.W < 2 || r.H < 2) return;
             int w = (int)Math.Ceiling(r.W), h = (int)Math.Ceiling(r.H);
-            string key = "I" + (int)kind + "|" + id + "|" + grade + "|" + w + "x" + h;
-            Tex t = Raster(key, w + 2, h + 2, delegate (GdiUiCanvas c) { c.Icon(kind, id, new UiRect(1, 1, w, h), grade); });
+            var key = new RasterKey(null, 0, false, false, 0, 0, w, h, (int)kind, id, grade);
+            if (!TryRaster(key, out Tex t))
+                t = Raster(key, w + 2, h + 2, delegate (GdiUiCanvas c) { c.Icon(kind, id, new UiRect(1, 1, w, h), grade); });
             DrawTex(t, (float)Math.Round(r.X) - 1, (float)Math.Round(r.Y) - 1, 1f);
         }
 

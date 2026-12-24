@@ -112,9 +112,12 @@ namespace GameViewer.App
                 // not add another idle period after the frame has completed.
                 long due = (long)Math.Floor((now - next) / period) + 1;
                 if (due > 1) Interlocked.Add(ref _skipped, due - 1);
-                next = now + period;
+                next = GameViewer.Core.Logic.RenderWorkPolicy.NextFrameDeadline(next, now, period);
                 if (Interlocked.CompareExchange(ref _pending, 1, 0) != 0)
+                {
+                    Interlocked.Increment(ref _skipped);
                     continue;
+                }
                 Interlocked.Exchange(ref _queuedAt, now);
                 try { BeginInvoke(_frameCallback); }
                 catch (InvalidOperationException)

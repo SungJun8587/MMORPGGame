@@ -80,7 +80,7 @@ namespace GameViewer.App.Render
             Color ac = Accent(n);
             Font font = _res.Bold;
             string title = n.TitleShown;
-            float tw = g.MeasureString(n.Name, font).Width, sw = g.MeasureString(title, _res.Small).Width;
+            float tw = _res.MeasureStableText(g, n.Name, font).Width, sw = _res.MeasureStableText(g, title, _res.Small).Width;
             float w = Math.Max(70f, Math.Max(tw, sw) + 38f), h = 34f;
             // Keep the full plate and its marker above the viewport edge when the NPC is visible.
             if (sx >= 0f && sx <= v.Width && sy >= -40f && sy <= v.Height && v.Width >= w + 8f && v.Height >= 90f)

@@ -37,6 +37,37 @@ namespace GameViewer.Core.World
         public bool Moving;
         public long MoveStartMs;
 
+        // Visual-only distance: commit the old segment before replacing its endpoints.
+        // Keep a double accumulator so long sessions do not lose gait precision.
+        private double _animationTravel;
+        public void CommitAnimationTravel(long now)
+        {
+            _animationTravel = AnimationTravelAt(now);
+        }
+        public void ResetAnimationTravel() { _animationTravel = 0; }
+
+        public double AnimationTravelAt(long now)
+        {
+            if (!Moving || Speed <= 0 || !float.IsFinite(Speed)) return _animationTravel;
+            double distance = MovementDistance();
+            if (!double.IsFinite(distance)) return _animationTravel;
+            return _animationTravel + Math.Clamp(Speed * ((now - (double)MoveStartMs) / 1000.0), 0, distance);
+        }
+
+        // Never extend the actual movement or change WalkingAt (navigation/combat).
+        // A short visual grace applies only to an unfinished server move, not StopAt.
+        public bool AnimationMovingAt(long now, out double travel)
+        {
+            travel = AnimationTravelAt(now);
+            if (Dead || !Moving || Speed <= 0 || !float.IsFinite(Speed) || now < MoveStartMs) return false;
+            float distance = MovementDistance();
+            if (!float.IsFinite(distance) || distance <= 0.01f) return false;
+            double age = now - (double)MoveStartMs;
+            int graceMs = IsPlayer ? 100 : IsMonster && !IsBoss ? 80 : 0;
+            return age < distance / (double)Speed * 1000 + graceMs;
+        }
+
+
         // Public movement fields are also assigned directly by packet handlers.
         // Validate the cached endpoints on every use, not just on Move notifications.
         private float _distanceX, _distanceY, _distanceDestX, _distanceDestY, _distance;
@@ -58,6 +89,97 @@ namespace GameViewer.Core.World
         public float FaceX = 1, FaceY = 0;      // 바라보는 방향(단위벡터 아님, 길이 0이면 무시)
         public long HitFlashMs = -100000;       // 마지막 피격 시각
         public long AttackAnimMs = -100000;     // 마지막 공격 동작 시각
+        private long _basicReleaseMs = -100000, _damageFallbackMs = -100000;
+        private ulong _basicReleaseTarget, _damageFallbackTarget;
+        private bool _basicReleasePending;
+        private sealed class SkillDamageWindow
+        {
+            public ulong Target;
+            public long From, Until;
+            public uint Remaining, Projectile, Consumed;
+        }
+        private List<SkillDamageWindow> _skillDamageWindows;
+        public void ExpectSkillDamage(long from, long until, ulong target, uint hits, uint projectile = 0)
+        {
+            // Small bounded per-actor queue. Overlapping projectiles must not erase
+            // each other's expectations. A consumed projectile stays until expiry.
+            if (_skillDamageWindows == null) _skillDamageWindows = new List<SkillDamageWindow>(4);
+            SkillDamageWindow entry = projectile == 0 ? null :
+                _skillDamageWindows.Find(w => w.Projectile == projectile);
+            if (entry == null)
+            {
+                if (_skillDamageWindows.Count >= 8) _skillDamageWindows.RemoveAt(0);
+                entry = new SkillDamageWindow { Projectile = projectile };
+                _skillDamageWindows.Add(entry);
+            }
+            entry.From = from; entry.Until = until; entry.Target = target;
+            hits = Math.Min(hits, 128u);
+            entry.Remaining = hits > entry.Consumed ? hits - entry.Consumed : 0;
+        }
+        public bool ConsumeSkillDamage(long now, ulong target)
+        {
+            if (_skillDamageWindows == null) return false;
+            _skillDamageWindows.RemoveAll(w => now > w.Until);
+            SkillDamageWindow match = null;
+            foreach (SkillDamageWindow entry in _skillDamageWindows)
+            {
+                if (entry.Remaining == 0 || now < entry.From || (entry.Target != 0 && entry.Target != target)) continue;
+                if (match == null || (entry.Target != 0 && match.Target == 0)) match = entry;
+            }
+            if (match == null) return false;
+            --match.Remaining; ++match.Consumed;
+            return true;
+        }
+
+        public uint AttackVisualSequence { get; private set; }
+        public void StartAttackVisual(long now, byte kind)
+        {
+            AttackAnimMs = now; AttackKind = kind; ++AttackVisualSequence;
+        }
+
+        // Damage packets carry no attack sequence. Correlate only one damage for
+        // the same target and a short release window; unrelated attacks stay visible.
+        public void BeginBasicRelease(long now, ulong target)
+        {
+            bool alreadyShown = target != 0 && _damageFallbackTarget == target &&
+                now >= _damageFallbackMs && now - _damageFallbackMs <= 100;
+            if (!alreadyShown) StartAttackVisual(now, 0);
+            else AttackKind = 0;
+            _basicReleaseMs = now;
+            _basicReleaseTarget = target;
+            _basicReleasePending = !alreadyShown && target != 0;
+            _damageFallbackMs = -100000;
+        }
+        public bool ConsumeBasicRelease(long now, ulong target)
+        {
+            if (!_basicReleasePending || target != _basicReleaseTarget ||
+                now < _basicReleaseMs || now - _basicReleaseMs > 250) return false;
+            _basicReleasePending = false;
+            return true;
+        }
+        public uint BeginSkillRelease(long now, ulong target, uint hits)
+        {
+            bool alreadyShown = target != 0 && hits == 1 && _damageFallbackTarget == target &&
+                now >= _damageFallbackMs && now - _damageFallbackMs <= 100;
+            ResetBasicRelease();
+            if (!alreadyShown) StartAttackVisual(now, 1);
+            else AttackKind = 1;
+            return alreadyShown ? 0u : hits;
+        }
+        public void BeginDamageAttack(long now, ulong target, byte kind)
+        {
+            StartAttackVisual(now, kind);
+            _damageFallbackMs = now; _damageFallbackTarget = target;
+        }
+        public void ResetBasicRelease()
+        {
+            _basicReleasePending = false; _damageFallbackMs = -100000;
+        }
+        public void ResetAttackVisualCorrelation()
+        {
+            ResetBasicRelease();
+            _skillDamageWindows?.Clear();
+        }
         public byte AttackKind;                 // 마지막 공격의 종류: 0 근접 기본, 1 스킬, 2 원거리(발사)
         public float HitPower = 0.4f;           // 마지막 피격의 세기 0.2~1 (최대 체력 대비 피해량). 반동/번쩍임/사망 때 밀리는 거리가 이에 비례한다
         public float HitDirX, HitDirY;          // 마지막 피격의 방향(공격자 -> 피격자 단위벡터, 0이면 방향 모름)
@@ -116,7 +238,7 @@ namespace GameViewer.Core.World
 
         public void StopHere(long now)
         {
-            float x, y; PosAt(now, out x, out y); StopAt(x, y);
+            float x, y; PosAt(now, out x, out y); CommitAnimationTravel(now); StopAt(x, y);
         }
 
         public void Face(float tx, float ty, long now)

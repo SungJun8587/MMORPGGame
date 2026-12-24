@@ -172,7 +172,6 @@ namespace GameViewer.Core.World
         public event Action<long> SelfSkillResponded;
 
         private readonly Dictionary<uint, ViewEffect> _projectiles = new Dictionary<uint, ViewEffect>();
-        private readonly Dictionary<ulong, long> _lastSkillMs = new Dictionary<ulong, long>();
 
         public WorldModel(GameData data, ulong selfId)
         {
@@ -235,7 +234,7 @@ namespace GameViewer.Core.World
         {
             _bossMap.Clear(); BossMapKnown = false; BossMapZoneId = 0;
             LastCorrectMs = -100000; LastCorrectX = LastCorrectY = 0f; LastCorrectReason = default;
-            Entities.Clear(); _visualCorrections.Clear(); _departures.Clear(); _bossWarned.Clear(); PlayerNames.Clear(); PlayerRanks.Clear(); MyRank = 0; MyMerit = 0; RankKnown = false; Array.Clear(MyEquip, 0, MyEquip.Length); Array.Clear(MyEquipOwned, 0, MyEquipOwned.Length); EquipKnown = false; MyAccKind = 0; MyAccTier = 0; Array.Clear(MyAccOwned, 0, MyAccOwned.Length); AccessoryKnown = false; LastAccessoryWear = null; EquipGains.Clear(); LastEquipWear = null; LastPromote = null; Effects.Clear(); _projectiles.Clear(); _lastSkillMs.Clear(); Self = null;
+            Entities.Clear(); _visualCorrections.Clear(); _departures.Clear(); _bossWarned.Clear(); PlayerNames.Clear(); PlayerRanks.Clear(); MyRank = 0; MyMerit = 0; RankKnown = false; Array.Clear(MyEquip, 0, MyEquip.Length); Array.Clear(MyEquipOwned, 0, MyEquipOwned.Length); EquipKnown = false; MyAccKind = 0; MyAccTier = 0; Array.Clear(MyAccOwned, 0, MyAccOwned.Length); AccessoryKnown = false; LastAccessoryWear = null; EquipGains.Clear(); LastEquipWear = null; LastPromote = null; Effects.Clear(); _projectiles.Clear(); Self = null;
             Array.Clear(EnhanceLevels, 0, EnhanceLevels.Length); Array.Clear(EnhanceStreaks, 0, EnhanceStreaks.Length); EnhanceKnown = false; LastEnhanceRes = null; LastUpgradeRes = null; EnhanceSeq = 0; UpgradeSeq = 0; MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyCombatPower = 0; CombatPowerRaisedMs = 0; MyCombatPowerFrom = 0; CombatPowerDelta = 0; CombatPowerChangedMs = 0; CombatPowerDeltaMs = 0; LastPowerPreview = null; LastPowerInfo = null; ++PowerPreviewDirty; LastCombatSim = null; LastServerInfo = null; CombatSimSeq = 0; MyStats = null; MyExtendedStats = null; CombatLabels.Clear(); MyMp = 0; MyMaxMp = 0; Wallet.Clear(); MyPets = null; LastNpcGift = null; LastPetOp = 0; LastPetResult = 0; LastPetOpMs = 0; LastAdminOp = 0; LastAdminResult = 0; LastAdminValue = 0; LastAdminMs = 0; AdminSeq = 0; ShopLeft.Clear(); PackageMasks.Clear(); ShopStateKnown = false; Attendance.Clear(); Growth.Clear(); GrowthToday = 0; GrowthKnown = false; LastGrowthRes = null; GrowthSeq = 0; AttendanceToday = 0; AttendanceKnown = false; LastAttendanceRes = null; Mails.Clear(); MailNow = 0; MailVersion = 0; MailKnown = false; LastMailRes = null; MailResSeq = 0; LastMailSendResult = 0; LastMailSendId = 0; MailSendSeq = 0; QuestActive.Clear(); QuestDone.Clear(); QuestVersion = 0; QuestKnown = false; QuestNotices.Clear(); LastShopBuy = null; ShopBuySeq = 0; LastPackageRes = null; PackageSeq = 0; Pet.Reset(); _petPhasePrev = PetPhase.None; PetEnabled = false; PetAttackMs = -100000; PetLevelUpMs = -100000; PetGainMs = -100000;
             Items.Clear(); BagStep = 0; LastBagExpand = null; LastTeleport = null; ++ItemsVersion; _gainEvents.Clear(); _coinEvents.Clear(); _coinSoundGained = 0; _lastKillMs = -100000; _pickupBlock.Clear(); Toasts.Clear(); ItemFlies.Clear(); ItemsKnown = false; _itemGroup.Clear(); _itemReadyMs.Clear(); LastItemResult = 0; LastItemId = 0; LastItemMs = 0;
             SkillSlots.Clear(); SkillBookKnown = false; ShopSlot7Level = 0; ShopSlot8Level = 0; LastSkillOp = 0; LastSkillResult = 0; LastSkillOpId = 0; LastSkillOpMs = 0;
@@ -445,7 +444,7 @@ namespace GameViewer.Core.World
                         if (Self != null) Entities[SelfId] = Self;
                         PlayerNames.Clear(); PlayerRanks.Clear();
                         _visualCorrections.Clear(); _departures.Clear(); _bossWarned.Clear();
-                        _pickupBlock.Clear(); Effects.Clear(); _projectiles.Clear(); _lastSkillMs.Clear();
+                        _pickupBlock.Clear(); Effects.Clear(); _projectiles.Clear();
                     }
                     return;
                 }
@@ -865,6 +864,8 @@ namespace GameViewer.Core.World
             _departures.RemoveAll(d => d.Actor.Id == p.EntityId);
             bool firstSeen = !Entities.TryGetValue(p.EntityId, out e);
             if (firstSeen) { e = new Entity(); e.Id = p.EntityId; Entities[p.EntityId] = e; }
+            if (!firstSeen && !e.Dead && !p.Dead) e.CommitAnimationTravel(now);
+            else e.ResetAnimationTravel();
             e.Type = p.EntityType; e.TemplateId = p.TemplateId;
             e.X = p.PosX; e.Y = p.PosY; e.DestX = p.DestX; e.DestY = p.DestY; e.Speed = p.Speed;
             e.Moving = p.Moving; e.MoveStartMs = now;
@@ -937,6 +938,7 @@ namespace GameViewer.Core.World
             Entity e = Find(p.EntityId);
             if (e == null) return;
             VisualPosAt(e, now, out float oldX, out float oldY);
+            e.CommitAnimationTravel(now);
             e.X = p.StartX; e.Y = p.StartY; e.DestX = p.DestX; e.DestY = p.DestY; e.Speed = p.Speed;
             // NW14-R: stationary notifications must not turn the actor or start a walk.
             float moveDx = p.DestX - p.StartX, moveDy = p.DestY - p.StartY;
@@ -953,6 +955,7 @@ namespace GameViewer.Core.World
             Entity e = Find(p.EntityId);
             if (e == null) return;
             VisualPosAt(e, now, out float oldX, out float oldY);
+            e.CommitAnimationTravel(now);
             e.StopAt(p.PosX, p.PosY);
             e.MoveStartMs = now;
             SetVisualCorrection(e, now, oldX, oldY);
@@ -970,7 +973,12 @@ namespace GameViewer.Core.World
                 AddLog(now, 1, FormattableString.Invariant($"Teleport: ({x:F2},{y:F2}) -> ({p.PosX:F2},{p.PosY:F2})"));
             }
             LastCorrectX = p.PosX; LastCorrectY = p.PosY; LastCorrectMs = now; LastCorrectReason = p.Reason;
-            if (Self != null) { Self.StopAt(p.PosX, p.PosY); Self.MoveStartMs = now; }
+            if (Self != null)
+            {
+                if (p.Reason == CorrectPosReason.Teleported) Self.ResetAnimationTravel();
+                else Self.CommitAnimationTravel(now);
+                Self.StopAt(p.PosX, p.PosY); Self.MoveStartMs = now;
+            }
             AddLog(now, 1, "위치 보정: " + p.Reason);
         }
 
@@ -1029,16 +1037,15 @@ namespace GameViewer.Core.World
             if (attacker != null && target != null)
             {
                 attacker.FaceAim(tx, ty, now);
-                long lastSkill;
-                bool fromSkill = _lastSkillMs.TryGetValue(p.AttackerId, out lastSkill) && now - lastSkill < 400;
-                // 스킬의 동작은 시전/발사 알림 때 이미 시작했다. 적중 알림(투사체는 한참 뒤)으로 다시 시작하지 않는다.
-                if (!fromSkill) attacker.AttackAnimMs = now;
+                bool released = attacker.ConsumeBasicRelease(now, p.TargetId);
+                // A release/impact can account for damage without restarting the attack.
+                bool fromSkill = !released && attacker.ConsumeSkillDamage(now, p.TargetId);
                 if (!fromSkill)
                 {
                     float ax, ay; attacker.PosAt(now, out ax, out ay);
                     float dx = tx - ax, dy = ty - ay;
                     bool ranged = dx * dx + dy * dy > 4.0f * 4.0f;
-                    attacker.AttackKind = (byte)(ranged ? 2 : 0);
+                    if (!released) attacker.BeginDamageAttack(now, p.TargetId, (byte)(ranged ? 2 : 0));
                     ViewEffect t = NewFx(ranged ? EffectKind.Tracer : EffectKind.Slash, now, ranged ? 260 : 320, tx, ty);
                     t.EntityId = p.AttackerId;
                 }
@@ -1060,6 +1067,7 @@ namespace GameViewer.Core.World
             Entity e = Find(p.EntityId);
             if (e == null) return;
             float x, y; e.PosAt(now, out x, out y);
+            e.ResetAnimationTravel(); e.ResetAttackVisualCorrelation();
             e.StopAt(x, y);
             ++TotalDeaths;
             _visualCorrections.Remove(e.Id);
@@ -1085,6 +1093,8 @@ namespace GameViewer.Core.World
             if (e == null) return;
             if (!float.IsFinite(p.PosX) || !float.IsFinite(p.PosY)) { ++MalformedPacketCount; return; }
             _visualCorrections.Remove(e.Id);
+            e.ResetAnimationTravel(); e.ResetAttackVisualCorrelation();
+            e.AttackAnimMs = e.HitFlashMs = -100000;
             e.StopAt(p.PosX, p.PosY); e.MoveStartMs = now;
             ++TotalRespawns;
             e.Hp = p.Hp; e.MaxHp = p.MaxHp; e.Dead = false; e.DeadAtMs = 0; e.DeathObserved = false; e.GhostHp = e.Hp;
@@ -1157,14 +1167,14 @@ namespace GameViewer.Core.World
             if (p.SkillId >= BasicAttackSkillIdBase)
             {
                 // 예비 동작이 끝나고 기본 공격이 들어가는 순간. 스킬 연출(베기 궤적 등)은 없고 몬스터의 기본 공격 동작만 시작한다.
-                if (c != null) { EndCast(c); c.AttackAnimMs = now; c.AttackKind = 0; c.FaceAim(p.X, p.Y, now); }
+                if (c != null) { ulong target = p.TargetId != 0 ? p.TargetId : c.CastTargetId; EndCast(c); c.BeginBasicRelease(now, target); c.FaceAim(p.X, p.Y, now); }
                 return;
             }
-            _lastSkillMs[p.CasterId] = now;
             if (c != null)
             {
                 EndCast(c);
-                c.AttackAnimMs = now; c.AttackKind = 1;
+                uint remainingHits = c.BeginSkillRelease(now, p.TargetId, p.HitCount);
+                c.ExpectSkillDamage(now, now + 400, p.HitCount > 1 ? 0 : p.TargetId, remainingHits);
                 c.FaceAim(p.X, p.Y, now);
             }
             SkillRow sk = Data.Skill(p.SkillId);
@@ -1218,8 +1228,13 @@ namespace GameViewer.Core.World
         private void OnProjectile(ZcProjectileNotify p, long now)
         {
             Entity c = Find(p.CasterId);
-            _lastSkillMs[p.CasterId] = now;
-            if (c != null) { EndCast(c); c.AttackAnimMs = now; c.AttackKind = 2; c.FaceAim(p.X1, p.Y1, now); }
+            if (c != null)
+            {
+                EndCast(c); c.ResetBasicRelease(); c.StartAttackVisual(now, 2); c.FaceAim(p.X1, p.Y1, now);
+                // Only correlate damage near expected arrival, not every hit during flight.
+                long arrival = now + (long)p.FlightMs;
+                c.ExpectSkillDamage(Math.Max(now, arrival - 150), arrival + 400, p.TargetId, 1, p.ProjectileId);
+            }
             ViewEffect fx = NewFx(EffectKind.Projectile, now, (int)p.FlightMs + 600, p.X0, p.Y0);
             fx.X2 = p.X1; fx.Y2 = p.Y1; fx.EntityId = p.CasterId; fx.TargetId = p.TargetId;
             fx.SkillId = p.SkillId; fx.ProjectileId = p.ProjectileId; fx.Value = (int)p.FlightMs;
@@ -1234,7 +1249,9 @@ namespace GameViewer.Core.World
         {
             ViewEffect pr;
             if (_projectiles.TryGetValue(p.ProjectileId, out pr)) { pr.DurMs = 0; _projectiles.Remove(p.ProjectileId); }
-            _lastSkillMs[p.CasterId] = now;
+            Entity caster = Find(p.CasterId);
+            if (caster != null)
+                caster.ExpectSkillDamage(now, now + 400, p.HitCount > 1 || pr == null ? 0 : pr.TargetId, p.HitCount, p.ProjectileId);
             SkillRow sk = Data.Skill(p.SkillId);
             SkillFxInfo fxi = SkillFxTable.For(Data, p.SkillId);
             if (sk != null && sk.IsBurst)

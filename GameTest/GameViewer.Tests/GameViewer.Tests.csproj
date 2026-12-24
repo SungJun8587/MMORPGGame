@@ -19,7 +19,7 @@
 
   <ItemGroup>
     <!-- 3D 숲의 순수 계산부만 가져온다(GL/GDI+ 를 쓰는 Gl, GlContext, ForestRenderer, ForestBackdrop 은 제외) -->
-    <Compile Include="..\..\GameViewer\App\Forest\*.cs" Exclude="..\..\GameViewer\App\Forest\GlSpriteBatch.cs;..\..\GameViewer\App\Forest\ZoneGl.cs;..\..\GameViewer\App\Forest\ForestRenderer.cs;..\..\GameViewer\App\Forest\ForestBackdrop.cs;..\..\GameViewer\App\Forest\MonsterGl.cs;..\..\GameViewer\App\Forest\MonsterGl.*.cs;..\..\GameViewer\App\Forest\PandaMeshTexture.cs;..\..\GameViewer\App\Forest\GlUiCanvas.cs" Link="Forest\%(Filename)%(Extension)" />
+    <Compile Include="..\..\GameViewer\App\Forest\*.cs" Exclude="..\..\GameViewer\App\Forest\GlSpriteBatch.cs;..\..\GameViewer\App\Forest\ZoneGl.cs;..\..\GameViewer\App\Forest\ForestRenderer.cs;..\..\GameViewer\App\Forest\ForestBackdrop.cs;..\..\GameViewer\App\Forest\MonsterGl.cs;..\..\GameViewer\App\Forest\MonsterGl.*.cs;..\..\GameViewer\App\Forest\PandaMeshTexture.cs;..\..\GameViewer\App\Forest\GlUiCanvas.cs;..\..\GameViewer\App\Forest\SharedActorFence.cs" Link="Forest\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
