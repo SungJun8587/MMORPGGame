@@ -8,13 +8,26 @@ namespace GameViewer.App.Forest
     internal static partial class MonsterGl
     {
         private const uint PackBuffer = 0x88EB, StreamRead = 0x88E1;
-        private sealed class AsyncSlot { public uint Buffer; public IntPtr Fence; public Inst Owner; public int Cell; public int Capacity; public long Stamp; public long TimeoutFrame = long.MinValue; }
-        private static readonly AsyncSlot[] AsyncSlots = { new AsyncSlot(), new AsyncSlot(), new AsyncSlot(), new AsyncSlot() };
+        private sealed class AsyncSlot
+        {
+            public uint Buffer; public IntPtr Fence; public Inst Owner;
+            public int Cell, Capacity; public long Stamp;
+            public long TimeoutFrame = long.MinValue;
+            public int CapacityLimit = MaxCell * MaxCell * 4;
+        }
+        // Two small overflow slots address bursts of distant idle actors without
+        // duplicating the large hero-sized storage (at most 512 KiB extra).
+        private static readonly AsyncSlot[] AsyncSlots = {
+            new AsyncSlot(), new AsyncSlot(), new AsyncSlot(), new AsyncSlot(),
+            new AsyncSlot { CapacityLimit = 256 * 256 * 4 },
+            new AsyncSlot { CapacityLimit = 256 * 256 * 4 }
+        };
         private static Inst _asyncOwner;
         private static long _asyncStamp;
         private static bool _asyncSubmitted, _asyncChecked, _asyncAvailable;
         public static long AsyncReadbackSubmits { get; private set; }
         public static long AsyncReadbackCompletes { get; private set; }
+        public static long AsyncReadbackAbandoned { get; private set; }
         public static long AsyncReadbackFallbacks { get; private set; }
         public static long AsyncPboReallocations { get; private set; }
         public static long AsyncPboBytes { get { long n = 0; foreach (var s in AsyncSlots) n += s.Capacity; return n; } }
@@ -87,7 +100,7 @@ namespace GameViewer.App.Forest
                 {
                     if (s.Fence == IntPtr.Zero) continue;
                     if (s.Owner != null && (now < s.Stamp || now - s.Stamp >= 250))
-                        s.Owner = null;
+                        { s.Owner = null; ++AsyncReadbackAbandoned; }
                     if (s.Owner != null) continue;
                     if (!current) { _ctx.EnsureCurrent(); current = true; }
                     uint r = PollFence(s);
@@ -97,7 +110,7 @@ namespace GameViewer.App.Forest
             }
             catch (Exception ex) { DisableAsync(ex); }
         }
-        private static bool DeferIdleReadback()
+        private static bool DeferIdleReadback(int cell)
         {
             if (!GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableAsyncMonsterReadback) return false;
             try
@@ -106,6 +119,7 @@ namespace GameViewer.App.Forest
                 if (!AsyncReady()) return false;
                 foreach (var s in AsyncSlots)
                 {
+                    if ((long)cell * cell * 4 > s.CapacityLimit) continue;
                     if (s.Fence == IntPtr.Zero) return false;
                     if (s.Owner != null) continue;
                     uint r = PollFence(s);
@@ -132,7 +146,7 @@ namespace GameViewer.App.Forest
                         uint r = PollFence(s); if (r == 0x911D) throw new InvalidOperationException("Fence wait failed");
                         if (r == 0x911A || r == 0x911C) ClearSlot(s);
                     }
-                    if (s.Fence != IntPtr.Zero) continue;
+                    if (s.Fence != IntPtr.Zero || bytes > s.CapacityLimit) continue;
                     if (GameViewer.Core.Logic.RenderWorkPolicy.PreferPboSlot(s.Capacity, best?.Capacity ?? -1, bytes)) best = s;
                 }
                 if (best != null) {
@@ -142,7 +156,7 @@ namespace GameViewer.App.Forest
                     _bind(PackBuffer, s.Buffer);
                     try {
                         if (s.Capacity < bytes) {
-                            int capacity = GameViewer.Core.Logic.RenderWorkPolicy.PboCapacity(bytes, MaxCell * MaxCell * 4);
+                            int capacity = GameViewer.Core.Logic.RenderWorkPolicy.PboCapacity(bytes, s.CapacityLimit);
                             if (capacity == 0) throw new InvalidOperationException("PBO capacity out of range");
                             _data(PackBuffer, (IntPtr)capacity, IntPtr.Zero, StreamRead);
                             if (Gl.GetError() != 0) throw new InvalidOperationException("PBO storage allocation failed");
@@ -166,7 +180,7 @@ namespace GameViewer.App.Forest
             try {
                 foreach (var s in AsyncSlots) {
                     if (s.Owner != owner) continue;
-                    if (!GameViewer.Core.Logic.RenderWorkPolicy.AcceptIdleReadback(compatible, s.Cell == cell, now, s.Stamp, owner.Stamp, GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableAsyncMonsterReadback, maximumAgeMs)) { s.Owner = null; return false; }
+                    if (!GameViewer.Core.Logic.RenderWorkPolicy.AcceptIdleReadback(compatible, s.Cell == cell, now, s.Stamp, owner.Stamp, GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableAsyncMonsterReadback, maximumAgeMs)) { s.Owner = null; ++AsyncReadbackAbandoned; return false; }
                     _ctx.EnsureCurrent();
                     uint r = PollFence(s);
                     if (r == 0x911B) return true;
@@ -217,7 +231,7 @@ namespace GameViewer.App.Forest
             }
             finally { dst.UnlockBits(bd); GameViewer.App.Render.GfxImages.Touch(dst); }
         }
-        private static void ForgetAsync(Inst owner) { foreach (var s in AsyncSlots) if (s.Owner == owner) s.Owner = null; }
+        private static void ForgetAsync(Inst owner) { foreach (var s in AsyncSlots) if (s.Owner == owner) { s.Owner = null; ++AsyncReadbackAbandoned; } }
         private static void ReleaseAsync()
         {
             foreach (var s in AsyncSlots) { ClearSlot(s); if (s.Buffer != 0) { _delete(1, ref s.Buffer); s.Buffer = 0; } s.Capacity = 0; }

@@ -268,26 +268,38 @@ namespace GameViewer.App.Render
                 now - e.AttackAnimMs > 2000 && now - e.HitFlashMs > 1000 &&
                 !e.AnimationMovingAt(now, out _) && MonsterGl.CanDraw(spec))
                 return true;
-            bool direct = false;
+            bool direct = false, attempted = false;
+            var measure = (g as GdiGfx)?.ActorCostSample;
+            long resolveRequests = MonsterGl.DirectActorResolveRequests;
+            long costStart = measure != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             bool springHero = e.IsPlayer && !e.IsMonster && ZoneTheme.CurrentZoneId == 1 && !hurt;
             Func<uint, int, bool> tryDirect = null;
-            if (g is GdiGfx gd && gd.CanConsumePrefix && gd.DirectActorConsumer != null && gd.PrefixAvailable?.Invoke() == true &&
-                Alpha == 1f && !springHero && ShadowStyle.ActorTint == null && !e.Dead && !hurt && !e.Casting)
+            if (g is GdiGfx gd && gd.CanConsumePrefix && gd.DirectActorConsumer != null)
             {
+                bool poseEligible = Alpha == 1f && !e.Dead && !hurt && !e.Casting;
+                gd.ActorCandidate?.Invoke(poseEligible);
+                if (poseEligible && gd.ActorPrefixAvailable?.Invoke() == true)
+                {
                 int plannedCell = (int)Math.Ceiling(MonsterCamera.CellWorld(look.H) * renderScale);
                 plannedCell = Math.Clamp((plannedCell + 15) & ~15, 64, MonsterGl.ResolveTextureSide);
                 var transform = gd.GetTransformElements();
+                var style = ActorGpuStyle.Capture(springHero, gd.InterpolationMode);
+                var dest = style.Destination(new RectangleF(left, top, cw, cw));
+                var screenDest = dest; screenDest.Offset(transform[4], transform[5]);
                 if (transform[0] == 1f && transform[1] == 0f && transform[2] == 0f && transform[3] == 1f &&
-                    RenderWorkPolicy.DirectActorPixelMatch(left + transform[4], top + transform[5], cw, cw, plannedCell))
-                    tryDirect = (texture, cell) => direct = gd.DirectActorConsumer(texture, cell, new RectangleF(left, top, cw, cw));
+                    style.Matches(screenDest, plannedCell))
+                    tryDirect = (texture, cell) => { attempted = true; return direct = gd.DirectActorConsumer(texture, cell, dest, style); };
+                else gd.DirectActorGeometryRejected?.Invoke();
+                }
             }
             Bitmap bmp = MonsterGl.Frame(e, spec, look.H, renderScale, now, hurt, !e.IsMonster && e.Id == LocalHeroId ? WeaponEnhance : 0, !e.IsMonster && e.Id == LocalHeroId ? WeaponTier : 0,
                 e.IsMonster && e.Id != v.SelectedId && e.Id != v.HoverId,
                 e.IsPlayer && !e.IsMonster && e.Id != LocalHeroId && e.Id != v.SelectedId && e.Id != v.HoverId, tryDirect);
-            if (direct) return true;
-            if (bmp == null) return false;
-            Blit(g, bmp, left, top, cw, cw, e.IsPlayer && !e.IsMonster && ZoneTheme.CurrentZoneId == 1 && !hurt);
-            return true;
+            if (!direct && bmp != null)
+                Blit(g, bmp, left, top, cw, cw, springHero);
+            if (measure != null && (attempted || bmp != null))
+                measure(attempted || MonsterGl.DirectActorResolveRequests != resolveRequests, (System.Diagnostics.Stopwatch.GetTimestamp()-costStart)*1000.0/System.Diagnostics.Stopwatch.Frequency);
+            return direct || bmp != null;
         }
 
         /// <summary>

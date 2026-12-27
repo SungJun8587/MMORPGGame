@@ -1,0 +1,11 @@
+{
+  "host": "127.0.0.1",
+  "port": 6379,
+  "database": 0,
+  "refreshSeconds": 5,
+  "keys": [
+    "server:account:01",
+    "server:gateway:01",
+    "server:zone:01"
+  ]
+}

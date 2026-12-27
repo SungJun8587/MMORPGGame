@@ -17,6 +17,7 @@ namespace GameViewer.App
         private readonly ManualResetEvent _stop = new ManualResetEvent(false);
         // UC08CD25: wake the pacer as soon as a slow UI frame finishes.
         private readonly AutoResetEvent _frameCompleted = new AutoResetEvent(false);
+        private readonly AutoResetEvent _pacingChanged = new AutoResetEvent(false);
         private Thread _frameThread;
         private int _pending;
         private int _targetFps;
@@ -68,7 +69,7 @@ namespace GameViewer.App
                 _frameThread.Start();
             };
             Activated += delegate { _canvas.Invalidate(); };
-            Resize += delegate { Volatile.Write(ref _minimized, WindowState == FormWindowState.Minimized ? 1 : 0); _canvas.ObserveRenderState(); if (WindowState != FormWindowState.Minimized) _canvas.Invalidate(); };
+            Resize += delegate { int minimized = WindowState == FormWindowState.Minimized ? 1 : 0; if (Interlocked.Exchange(ref _minimized, minimized) != minimized && !_stopped) _pacingChanged.Set(); _canvas.ObserveRenderState(); if (WindowState != FormWindowState.Minimized) _canvas.Invalidate(); };
         }
 
         [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint ms);
@@ -82,7 +83,8 @@ namespace GameViewer.App
         {
             double period = 0;
             double next = Stopwatch.GetTimestamp();
-            WaitHandle[] waits = { _stop, _frameCompleted };
+            WaitHandle[] waits = { _stop, _frameCompleted, _pacingChanged };
+            WaitHandle[] pacingWaits = { _stop, _pacingChanged };
             while (!_stop.WaitOne(0))
             {
                 // Never queue a second frame while the UI thread is painting.
@@ -90,7 +92,7 @@ namespace GameViewer.App
                 // deadlines while the UI thread is busy.
                 if (Volatile.Read(ref _pending) != 0)
                 {
-                    if (WaitHandle.WaitAny(waits, 50) == 0) break;
+                    if (WaitHandle.WaitAny(waits) == 0) break;
                     continue;
                 }
 
@@ -100,11 +102,8 @@ namespace GameViewer.App
                 if (now < next)
                 {
                     double remainingMs = (next - now) * 1000.0 / Stopwatch.Frequency;
-                    if (remainingMs >= 1.5)
-                    {
-                        if (_stop.WaitOne(Math.Max(1, (int)Math.Floor(remainingMs - 0.5)))) break;
-                    }
-                    else Thread.Yield();
+                    int waitMs = Math.Max(1, (int)Math.Floor(remainingMs - 0.5));
+                    if (WaitHandle.WaitAny(pacingWaits, waitMs) == 0) break;
                     continue;
                 }
 
@@ -148,7 +147,8 @@ namespace GameViewer.App
             bool visible = WindowState != FormWindowState.Minimized && _canvas.Visible && _canvas.IsHandleCreated;
             if (visible)
             {
-                _canvas.Invalidate();
+                // Tick already invalidates on every normal/exception path.
+                // Update consumes the one pending invalid region without a second request.
                 _canvas.Update();
             }
             long end = Stopwatch.GetTimestamp();
@@ -173,6 +173,7 @@ namespace GameViewer.App
                 _frameThread?.Join(); // Worker only posts asynchronously; it never waits for the UI.
                 _stop.Dispose();
                 _frameCompleted.Dispose();
+                _pacingChanged.Dispose();
                 if (_periodRaised) { try { timeEndPeriod(1); } catch (Exception) { } }
             }
             base.Dispose(disposing);

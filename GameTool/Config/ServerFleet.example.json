@@ -1,0 +1,34 @@
+{
+  "servers": [
+    {
+      "name": "Account-Windows",
+      "os": "windows",
+      "host": "192.0.2.10",
+      "user": "deploy",
+      "port": 22,
+      "localPackageDirectory": "DeployPackages/AccountServer",
+      "remoteDirectory": "C:\\GameServers\\AccountServer",
+      "remoteUploadFile": "/C:/GameDeploy/account.zip",
+      "remoteArchiveFile": "C:\\GameDeploy\\account.zip",
+      "executable": "Game.AccountServer.exe",
+      "arguments": "",
+      "taskName": "AccountServer",
+      "readinessUrl": ""
+    },
+    {
+      "name": "Account-Linux",
+      "os": "linux",
+      "host": "192.0.2.11",
+      "user": "deploy",
+      "port": 22,
+      "localPackageDirectory": "DeployPackages/AccountServer-linux",
+      "remoteDirectory": "/home/deploy/gameservers/account",
+      "remoteUploadFile": "/home/deploy/deploy/account.zip",
+      "remoteArchiveFile": "/home/deploy/deploy/account.zip",
+      "executable": "Game.AccountServer",
+      "arguments": "",
+      "taskName": "AccountServer",
+      "readinessUrl": ""
+    }
+  ]
+}

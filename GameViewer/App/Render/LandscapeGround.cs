@@ -197,6 +197,7 @@ namespace GameViewer.App.Render
         private long lastUpdateTick;
         private double updateIntervalMs = 16.7;
         private int slowFrames;
+        private long nextSlowDirectionalDecode;
         public void Update(ViewState v,bool firstFrame, bool warming = false) {
             var cfg = GameViewer.Core.Config.EngineConfig.Current.Graphics;
             long budget = Math.Clamp(cfg.LandscapeCacheMiB, 96, 768) * 1048576L;
@@ -249,26 +250,48 @@ namespace GameViewer.App.Render
             // Round-robin visible requests so early layers cannot monopolize slots.
             // Fill spare slots even when only one visible layer has work.
             // Stop after a full round without a new pending request.
-            int idleVisits = 0;
-            for (int i = 0; i < layers.Count * limit && busy < limit && idleVisits < layers.Count; ++i) {
-                var l = layers[visibleCursor]; visibleCursor = (visibleCursor + 1) % layers.Count;
-                int before = l.PendingCount;
-                l.Update(v, false, true);
-                int delta = l.PendingCount - before;
-                busy += delta;
-                idleVisits = delta > 0 ? 0 : idleVisits + 1;
+            // During hidden loading, prioritize missing coverage across layers
+            // before full-resolution promotions on layers already present.
+            // A second pass can use otherwise idle slots; never raise configured concurrency.
+            int phases = warming ? 2 : 1;
+            for (int phase = 0; phase < phases && busy < limit; ++phase)
+            {
+                int idleVisits = 0;
+                for (int i = 0; i < layers.Count * limit && busy < limit && idleVisits < layers.Count; ++i) {
+                    var l = layers[visibleCursor]; visibleCursor = (visibleCursor + 1) % layers.Count;
+                    if (warming && phase == 0 && l.VisibleReady) { ++idleVisits; continue; }
+                    int before = l.PendingCount;
+                    l.Update(v, false, true);
+                    int delta = l.PendingCount - before;
+                    busy += delta;
+                    idleVisits = delta > 0 ? 0 : idleVisits + 1;
+                }
             }
             lastUpdateWorkMs = (System.Diagnostics.Stopwatch.GetTimestamp() - tick) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-            if (warming || firstFrame || maintenanceLevel != 0 || lastUpdateWorkMs > 3 || !layers.TrueForAll(l => l.VisibleFullReady) || slowFrames > 0 || updateIntervalMs > 40 || previewBytes > previewBudget || bytes + System.Linq.Enumerable.Sum(layers,l=>l.PendingFullBytes) >= budget) return;
+            if (warming || firstFrame || lastUpdateWorkMs > 3 || !layers.TrueForAll(l => l.VisibleFullReady) ||
+                previewBytes > previewBudget || bytes + System.Linq.Enumerable.Sum(layers,l=>l.PendingFullBytes) >= budget) return;
+            bool slowPrefetch = maintenanceLevel != 0 || slowFrames > 0 || updateIntervalMs > 40;
+            if (slowPrefetch && (tick < nextSlowDirectionalDecode || busy >= limit - 1)) return;
+            if (slowPrefetch) nextSlowDirectionalDecode = tick + System.Diagnostics.Stopwatch.Frequency / 4;
             // Reserve a slot for a newly visible chunk; single-worker mode stays demand-only.
             int prefetchLimit = limit - 1;
-            for (int i=0;i<layers.Count && busy<prefetchLimit;i++) {
+            long remaining = budget - System.Linq.Enumerable.Sum(layers, x => x.Bytes + x.PendingFullBytes);
+            long previewRemaining = previewBudget - System.Linq.Enumerable.Sum(layers, x => x.PreviewBytes + x.PendingPreviewUpperBytes);
+            long prefetchStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            for (int i=0;i<layers.Count && busy<prefetchLimit && remaining>0;i++) {
+                // Do not spend the next visible-frame budget scanning optional work.
+                if ((System.Diagnostics.Stopwatch.GetTimestamp() - prefetchStart) * 1000.0 /
+                    System.Diagnostics.Stopwatch.Frequency >= (slowPrefetch ? 0.75 : 1.5)) break;
                 var l=layers[cursor]; cursor=(cursor+1)%layers.Count;
                 int before = l.PendingCount;
-                long remaining = budget - System.Linq.Enumerable.Sum(layers, x => x.Bytes + x.PendingFullBytes);
-                if (remaining <= 0) break;
-                long previewRemaining = previewBudget - System.Linq.Enumerable.Sum(layers, x => x.PreviewBytes + x.PendingPreviewUpperBytes);
-                l.Update(v,false, prefetchBudget: remaining, prefetchPreviewBudget: previewRemaining); busy += l.PendingCount - before;
+                long fullBefore = l.Bytes + l.PendingFullBytes;
+                long previewBefore = l.PreviewBytes + l.PendingPreviewUpperBytes;
+                l.Update(v,false, prefetchBudget: remaining, prefetchPreviewBudget: previewRemaining, directionalOnly: slowPrefetch);
+                remaining -= l.Bytes + l.PendingFullBytes - fullBefore;
+                previewRemaining -= l.PreviewBytes + l.PendingPreviewUpperBytes - previewBefore;
+                int added = l.PendingCount - before;
+                busy += added;
+                if (slowPrefetch && added > 0) break;
             }
         }
         // RQ04C: only a proven opaque, currently drawable full chunk can hide base terrain.
@@ -555,7 +578,7 @@ namespace GameViewer.App.Render
         internal LandscapeChunkCatalog OpenUnifiedCatalog()
             => LandscapeChunkCatalog.OpenPng(_dir, 3, ApplyOuterBlend);
         private bool TerminalFailure(int k) => _failed.TryGetValue(k, out long retry) && retry == long.MaxValue;
-        public void Update(ViewState v, bool firstFrame, bool visibleOnly = false, float elapsedSeconds = 1f / 60f, long prefetchBudget = long.MaxValue, long prefetchPreviewBudget = long.MaxValue, int completionAllowance = int.MaxValue, bool allowMultipleCompletions = false)
+        public void Update(ViewState v, bool firstFrame, bool visibleOnly = false, float elapsedSeconds = 1f / 60f, long prefetchBudget = long.MaxValue, long prefetchPreviewBudget = long.MaxValue, int completionAllowance = int.MaxValue, bool allowMultipleCompletions = false, bool directionalOnly = false)
         {
             if (_disposed) return;
             if (firstFrame) UpdateLodPreference(v, elapsedSeconds);
@@ -657,6 +680,12 @@ namespace GameViewer.App.Render
             if (firstFrame) _prefetchView = loadView;
             else loadView = _prefetchView;
             if (visibleOnly) loadView = view;
+            if (directionalOnly)
+            {
+                if (_prefetchOffsetX == 0f && _prefetchOffsetY == 0f) return;
+                var projected = view; projected.Offset(_prefetchOffsetX, _prefetchOffsetY);
+                loadView = RectangleF.Union(view, projected);
+            }
             if(firstFrame || !loadView.IntersectsWith(_regionBounds)) return;
             int nearest = -1;
             float bestDistance = float.MaxValue;
@@ -671,6 +700,7 @@ namespace GameViewer.App.Render
                 float dx = bounds.Left + bounds.Width * 0.5f - centerX;
                 float dy = bounds.Top + bounds.Height * 0.5f - centerY;
                 bool visible = view.IntersectsWith(bounds);
+                if (directionalOnly && (visible || dx * _prefetchOffsetX + dy * _prefetchOffsetY <= 0f)) continue;
                 if (!visible) {
                     dx -= _prefetchOffsetX;
                     dy -= _prefetchOffsetY;
@@ -1007,6 +1037,7 @@ namespace GameViewer.App.Render
                 var swept = RectangleF.Union(drawView, ahead);
                 Bitmap candidate = null;
                 float bestDistance = float.PositiveInfinity;
+                bool bestInAhead = false;
                 float cx = ahead.Left + ahead.Width * .5f, cy = ahead.Top + ahead.Height * .5f;
                 long budget = Math.Clamp(GameViewer.Core.Config.EngineConfig.Current.Graphics.GpuGroundUploadBudgetMiB, 4, 64) * 1048576L;
                 foreach (int key in loadCandidates.Get(swept, _bounds))
@@ -1026,7 +1057,9 @@ namespace GameViewer.App.Render
                         (r.Top + r.Height * .5f - drawView.Top - drawView.Height * .5f) * _prefetchOffsetY;
                     if (forward <= 0) continue;
                     float distance = dx * dx + dy * dy;
-                    if (distance < bestDistance) { candidate = image; bestDistance = distance; }
+                    bool inAhead = ahead.IntersectsWith(r);
+                    if ((inAhead && !bestInAhead) || (inAhead == bestInAhead && distance < bestDistance))
+                    { candidate = image; bestDistance = distance; bestInAhead = inAhead; }
                 }
                 if (candidate != null) aheadGpu.PrepareOptional(candidate, true, directional: true);
             }

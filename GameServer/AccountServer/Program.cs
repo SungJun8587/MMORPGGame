@@ -6,7 +6,25 @@ using Game.Persistence;
 using Game.Persistence.MySql;
 using Game.ZoneCommon;
 
+// Prefer the source-tree AccountServer configuration when running from the repository.
+// For deployed builds, use the appsettings.json copied beside the executable.
+// The explicit source path avoids depending on the process working directory.
+string? sourceAccountSettings = null;
+var directory = new DirectoryInfo(AppContext.BaseDirectory);
+while (directory is not null)
+{
+    string candidate = Path.Combine(directory.FullName, "AccountServer", "appsettings.json");
+    if (File.Exists(candidate) && File.Exists(Path.Combine(directory.FullName, "Directory.Build.props")))
+    {
+        sourceAccountSettings = candidate;
+        break;
+    }
+    directory = directory.Parent;
+}
 var builder = WebApplication.CreateBuilder(args);
+if (sourceAccountSettings is not null)
+    builder.Configuration.AddJsonFile(sourceAccountSettings, optional: false, reloadOnChange: false);
+
 string Required(string key) => builder.Configuration[key] is string value && !string.IsNullOrWhiteSpace(value) ? value : throw new InvalidOperationException($"Missing {key}");
 string secret = Required("Account:AuthSecret");
 string gatewayKey = Required("Account:GatewayKey");
@@ -113,11 +131,50 @@ for (int i = 0; i < args.Length; i++)
     else if (args[i] == option && i + 1 < args.Length)
         shutdownStatusPath = args[++i];
 }
+string? stopRequestPath = null;
+for (int i = 0; i < args.Length; i++)
+{
+    const string option = "--shutdown-request-file";
+    if (args[i].StartsWith(option + "=", StringComparison.Ordinal))
+        stopRequestPath = args[i][(option.Length + 1)..].Trim('"');
+    else if (args[i] == option && i + 1 < args.Length)
+        stopRequestPath = args[++i];
+}
+using var stopMonitorCancellation = new CancellationTokenSource();
+Task? stopMonitor = null;
+if (!string.IsNullOrWhiteSpace(stopRequestPath))
+{
+    string requestFile = Path.GetFullPath(stopRequestPath);
+    if (File.Exists(requestFile)) File.Delete(requestFile);
+    stopMonitor = Task.Run(async () =>
+    {
+        while (!stopMonitorCancellation.IsCancellationRequested)
+        {
+            if (File.Exists(requestFile))
+            {
+                try { File.Delete(requestFile); } catch (IOException) { }
+                app.Lifetime.StopApplication();
+                return;
+            }
+            try { await Task.Delay(150, stopMonitorCancellation.Token); }
+            catch (OperationCanceledException) { return; }
+        }
+    });
+}
 var shutdownRequested = false;
 var shutdownCompleted = false;
 app.Lifetime.ApplicationStopping.Register(() => shutdownRequested = true);
 app.Lifetime.ApplicationStopped.Register(() => shutdownCompleted = true);
+Game.ServerMonitoring.ServerTtlHeartbeat? ttlHeartbeat = null;
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    try { ttlHeartbeat = Game.ServerMonitoring.ServerTtlHeartbeat.Start("account", "01"); }
+    catch (Exception ex) { Console.Error.WriteLine("[Heartbeat] Account startup: " + ex.Message); }
+});
+app.Lifetime.ApplicationStopping.Register(() => ttlHeartbeat?.Dispose());
 app.Run();
+stopMonitorCancellation.Cancel();
+if (stopMonitor is not null) stopMonitor.GetAwaiter().GetResult();
 if (!string.IsNullOrWhiteSpace(shutdownStatusPath) && shutdownRequested && shutdownCompleted)
 {
     try

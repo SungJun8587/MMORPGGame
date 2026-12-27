@@ -30,6 +30,7 @@ namespace GameViewer.App.Forest
             ?? throw new InvalidOperationException("Current GL context required");
         private Fence fence; private Wait wait; private DeleteSync delete; private SubData subData;
         private bool checkedApi, disabled;
+        internal bool Disabled => disabled;
         internal long Uploads { get; private set; }
         internal long Busy { get; private set; }
         internal long Failures { get; private set; }
@@ -91,7 +92,8 @@ namespace GameViewer.App.Forest
                 else Gl.TexSubImage2D(Gl.TEXTURE_2D, 0, 0, 0, width, height, Gl.BGRA, Gl.UNSIGNED_BYTE, IntPtr.Zero);
                 if (Gl.GetError() != 0) throw new InvalidOperationException("Unpack texture upload failed");
                 best.Sync = fence(0x9117, 0);
-                if (best.Sync == IntPtr.Zero || Gl.GetError() != 0) throw new InvalidOperationException("Unpack fence creation failed");
+                uint fenceError = Gl.GetError();
+                if (best.Sync == IntPtr.Zero || fenceError != 0) throw new InvalidOperationException("Unpack fence creation failed");
                 Flush(); ++Uploads;
                 return true;
             }

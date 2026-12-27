@@ -38,7 +38,7 @@ public sealed partial class EditorWindow
             switch (i) {
                 case 0: Save(); break;
                 case 1: case 2:
-                    if (i == 1 ? _history.Undo() : _history.Redo()) { _dirtyFile = _history.IsDirty; _sortedStale = true; _selection.RemoveAll(o => !_map.Objects.Contains(o)); } break;
+                    ExecuteHistory(i == 2); break;
                 case 3: _tool = Tool.Select; break;
                 case 4: _tool = Tool.Tile; _shape = Shape.Brush; break;
                 case 5: _tool = Tool.Block; _shape = Shape.Brush; break;

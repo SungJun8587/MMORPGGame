@@ -26,6 +26,11 @@ public sealed class EditHistory
     /// <summary>이미 적용한 편집을 기록한다. 되돌린 상태에서 새 편집을 하면 뒤쪽 기록은 버린다.</summary>
     public void Push(Action undo, Action redo, long estimatedBytes = 0)
     {
+        // A history entry must always be reversible in both directions.
+        // Validate before truncating the redo branch so a bad caller cannot
+        // destroy otherwise valid history.
+        ArgumentNullException.ThrowIfNull(undo);
+        ArgumentNullException.ThrowIfNull(redo);
         if (_pos < _cmds.Count)
         {
             for (int i = _pos; i < _cmds.Count; i++) _estimatedBytes -= _cmds[i].Cost;
@@ -41,5 +46,11 @@ public sealed class EditHistory
 
     public bool Undo() { if (!CanUndo) return false; var cmd = _cmds[_pos - 1]; cmd.Undo(); --_pos; _revision = cmd.Before; return true; }
     public bool Redo() { if (!CanRedo) return false; var cmd = _cmds[_pos]; cmd.Redo(); ++_pos; _revision = cmd.After; return true; }
-    public void Clear() { _cmds.Clear(); _estimatedBytes = 0; _pos = 0; _revision = ++_next; }
+    public void Clear()
+    {
+        bool wasDirty = IsDirty;
+        _cmds.Clear(); _estimatedBytes = 0; _pos = 0; _revision = ++_next;
+        // Clear removes undo commands, not unsaved changes in the map.
+        _saved = wasDirty ? -1 : _revision;
+    }
 }

@@ -11,8 +11,10 @@ namespace GameViewer.App.Forest
     {
         private const int Stride = 7, Capacity = 2048 * 6;
         private readonly float[] _data = GC.AllocateUninitializedArray<float>(Capacity * Stride, pinned: true);
-        private uint _program, _vao, _vbo, _texture;
-        private int _count, _width, _height, _screen, _sampler;
+        private uint _program, _actorProgram, _vao, _vbo, _texture;
+        private int _count, _width, _height, _screen, _sampler, _actorCellLoc, _actorTintLoc, _actorScreen, _actorSampler;
+        private int _actorCell;
+        private float _actorR = 1f, _actorG = 1f, _actorB = 1f;
         private bool _active;
         public int DrawCalls { get; private set; }
         public int SpriteCount { get; private set; }
@@ -33,6 +35,25 @@ in vec2 vUv;
 in float vAlpha;
 out vec4 oColor;
 void main(){ oColor=texture(uTex,vUv)*vAlpha; }";
+        private const string ActorFs = @"#version 330 core
+uniform sampler2D uTex;
+in vec2 vUv;
+in float vAlpha;
+out vec4 oColor;
+uniform int uActorCell;
+uniform vec3 uActorTint;
+vec4 actorTap(ivec2 p){
+    if(any(lessThan(p,ivec2(0))) || any(greaterThanEqual(p,ivec2(uActorCell)))) return vec4(0.0);
+    vec4 c=texelFetch(uTex,p,0);
+    return vec4(min(c.rgb*uActorTint,vec3(c.a)),c.a);
+}
+void main(){
+    // Exact source rectangle: never filter into stale resolve pixels outside cell.
+    vec2 p=vUv*vec2(textureSize(uTex,0))-vec2(0.5);
+    ivec2 i=ivec2(floor(p)); vec2 f=fract(p);
+    oColor=mix(mix(actorTap(i),actorTap(i+ivec2(1,0)),f.x),
+               mix(actorTap(i+ivec2(0,1)),actorTap(i+ivec2(1,1)),f.x),f.y)*vAlpha;
+}";
         public GlSpriteBatch()
         {
             try {
@@ -51,7 +72,7 @@ void main(){ oColor=texture(uTex,vUv)*vAlpha; }";
             if(_program==0) throw new ObjectDisposedException(nameof(GlSpriteBatch));
             if(_active) throw new InvalidOperationException("Batch already active");
             if(width<=0 || height<=0) throw new ArgumentOutOfRangeException(nameof(width));
-            _width=width; _height=height; _count=0; _texture=0; _active=true;
+            _width=width; _height=height; _count=0; _texture=0; _actorCell=0; _active=true;
             DrawCalls=SpriteCount=TextureBinds=0;
         }
         // Caller supplies sorted sprites; no texture sorting (preserves painter order).
@@ -76,17 +97,38 @@ void main(){ oColor=texture(uTex,vUv)*vAlpha; }";
             }
             SpriteCount++;
         }
+        // Single borrowed actor transaction; normal sprites always use neutral sampling.
+        internal void DrawActor(uint texture, RectangleF dest, RectangleF uv, int cell, float r, float g, float b)
+        {
+            Flush();
+            if (_actorProgram == 0)
+            {
+                _actorProgram=ZoneGl.LinkProgram(Vs,ActorFs,"shared actor sprite");
+                _actorScreen=Gl.GetUniformLocation(_actorProgram,"uScreen");
+                _actorSampler=Gl.GetUniformLocation(_actorProgram,"uTex");
+                _actorCellLoc=Gl.GetUniformLocation(_actorProgram,"uActorCell");
+                _actorTintLoc=Gl.GetUniformLocation(_actorProgram,"uActorTint");
+            }
+            _actorCell=cell; _actorR=r; _actorG=g; _actorB=b;
+            try { Add(texture,dest,uv); Flush(); }
+            finally { _actorCell=0; _actorR=_actorG=_actorB=1f; }
+        }
         // Flush before external GL draws or state changes. GL bindings are intentionally not restored.
         public void Flush()
         {
             if(_count==0) return;
-            Gl.UseProgram(_program); Gl.Uniform2f(_screen,_width,_height); Gl.Uniform1i(_sampler,0);
+            if (_actorCell != 0)
+            {
+                Gl.UseProgram(_actorProgram); Gl.Uniform2f(_actorScreen,_width,_height); Gl.Uniform1i(_actorSampler,0);
+                Gl.Uniform1i(_actorCellLoc,_actorCell); Gl.Uniform3f(_actorTintLoc,_actorR,_actorG,_actorB);
+            }
+            else { Gl.UseProgram(_program); Gl.Uniform2f(_screen,_width,_height); Gl.Uniform1i(_sampler,0); }
             Gl.ActiveTexture(Gl.TEXTURE0); Gl.BindTexture(Gl.TEXTURE_2D,_texture); TextureBinds++;
             Gl.BindVertexArray(_vao); Gl.BindBuffer(Gl.ARRAY_BUFFER,_vbo);
             Gl.BufferData(Gl.ARRAY_BUFFER,(IntPtr)(_count*Stride*4),Marshal.UnsafeAddrOfPinnedArrayElement(_data,0),0x88E0u);
             Gl.DrawArrays(Gl.TRIANGLES,0,_count); DrawCalls++; _count=0;
         }
         public void End(){ if(!_active) return; Flush(); _active=false; }
-        public void Dispose(){ _active=false; _count=0; Gl.DeleteBuf(_vbo); _vbo=0; Gl.DeleteVao(_vao); _vao=0; if(_program!=0){Gl.DeleteProgram(_program);_program=0;} }
+        public void Dispose(){ if(_actorProgram!=0){Gl.DeleteProgram(_actorProgram);_actorProgram=0;} _active=false; _count=0; Gl.DeleteBuf(_vbo); _vbo=0; Gl.DeleteVao(_vao); _vao=0; if(_program!=0){Gl.DeleteProgram(_program);_program=0;} }
     }
 }

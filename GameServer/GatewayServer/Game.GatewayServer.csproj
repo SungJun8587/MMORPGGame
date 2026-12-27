@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -25,6 +25,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="../Config/GatewayServer.Features.json" Link="GatewayServer.Features.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="StackExchange.Redis" Version="2.8.31" />
+    <Compile Include="../GameCommon/ServerTtlHeartbeat.cs" Link="Monitoring/ServerTtlHeartbeat.cs" />
+
   </ItemGroup>
 </Project>

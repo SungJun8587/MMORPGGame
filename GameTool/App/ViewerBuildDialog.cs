@@ -63,9 +63,9 @@ internal sealed class ViewerBuildDialog : Form
 
     static string? FindScript(string root)
     {
-        var source = Path.Combine(root, "GameTool", "Scripts", "Build", "Build-GameViewer.ps1");
+        var source = Path.Combine(root, "GameTool", "Scripts", "Client", "Build", "Build-GameViewer.ps1");
         if (File.Exists(source)) return source;
-        var deployed = Path.Combine(AppContext.BaseDirectory, "Scripts", "Build", "Build-GameViewer.ps1");
+        var deployed = Path.Combine(AppContext.BaseDirectory, "Scripts", "Client", "Build", "Build-GameViewer.ps1");
         return File.Exists(deployed) ? deployed : null;
     }
 

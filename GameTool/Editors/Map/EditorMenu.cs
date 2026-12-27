@@ -43,7 +43,7 @@ public sealed partial class EditorWindow
                 Item(file,"맵 저장\tCtrl+S",owner.Save); Item(file,"복구 스냅샷\tCtrl+Shift+S",()=>owner.BackupRecovery(true));
                 Sep(file); Item(file,"맵 통합 검증...",owner.AuditMap); Item(file,"Excel 내보내기\tCtrl+E",owner.ExportXlsx); Item(file,"JSON 내보내기\tCtrl+Shift+E",owner.ExportJson); Sep(file); Item(file,"닫기",owner.Close);
                 var edit = Group("편집(&E)");
-                Item(edit,"실행 취소\tCtrl+Z",()=>History(false)); Item(edit,"다시 실행\tCtrl+Y",()=>History(true)); Sep(edit);
+                Item(edit,"실행 취소\tCtrl+Z",()=>History(false)); Item(edit,"다시 실행\tCtrl+Y / Ctrl+Shift+Z",()=>History(true)); Sep(edit);
                 Item(edit,"전체 오브젝트 선택\tCtrl+A",()=>{owner._selection.Clear();owner._selection.AddRange(owner._map.Objects);owner._tool=Tool.Select;});
                 Item(edit,"선택 해제",()=>{owner._selection.Clear();owner._selectedChunk=null;}); Item(edit,"복제\tCtrl+D",owner.Duplicate); Item(edit,"삭제\tDelete",owner.DeleteSelection);
                 var region = Group("영역 편집");
@@ -100,11 +100,7 @@ public sealed partial class EditorWindow
             }
             catch { Dispose(); throw; }
         }
-        private void History(bool redo)
-        {
-            if (!_owner.AllowHistory() || !(redo?_owner._history.Redo():_owner._history.Undo())) return;
-            _owner._dirtyFile=_owner._history.IsDirty; _owner._sortedStale=true; _owner._selection.RemoveAll(o=>!_owner._map.Objects.Contains(o));
-        }
+        private void History(bool redo) => _owner.ExecuteHistory(redo);
         private IntPtr Group(string name)
         {
             IntPtr p=CreatePopupMenu(); if(p==IntPtr.Zero) throw new InvalidOperationException("CreatePopupMenu failed");

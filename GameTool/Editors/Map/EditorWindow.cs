@@ -39,7 +39,21 @@ public sealed partial class EditorWindow : GameWindow
     private double _backupAt;
     private bool _backupFailed;
     private long _backupRevision = -1;
-    public void MarkRecovered() { _history.MarkRecovered(); _dirtyFile = true; }
+    public void MarkRecovered()
+    {
+        // Recovery opens a fresh editor history but must remain unsaved until
+        // the user explicitly saves the restored map.
+        _history.Clear();
+        _history.MarkRecovered();
+        _dirtyFile = true;
+
+        // Take a fresh recovery snapshot on the next safe update instead of
+        // waiting for the normal 60-second interval after opening the editor.
+        // BackupRecovery already defers snapshots while an edit is active.
+        _backupAt = double.NegativeInfinity;
+        _backupFailed = false;
+        _backupRevision = -1;
+    }
     private readonly List<MapObject> _sorted = new List<MapObject>();
     private readonly List<string> _templateNames = new List<string>();
 
@@ -237,7 +251,7 @@ public sealed partial class EditorWindow : GameWindow
         "  F6 object/group properties; Ctrl+G group layout; Ctrl+F thumbnail browser\n" +
         "  F2 sprite palette: click a sprite to assign it to the current tile (tool 1) or template (tool 3/5), RMB clears, wheel scrolls\n" +
         "  G grid  B collision  O objects  N snap to half tile\n" +
-        "  Ctrl+Z undo  Ctrl+Y redo  Ctrl+S save  Ctrl+Shift+S recovery snapshot  Ctrl+E export to World.xlsx (Block, Spawn)  Ctrl+Shift+E write Block.json/Spawn.json directly";
+        "  Ctrl+Z undo  Ctrl+Y / Ctrl+Shift+Z redo  Ctrl+S save  Ctrl+Shift+S recovery snapshot  Ctrl+E export to World.xlsx (Block, Spawn)  Ctrl+Shift+E write Block.json/Spawn.json directly";
 
     private void Say(string m) { _msg = m; _msgUntil = _clock + 5; Console.WriteLine(m); }
 
@@ -434,8 +448,8 @@ public sealed partial class EditorWindow : GameWindow
             else if (e.Key == Keys.F) SearchTemplate();
             else if (e.Key == Keys.S) { if (!e.IsRepeat) { if (e.Shift) BackupRecovery(true); else Save(); } }
             else if (e.Key == Keys.E) { if (e.Shift) ExportJson(); else ExportXlsx(); }
-            else if (e.Key == Keys.Z) { if (AllowHistory() && _history.Undo()) { _dirtyFile = _history.IsDirty; _sortedStale = true; _selection.RemoveAll(o=>!_map.Objects.Contains(o)); } }
-            else if (e.Key == Keys.Y) { if (AllowHistory() && _history.Redo()) { _dirtyFile = _history.IsDirty; _sortedStale = true; _selection.RemoveAll(o=>!_map.Objects.Contains(o)); } }
+            else if (e.Key == Keys.Z) { ExecuteHistory(e.Shift); }
+            else if (e.Key == Keys.Y) { ExecuteHistory(true); }
             else if (e.Key == Keys.D) { if (!e.IsRepeat) Duplicate(); }
             else if (e.Key == Keys.J && !e.IsRepeat)
             {
@@ -844,15 +858,36 @@ public sealed partial class EditorWindow : GameWindow
     /// <summary>선택한 오브젝트의 값을 한꺼번에 바꾸고 한 번의 되돌리기로 묶는다.</summary>
     private void ChangeSelection(Func<MapObject, (float Rot, float Scale)> next)
     {
-        if (!AllowLayer(Tool.Object)) return;
-        if (_tool == Tool.Object && _selection.Count == 0) return;
-        List<(MapObject O, float Rot0, float Scale0, float Rot1, float Scale1)> list = new List<(MapObject, float, float, float, float)>();
-        foreach (MapObject o in _selection) { (float r, float sc) = next(o); list.Add((o, o.Rotation, o.Scale, r, sc)); }
-        if (list.Count == 0) return;
-        foreach (var c in list) { c.O.Rotation = c.Rot1; c.O.Scale = c.Scale1; }
-        _sortedStale = true; _dirtyFile = true;
-        _history.Push(() => { foreach (var c in list) { c.O.Rotation = c.Rot0; c.O.Scale = c.Scale0; } _sortedStale = true; },
-                      () => { foreach (var c in list) { c.O.Rotation = c.Rot1; c.O.Scale = c.Scale1; } _sortedStale = true; });
+        if (!AllowLayer(Tool.Object) || Editing || _selection.Count == 0) return;
+        // Undo delegates must not retain deleted objects, and no-op edits must
+        // not create revisions or incorrectly mark a saved map as modified.
+        var live = new HashSet<MapObject>(_map.Objects);
+        _selection.RemoveAll(o => !live.Contains(o));
+        var changes = new List<(MapObject O, float Rot0, float Scale0, float Rot1, float Scale1)>();
+        foreach (MapObject o in _selection)
+        {
+            (float rotation, float scale) = next(o);
+            if (!float.IsFinite(rotation) || !float.IsFinite(scale) || scale <= 0f)
+            {
+                Say("Invalid object transform");
+                return;
+            }
+            if (o.Rotation != rotation || o.Scale != scale)
+                changes.Add((o, o.Rotation, o.Scale, rotation, scale));
+        }
+        if (changes.Count == 0) return;
+        void Apply(bool redo)
+        {
+            foreach (var c in changes)
+            {
+                c.O.Rotation = redo ? c.Rot1 : c.Rot0;
+                c.O.Scale = redo ? c.Scale1 : c.Scale0;
+            }
+            _sortedStale = true;
+            _dirtyFile = true;
+        }
+        Apply(true);
+        _history.Push(() => Apply(false), () => Apply(true), changes.Count * 40L);
     }
 
     private void Rotate(float degrees)
@@ -1163,7 +1198,10 @@ public sealed partial class EditorWindow : GameWindow
 
     private void BackupRecovery(bool manual)
     {
-        if (Editing || (!manual && (!_dirtyFile || _backupRevision == _history.Revision))) return;
+        // Not every map mutation creates an EditHistory entry. Comparing only
+        // history revisions can skip backups of real unsaved map changes.
+        // The periodic caller already throttles snapshots to its interval.
+        if (Editing || (!manual && !_dirtyFile)) return;
         try {
             MapRecovery.Snapshot(_mapPath, _map);
             _backupRevision = _history.Revision;
@@ -1433,6 +1471,13 @@ public sealed partial class EditorWindow : GameWindow
         if (!_map.Templates.TryGetValue(o.Template, out ObjectTemplate? t)) return;
         float th = 1.5f / _cam.Zoom;
         _cam.Bounds(out float left, out float top, out float right, out float bottom);
+        DrawCollidersVisible(b, o, t, c, cull, th, left, top, right, bottom);
+    }
+
+    // Avoid querying the camera bounds for every object in a large collision overlay.
+    private static void DrawCollidersVisible(Batch b, MapObject o, ObjectTemplate t, Color4 c,
+        bool cull, float th, float left, float top, float right, float bottom)
+    {
         foreach (Collider col in t.Colliders)
         {
             BlockOut p = ColliderMath.Place(col, o);
@@ -1491,9 +1536,9 @@ public sealed partial class EditorWindow : GameWindow
             {
                 Color4 cc = new Color4(0.2f, 0.8f, 1f, 0.65f);
                 for (float x = Math.Max(0, MathF.Ceiling(minX / step) * step); x <= Math.Min(maxX, _map.WorldWidth); x += step)
-                    b.Line(x, 0, x, _map.WorldHeight, px, cc);
+                    b.Line(x, Math.Max(0f, minY), x, Math.Min(_map.WorldHeight, maxY), px, cc);
                 for (float y = Math.Max(0, MathF.Ceiling(minY / step) * step); y <= Math.Min(maxY, _map.WorldHeight); y += step)
-                    b.Line(0, y, _map.WorldWidth, y, px, cc);
+                    b.Line(Math.Max(0f, minX), y, Math.Min(_map.WorldWidth, maxX), y, px, cc);
             }
         }
         if (_selectedChunk is { } selected)
@@ -1537,7 +1582,11 @@ public sealed partial class EditorWindow : GameWindow
                         if (_map.IsCellBlocked(x, y)) b.Rect(x * _map.TileSize, y * _map.TileSize, _map.TileSize, _map.TileSize, bc);
             }
             Color4 cc = new Color4(1f, 0.25f, 0.2f, 0.95f);
-            foreach (MapObject o in _map.Objects) DrawColliders(b, o, cc, true);
+            // View bounds are shared by every collider in this frame.
+            float colliderThickness = 1.5f * px;
+            foreach (MapObject o in _map.Objects)
+                if (_map.Templates.TryGetValue(o.Template, out ObjectTemplate? template))
+                    DrawCollidersVisible(b, o, template, cc, true, colliderThickness, minX, minY, maxX, maxY);
         }
 
         Color4 sc = new Color4(0.95f, 0.7f, 0.1f, 0.9f);

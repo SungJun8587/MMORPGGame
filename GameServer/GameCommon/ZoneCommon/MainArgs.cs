@@ -155,13 +155,16 @@ public static class ServerMain
         // Optional per-launch shutdown receipt. A unique path is supplied by GameTool.
         // No receipt is written on startup failure or a killed process.
         string receiptPath = args.GetString("shutdown-status-file", string.Empty);
+        string stopRequestPath = args.GetString("shutdown-request-file", string.Empty);
+        if (!string.IsNullOrWhiteSpace(stopRequestPath) && File.Exists(stopRequestPath))
+            File.Delete(stopRequestPath); // Never accept a stale request from a previous launch.
 
         // --dump-config=경로 : 기본값 설정 파일을 만들고 종료한다(기존 파일이 있으면 알 수 없는 키를 보존한 채 값만 갱신).
         if (TryDumpConfig(args, path => newConfig().Save(path), out int dumpExit))
             return dumpExit;
 
         IServerConfig<TOptions> config = newConfig();
-        if (!config.Init(args.GetString("config", defaultConfigFile)))
+        if (!config.Init(ResolveConfigPath(args.GetString("config", defaultConfigFile))))
             return -1;
         config.PrintInfo();
 
@@ -179,6 +182,13 @@ public static class ServerMain
         int exitCode = 0;
         while (!shutdown.IsRequested)
         {
+            // GameTool creates a per-launch, unpredictable request file.
+            // This exits the loop through the same registered drain/receipt hooks as Ctrl+C.
+            if (!string.IsNullOrWhiteSpace(stopRequestPath) && File.Exists(stopRequestPath))
+            {
+                try { File.Delete(stopRequestPath); } catch (IOException) { }
+                break;
+            }
             string? abort = pollAbort?.Invoke(host);
             if (abort != null)
             {
@@ -229,6 +239,34 @@ public static class ServerMain
             }
         }
         return exitCode;
+    }
+
+    // Resolve repository Config independently of the executable's working directory.
+    // Bin/Release/Game.*.exe -> GameServer/Config; also supports project-local runs.
+    private static string ResolveConfigPath(string path)
+    {
+        if (Path.IsPathRooted(path)) return path;
+        string relative = path.Replace('\\', '/');
+        if (!relative.StartsWith("Config/", StringComparison.OrdinalIgnoreCase))
+            return path;
+        for (DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+        {
+            string candidate = Path.Combine(dir.FullName, relative.Replace('/', Path.DirectorySeparatorChar));
+            if (File.Exists(candidate) && Directory.Exists(Path.Combine(dir.FullName, "Config")) &&
+                (Directory.Exists(Path.Combine(dir.FullName, "GatewayServer")) ||
+                 Directory.Exists(Path.Combine(dir.FullName, "ZoneServer"))))
+                return candidate;
+        }
+        // Never silently fall back to a stale Bin/Release/Config copy.
+        return Path.Combine(FindGameServerRoot(), relative.Replace('/', Path.DirectorySeparatorChar));
+    }
+
+    private static string FindGameServerRoot()
+    {
+        for (DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+            if (Directory.Exists(Path.Combine(dir.FullName, "GatewayServer")) &&
+                Directory.Exists(Path.Combine(dir.FullName, "ZoneServer"))) return dir.FullName;
+        return AppContext.BaseDirectory;
     }
 
     /// <summary>host.Stop()에 주는 시간 제한. 넘으면 기다리지 않고 프로세스를 끝낸다.</summary>

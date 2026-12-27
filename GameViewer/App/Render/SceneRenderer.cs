@@ -119,6 +119,9 @@ namespace GameViewer.App.Render
             if (landA > 0f) { shx += (float)Math.Sin(now * 0.11) * landA; shy += (float)Math.Cos(now * 0.17) * landA * 0.7f; }
             float groundShakeX = Math.Max(-12f, Math.Min(12f, shx * shk));
             float groundShakeY = Math.Max(-12f, Math.Min(12f, shy * shk));
+            // The first hidden pass still warms authored sprites. Subsequent
+            // loader-only passes need actor discovery, not repeated static paint.
+            bool hiddenActorOnly = hiddenWarmup && _mapScene != null && !_mapFirstFrame;
             _mapScene?.BeginGroundFrame(hiddenWarmup);
             bool gpuGround = _mapScene != null && tryGpuGround != null &&
                 tryGpuGround(_mapScene, v, _mapFirstFrame, LastClear, groundShakeX, groundShakeY);
@@ -147,7 +150,7 @@ namespace GameViewer.App.Render
                 Lap(0);
                 _ground.DrawBorderTrees(g, v, _world.Props, _world.Biome, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY); Lap(1);
             }
-            _world.DrawScene(g, s, v, now, gpuGround && !hiddenWarmup ? tryWorldRun : null);
+            _world.DrawScene(g, s, v, now, gpuGround && !hiddenWarmup ? tryWorldRun : null, hiddenActorOnly);
             // Actor draw still discovers model resources; loader-only frames do
             // not need expensive full-screen weather, post effects or HUD.
             if (hiddenWarmup)

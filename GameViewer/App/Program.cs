@@ -108,7 +108,7 @@ namespace GameViewer.App
             loader.Start();
 
             try { MainForm mainForm = new MainForm(cfg, loader, demo); Application.Run(mainForm); }
-            finally { GameViewer.App.Forest.MonsterGl.Shutdown(); GameViewer.App.Forest.ForestBackdrop.Shutdown(); }          // GL 자원과 숨은 창 정리
+            finally { try { GameViewer.App.Forest.MonsterGl.Shutdown(); GameViewer.App.Forest.ForestBackdrop.Shutdown(); } finally { GameCanvas.ClosePerformanceLog(); } }          // GL 자원과 숨은 창 정리
             return 0;
         }
     }

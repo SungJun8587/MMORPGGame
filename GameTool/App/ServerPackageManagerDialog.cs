@@ -55,8 +55,8 @@ internal sealed class ServerPackageManagerDialog : Form
         { MessageBox.Show(this, verifyOnly ? "검사할 패키지 폴더가 없습니다." : "출력 폴더는 존재하지 않아야 하며 상위 폴더가 있어야 합니다."); return; }
         string roleName = role.SelectedItem!.ToString()!;
         string rid = runtime.SelectedItem!.ToString()!;
-        string script = Path.Combine(root, "GameTool", "Scripts", "Server", "Publish-GameServer.ps1");
-        string verifier = Path.Combine(root, "GameTool", "Scripts", "Deployment", "Patch", "Verify-ServerPackage.py");
+        string script = Path.Combine(root, "GameTool", "Scripts", "Server", "Deployment", "Publish-GameServer.ps1");
+        string verifier = Path.Combine(root, "GameTool", "Scripts", "Client", "Deployment", "Patch", "Verify-ServerPackage.py");
         if (!File.Exists(verifyOnly ? verifier : script)) { MessageBox.Show(this, "배포 또는 검증 스크립트가 없습니다."); return; }
         if (!verifyOnly && MessageBox.Show(this, $"{roleName} ({rid}) 패키지를 생성하시겠습니까?\n{path}", "생성 확인", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         running = new CancellationTokenSource(); publish.Enabled = verify.Enabled = false; cancel.Enabled = true; log.Clear();

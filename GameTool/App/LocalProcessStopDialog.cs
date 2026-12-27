@@ -44,7 +44,7 @@ internal sealed class LocalProcessStopDialog : Form
     private async Task StopAsync()
     {
         if (cancellation != null) return;
-        var script = Path.Combine(root, "GameTool", "Scripts", "Server", "Stop-LocalGameProcesses.ps1");
+        var script = Path.Combine(root, "GameTool", "Scripts", "Server", "Process", "Stop-LocalGameProcesses.ps1");
         if (!File.Exists(script)) { MessageBox.Show(this, "스크립트가 없습니다: " + script); return; }
         string selected = mode.SelectedIndex == 0 ? "Server" : "All";
         string message = selected == "All" ? "서버와 GameViewer를 강제로 종료하시겠습니까?" : "Account/Gateway/Zone 서버를 강제로 종료하시겠습니까?";
@@ -55,7 +55,7 @@ internal sealed class LocalProcessStopDialog : Form
         log.Clear();
         try
         {
-            var args = new List<string> { "-NoProfile", "-NonInteractive", "-File", script, "-Mode", selected, "-Confirmed" };
+            var args = new List<string> { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Mode", selected, "-Confirmed" };
             int exit = await ToolProcessRunner.RunAsync("powershell.exe", args, root,
                 line => { if (!IsDisposed && IsHandleCreated) BeginInvoke(new Action(() => log.AppendText(line + Environment.NewLine))); }, cancellation.Token);
             if (!IsDisposed) log.AppendText("종료 코드: " + exit + Environment.NewLine);

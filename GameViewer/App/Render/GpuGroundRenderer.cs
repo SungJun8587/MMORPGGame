@@ -21,17 +21,17 @@ namespace GameViewer.App.Render
         internal long Deferred => batch.Deferred;
 
         internal string CacheReport => batch.CacheReport + $" fboAlloc={target.Allocations} fboReuse={target.Reuses} fboResizeReuse={target.ResizeReuses} fboBytes={target.Bytes}";
-        internal GpuGroundRenderer(long limitBytes = 256L * 1024 * 1024, long uploadBytes = 8L * 1024 * 1024, int maxUploads = 2)
+        internal GpuGroundRenderer(long limitBytes = 256L * 1024 * 1024, long uploadBytes = 8L * 1024 * 1024, int maxUploads = 2, bool trackVersions = false)
         {
             target = new GpuGroundFramebuffer();
-            try { batch = new GpuGroundBatch(limitBytes, uploadBytes, maxUploads); }
+            try { batch = new GpuGroundBatch(limitBytes, uploadBytes, maxUploads, trackVersions); }
             catch { target.Dispose(); throw; }
         }
 
         // Callback returns false if any required ground operation is unsupported.
         // Texture is borrowed until next pass/resize/disposal.
         internal bool TryRender(int width, int height,
-            Func<IGpuGroundGfx, bool> draw, out GpuTextureHandle texture, bool warming = false, bool allowRecovery = false)
+            Func<IGpuGroundGfx, bool> draw, out GpuTextureHandle texture, bool warming = false, bool allowRecovery = false, bool boostUploads = false)
         {
             if (disposed) throw new ObjectDisposedException(nameof(GpuGroundRenderer));
             if (active) throw new InvalidOperationException("Nested ground pass");
@@ -63,14 +63,15 @@ namespace GameViewer.App.Render
             }
             finally
             {
-                try { if (started) batch.End(warming); }
+                try { if (started) batch.End(warming || boostUploads); }
                 finally
                 {
                     active = false;
                     target.End();
                 }
             }
-            if (!success || Gl.GetError() != 0 || !target.TryGetTexture(out texture))
+            uint error = Gl.GetError();
+            if (!success || error != 0 || !target.TryGetTexture(out texture))
             {
                 texture = null;
                 RejectedPasses++;
@@ -83,6 +84,9 @@ namespace GameViewer.App.Render
         internal bool PrepareRequired(Bitmap image) => batch.PrepareRequired(image);
         internal void DrawExternal(uint texture, RectangleF dest, bool bottomLeft) =>
             batch.DrawExternal(texture, dest, bottomLeft);
+
+        internal void DrawExternalActor(uint texture, RectangleF dest, RectangleF uv, int cell, ActorGpuStyle style) =>
+            batch.DrawExternalActor(texture, dest, uv, cell, style);
 
         internal void DrawExternalRegion(uint texture, RectangleF dest, RectangleF uv) =>
             batch.DrawExternalRegion(texture, dest, uv);

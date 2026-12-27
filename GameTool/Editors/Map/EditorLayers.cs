@@ -22,9 +22,12 @@ public sealed partial class EditorWindow
         return false;
     }
     private void ToggleLayerTab() { _layerTab = !_layerTab; _inspectorScroll = 0; _inspectorVisible = true; }
+    // Reuse the layer-tab row buffer without affecting the property-tab buffer.
+    private readonly List<InspectorRow> _layerInspectorRows = new(24);
     private List<InspectorRow> LayerRows()
     {
-        var rows = new List<InspectorRow>();
+        var rows = _layerInspectorRows;
+        rows.Clear();
         void Layer(string name, bool visible, Action toggle, bool locked, Action change, Tool tool)
         {
             rows.Add(new(name, visible ? "표시" : "숨김", Edit: toggle));

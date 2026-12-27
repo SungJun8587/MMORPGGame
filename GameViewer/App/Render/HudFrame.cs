@@ -140,35 +140,51 @@ namespace GameViewer.App.Render
             return dx * dx + dy * dy <= outer * outer;
         }
 
-        private static void EnsureScaled(ViewState v)
+        private static bool EnsureScaled(ViewState v)
         {
             float s, gx, fx, fy; Metrics(v, out s, out gx, out fx, out fy);
             int w = (int)Math.Round(ImgW * s), h = (int)Math.Round(ImgH * s);
-            if (_scaled != null && _sw == w && _sh == h) return;
-            if (_scaled != null) _scaled.Dispose();
-            _scaled = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-            using (GdiGfx dg = GdiGfx.FromImage(_scaled))
+            if (_scaled != null && _sw == w && _sh == h) return true;
+            if (w <= 0 || h <= 0) return false;
+            Bitmap replacement = null;
+            try
             {
-                dg.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                dg.SmoothingMode = SmoothingMode.AntiAlias;
-                dg.DrawImage(_src, new RectangleF(0, 0, w, h));
+                replacement = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                using (GdiGfx dg = GdiGfx.FromImage(replacement))
+                {
+                    dg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    dg.SmoothingMode = SmoothingMode.AntiAlias;
+                    dg.DrawImage(_src, new RectangleF(0, 0, w, h));
+                }
             }
+            catch (Exception)
+            {
+                replacement?.Dispose();
+                return false;
+            }
+            var prior = _scaled;
+            _scaled = replacement;
             _sw = w; _sh = h;
+            prior?.Dispose();
+            return true;
         }
 
         /// <summary>틀과 코드로 그린 판(자동 전투 고리, 물약 칸 판)을 그린다. 구슬/칸 내용은 이 다음에 그린다.</summary>
         public static void Draw(IGfx g, Resources res, ViewState v)
         {
             if (Source == null) return;
-            EnsureScaled(v);
+            bool cached = EnsureScaled(v);
             float s, gx, fx, fy; Metrics(v, out s, out gx, out fx, out fy);
-            g.DrawImageUnscaled(_scaled, (int)fx, (int)fy);
+            if (!cached)
+                g.DrawImage(_src, new RectangleF((int)fx, (int)fy, (int)Math.Round(ImgW * s), (int)Math.Round(ImgH * s)));
+            else if (!(g is GdiGfx gd && gd.HudStaticLayerConsumer?.Invoke(_scaled,
+                new RectangleF((int)fx, (int)fy, _scaled.Width, _scaled.Height), false) == true))
+                g.DrawImageUnscaled(_scaled, (int)fx, (int)fy);
             float acx, acy, ar; Auto(v, out acx, out acy, out ar);
             // The procedural gold ring and quick-slot plate are static for a given
             // HUD scale. Rasterize them once instead of allocating gradients and
             // paths on every frame. The dynamic slot contents are drawn elsewhere.
-            EnsureStaticDecorations(res, v, s, gx, fy);
-            if (_staticDecorations != null)
+            if (EnsureStaticDecorations(res, v, s, gx, fy))
                 g.DrawImageUnscaled(_staticDecorations, (int)gx, (int)fy);
             else
             {
@@ -185,14 +201,20 @@ namespace GameViewer.App.Render
         private static Bitmap _staticDecorations;
         private static int _staticDecorationsW, _staticDecorationsH;
         private static float _staticDecorationsScale;
+        private static RectangleF _staticQuickRect;
+        private static PointF _staticAutoCenter;
 
-        private static void EnsureStaticDecorations(Resources res, ViewState v, float scale, float gx, float fy)
+        private static bool EnsureStaticDecorations(Resources res, ViewState v, float scale, float gx, float fy)
         {
             int width = Math.Max(1, (int)Math.Ceiling(GroupW * scale) + 4);
             int height = Math.Max(1, (int)Math.Ceiling(ImgH * scale) + 8);
+            var quick = QuickRect(v); quick.Offset(-gx, -fy);
+            Auto(v, out float autoX, out float autoY, out _);
+            var auto = new PointF(autoX - gx, autoY - fy);
             if (_staticDecorations != null && _staticDecorationsW == width &&
-                _staticDecorationsH == height && _staticDecorationsScale == scale)
-                return;
+                _staticDecorationsH == height && _staticDecorationsScale == scale &&
+                _staticQuickRect == quick && _staticAutoCenter == auto)
+                return true;
 
             // Build the replacement before discarding the old cache, so a failed
             // allocation can safely fall back to the original vector renderer.
@@ -215,7 +237,7 @@ namespace GameViewer.App.Render
             catch (Exception)
             {
                 if (replacement != null) replacement.Dispose();
-                return;
+                return false;
             }
 
             Bitmap previous = _staticDecorations;
@@ -223,7 +245,9 @@ namespace GameViewer.App.Render
             _staticDecorationsW = width;
             _staticDecorationsH = height;
             _staticDecorationsScale = scale;
+            _staticQuickRect = quick; _staticAutoCenter = auto;
             if (previous != null) previous.Dispose();
+            return true;
         }
 
         private static Bitmap _autoRing, _quickPlate;

@@ -13,6 +13,8 @@ using System.Text;
 using GameViewer.App.Render;
 using Core.Ui;
 using Core.Gfx;
+using GameViewer.Core.Config;
+using GameViewer.Core.Logic;
 
 namespace GameViewer.App.Forest
 {
@@ -103,6 +105,123 @@ void main() {
         private bool _postFailed;
         private uint _postProgram;
         private int _postTex, _postStep, _postBloom;
+        // Lanes: world, minimap, top HUD, bottom HUD, shared actor, overlay PBO,
+        // shared compositor. All state is per ZoneGl/context generation.
+        private readonly GpuFeatureHealth[] _health = { new(), new(), new(), new(), new(), new(), new() };
+        private readonly GpuCostTrial[] _cost = { new(), new(), new(), new(), new() };
+        private int _trialWidth, _trialHeight;
+        internal bool WantsCostTrial(int lane) => lane >= 0 && lane < _cost.Length && Requested(lane);
+        internal bool CanMeasureCost(int lane) => _cost[lane].CanMeasure(HealthNow);
+        internal bool PreferCostGpu(int lane) => _cost[lane].TryGpu(HealthNow);
+        internal void RecordCost(int lane, bool gpu, double ms) => _cost[lane].Record(HealthNow, gpu, ms);
+        internal string CostReport => string.Join(" ", System.Linq.Enumerable.Select(
+            System.Linq.Enumerable.Range(0, _cost.Length), i => HealthNames[i] + "[" + _cost[i].Report(HealthNow) + "]"));
+        private static readonly string[] HealthNames = { "world", "minimap", "hudTop", "hudBottom", "actor", "overlayPbo", "compositor" };
+        private static readonly int[] TrialDelayMs = { 0, 4000, 6000, 8000, 2000, 10000, 0 };
+        private GpuCapabilities _capabilities;
+        private long _optionalSince = -1, _nextHealthReport, _lastFenceProblems;
+        private bool _optionalPlaying, _compositorDirty;
+        private double _cpuOverlayMs;
+        private int _cpuOverlaySamples;
+        private static long HealthNow => Environment.TickCount64;
+        private readonly bool[] _requested = CaptureRequested();
+        private static bool[] CaptureRequested()
+        {
+            var g = EngineConfig.Current.Graphics;
+            return new[]
+            {
+                EngineConfig.GpuFeatureRequested(nameof(GraphicsSettings.EnableGpuWorldObjectRuns), g.EnableGpuWorldObjectRuns),
+                EngineConfig.GpuFeatureRequested(nameof(GraphicsSettings.EnableGpuMiniMapLayer), g.EnableGpuMiniMapLayer),
+                EngineConfig.GpuFeatureRequested(nameof(GraphicsSettings.EnableGpuHudStaticLayer), g.EnableGpuHudStaticLayer),
+                EngineConfig.GpuFeatureRequested(nameof(GraphicsSettings.EnableGpuHudStaticLayer), g.EnableGpuHudStaticLayer),
+                EngineConfig.GpuFeatureRequested(nameof(GraphicsSettings.EnableGpuDirectActorComposition), g.EnableGpuDirectActorComposition) &&
+                    EngineConfig.GpuFeatureRequested(nameof(GraphicsSettings.EnableSharedRenderContexts), g.EnableSharedRenderContexts),
+                EngineConfig.GpuFeatureRequested(nameof(GraphicsSettings.EnableOverlayPboUpload), g.EnableOverlayPboUpload),
+                true
+            };
+        }
+        private bool Requested(int lane) => _requested[lane];
+        internal string CapabilityReport => _capabilities == null ? "unavailable" : _capabilities.ToString();
+        internal bool CanUseOptional(int lane, int width, int height)
+        {
+            if (lane < 0 || lane > 5 || !_optionalPlaying || _ctx == null || !_ctx.IsCreated ||
+                _capabilities == null || _capabilities.Generation != _ctx.ContextGeneration ||
+                !_capabilities.Fits(width, height) || !Requested(lane)) return false;
+            long now = HealthNow;
+            if (now - _optionalSince < TrialDelayMs[lane] || !_health[lane].CanTry(now)) return false;
+            if (lane == 5) return _capabilities.UnpackPbo;
+            if (!_capabilities.Framebuffer || _compositorDirty || !_health[6].CanTry(now)) return false;
+            if (lane == 4) return MonsterGl.DirectActorPresentationAvailable && _capabilities.Fence && MonsterGl.SharesZone(_ctx);
+            return !_layers[lane].Failed;
+        }
+
+        internal void RecordOptional(int lane, double elapsed, bool accepted)
+        {
+            _health[lane].Record(HealthNow, elapsed, accepted, 4.0);
+        }
+
+        private void Fault(int lane, string reason)
+        {
+            _health[lane].Fault(HealthNow);
+            LandscapeDiagnostics.Write("RP60 GPU-FAULT " + HealthNames[lane] + " " + reason +
+                " " + _health[lane].Report(HealthNow));
+        }
+
+        // Previous frame is no longer borrowed on entry. Resource cleanup is
+        // deliberately deferred here; never destroy a committed prefix mid-frame.
+        internal void BeginOptionalFrame(bool playing, int width, int height, Action<string> log)
+        {
+            _optionalPlaying = playing;
+            if (!playing) { _optionalSince = -1; return; }
+            long now = HealthNow;
+            if (_optionalSince < 0 || width != _trialWidth || height != _trialHeight)
+            {
+                foreach (var trial in _cost) trial.Reset();
+                _trialWidth = width; _trialHeight = height;
+                _optionalSince = now;
+                _lastFenceProblems = SharedActorFence.Unavailable + SharedActorFence.AcquireFailures + SharedActorFence.RecoveryFinishes;
+            }
+            long fenceProblems = SharedActorFence.Unavailable + SharedActorFence.AcquireFailures + SharedActorFence.RecoveryFinishes;
+            if (fenceProblems > _lastFenceProblems) Fault(4, "producer/consumer fence unavailable or recovered");
+            _lastFenceProblems = fenceProblems;
+
+            if (_compositorDirty && _health[6].CanTry(now))
+            {
+                try
+                {
+                    _ctx.EnsureCurrent();
+                    _worldRunAlternate?.Dispose(); _worldRunAlternate = null;
+                    _worldRunPass?.Dispose(); _worldRunPass = null; _lastPrimaryOutput = null;
+                    _compositorDirty = false;
+                }
+                catch (Exception ex) { Fault(6, "compositor reset: " + ex.Message); }
+            }
+            if (_worldOther.Failed && _health[0].CanTry(now))
+            {
+                try { _ctx.EnsureCurrent(); _worldOther.Dispose(); _worldOther.Failed = false; }
+                catch (Exception ex) { Fault(0, "alternate world cache reset: " + ex.Message); }
+            }
+            for (int i = 0; i < _layers.Length; i++)
+                if (_layers[i].Failed && _health[i].CanTry(now))
+                {
+                    try { _ctx.EnsureCurrent(); _layers[i].Dispose(); _layers[i].Failed = false; }
+                    catch (Exception ex) { Fault(i, "layer reset: " + ex.Message); }
+                }
+
+            if (log != null && now >= _nextHealthReport)
+            {
+                _nextHealthReport = now + 5000;
+                var report = new StringBuilder("RP60 GPU-HEALTH caps=").Append(CapabilityReport)
+                    .Append(" shared=").Append(MonsterGl.SharesZone(_ctx));
+                for (int i = 0; i < _health.Length; i++)
+                    report.Append(' ').Append(HealthNames[i]).Append("[requested=").Append(Requested(i))
+                        .Append(",eligible=").Append(i == 6 ? !_compositorDirty && _health[i].CanTry(now) : CanUseOptional(i, width, height))
+                        .Append(',').Append(_health[i].Report(now)).Append(']');
+                log(report.ToString());
+                log("RP69 GPU-COST " + CostReport);
+            }
+        }
+
         private GlContext _ctx;
         private static GlContext _shareSource;
         internal static GlContext ShareSource => _shareSource != null && _shareSource.IsCreated ? _shareSource : null;
@@ -226,6 +345,31 @@ void main() {
         private GlUiCanvas _ui;
         /// <summary>GL UI 그리기가 한 번이라도 실패하면 true(이후로는 GDI 가 UI 를 그린다).</summary>
         public bool UiFailed { get; private set; }
+        private int _uiWarmPasses;
+        internal int UiWarmPasses => _uiWarmPasses;
+        internal bool NeedsUiWarmup => !UiFailed && _uiWarmPasses < 8;
+        private void WarmUiOnLoader(int w, int h, Action<IUiCanvas> draw, Action<string> performance)
+        {
+            if (draw == null || !NeedsUiWarmup) return;
+            long start = Stopwatch.GetTimestamp();
+            ++_uiWarmPasses;
+            try
+            {
+                Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0);
+                Gl.Viewport(0, 0, w, h);
+                _ui ??= new GlUiCanvas();
+                _ui.Begin(w, h);
+                try { if (_uiWarmPasses > 1) draw(_ui); } finally { _ui.End(); }
+                // The ordinary loading clear immediately overwrites these back-buffer pixels.
+                if (Gl.GetError() != 0) throw new InvalidOperationException("GL UI warmup error");
+            }
+            catch (Exception ex)
+            {
+                UiFailed = true; LastError = "GL UI warmup: " + ex.Message;
+                System.Diagnostics.Trace.WriteLine(LastError);
+            }
+            performance?.Invoke(FormattableString.Invariant($"RP68 UI-WARM pass={_uiWarmPasses} ok={!UiFailed} ms={(Stopwatch.GetTimestamp()-start)*1000.0/Stopwatch.Frequency:F2}"));
+        }
         public string Info { get; private set; }
         public string LastError { get; private set; }
 
@@ -253,6 +397,7 @@ void main() {
                 Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_MIN_FILTER, Gl.NEAREST); Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_MAG_FILTER, Gl.NEAREST);
                 Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_WRAP_S, Gl.CLAMP_TO_EDGE); Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_WRAP_T, Gl.CLAMP_TO_EDGE);
                 if (Gl.GetError() != 0) throw new InvalidOperationException("GL 초기화 중 오류");
+                z._capabilities = GpuCapabilities.Inspect(z._ctx);
                 if (!z._ctx.AttachDisplay(hwnd)) throw new InvalidOperationException("게임 창에 OpenGL 을 연결하지 못했습니다.");
                 _shareSource = z._ctx;
                 return z;
@@ -418,21 +563,57 @@ void main() {
         }
 
         private OverlayUploadRing _overlayPbo;
-        private void UploadOverlayPixels(Bitmap frame, BitmapData data, IntPtr pixels, bool allocate)
+        private long _retiredPboUploads, _retiredPboBusy, _retiredPboFailures, _retiredPboAllocations;
+        private void UploadOverlayPixels(Bitmap frame, BitmapData data, IntPtr pixels, bool allocate, bool optional)
         {
-            if (GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableOverlayPboUpload &&
-                data.Stride == frame.Width * 4)
+            long start = Stopwatch.GetTimestamp();
+            bool attempted = optional && data.Stride == frame.Width * 4 && CanUseOptional(5, frame.Width, frame.Height);
+            if (attempted)
             {
-                _overlayPbo ??= new OverlayUploadRing();
-                if (_overlayPbo.TryUpload(frame.Width, frame.Height, pixels, allocate)) return;
+                // Do not mistake an earlier draw error for a PBO failure and
+                // then present a partially invalid frame as successful.
+                if (Gl.GetError() != 0) throw new InvalidOperationException("GL error before optional overlay upload");
+                bool ok = false, hardFault = false;
+                try
+                {
+                    _overlayPbo ??= new OverlayUploadRing();
+                    ok = _overlayPbo.TryUpload(frame.Width, frame.Height, pixels, allocate);
+                    hardFault = _overlayPbo.Disabled;
+                }
+                catch (Exception ex) { hardFault = true; LandscapeDiagnostics.Write("RP59 PBO exception: " + ex.Message); }
+                double elapsed = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
+                // CPU submission cost comparison, not GPU completion timing.
+                double limit = _cpuOverlaySamples >= 8 ? Math.Max(2.0, _cpuOverlayMs * 1.5 + .5) : 4.0;
+                if (hardFault)
+                {
+                    Fault(5, "unpack PBO failed; CPU upload");
+                    if (_overlayPbo != null)
+                    {
+                        _retiredPboUploads += _overlayPbo.Uploads; _retiredPboBusy += _overlayPbo.Busy;
+                        _retiredPboFailures += _overlayPbo.Failures; _retiredPboAllocations += _overlayPbo.Allocations;
+                    }
+                    try { _overlayPbo?.Dispose(); } catch (Exception ex) { LandscapeDiagnostics.Write("RP59 PBO cleanup: " + ex.Message); }
+                    finally { _overlayPbo = null; }
+                }
+                _health[5].Record(HealthNow, elapsed, ok, limit);
+                if (ok) return;
             }
-            // Preserve original upload path on busy ring or unsupported driver.
+            // Busy/unsupported/failed PBO must never leave an unpack buffer
+            // bound when a CPU pointer is passed to OpenGL.
+            Gl.BindBuffer(0x88ECu, 0);
+            start = Stopwatch.GetTimestamp();
             if (allocate)
                 Gl.TexImage2D(Gl.TEXTURE_2D, 0, (int)Gl.RGBA8, frame.Width, frame.Height, 0, Gl.BGRA, Gl.UNSIGNED_BYTE, pixels);
             else Gl.TexSubImage2D(Gl.TEXTURE_2D, 0, 0, 0, frame.Width, frame.Height, Gl.BGRA, Gl.UNSIGNED_BYTE, pixels);
+            if (optional && !allocate)
+            {
+                double ms = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
+                _cpuOverlayMs = _cpuOverlaySamples == 0 ? ms : _cpuOverlayMs * .875 + ms * .125;
+                _cpuOverlaySamples = Math.Min(1000, _cpuOverlaySamples + 1);
+            }
         }
 
-        private void UploadOverlay(Bitmap frame)
+        private void UploadOverlay(Bitmap frame, bool optional)
         {
             Gl.ActiveTexture(Gl.TEXTURE0);
             // A second native-size texture reduces immediate write-after-read
@@ -467,7 +648,7 @@ void main() {
                 {
                     if (frame.Width != _overlaySecondW || frame.Height != _overlaySecondH)
                     {
-                        UploadOverlayPixels(frame, bd, p, true);
+                        UploadOverlayPixels(frame, bd, p, true, optional);
                         if (Gl.GetError() == 0)
                         { _overlaySecondW = frame.Width; _overlaySecondH = frame.Height; return; }
                         DisableOverlayRing();
@@ -475,16 +656,23 @@ void main() {
                     }
                     else
                     {
-                        UploadOverlayPixels(frame, bd, p, false);
-                        return;
+                        UploadOverlayPixels(frame, bd, p, false, optional);
+                        if (Gl.GetError() == 0) return;
+                        DisableOverlayRing();
+                        Gl.BindTexture(Gl.TEXTURE_2D, _texOverlay);
                     }
                 }
                 if (frame.Width != _overlayW || frame.Height != _overlayH)
                 {
-                    UploadOverlayPixels(frame, bd, p, true);
+                    UploadOverlayPixels(frame, bd, p, true, optional);
+                    if (Gl.GetError() != 0) throw new InvalidOperationException("Primary overlay allocation failed");
                     _overlayW = frame.Width; _overlayH = frame.Height;
                 }
-                else UploadOverlayPixels(frame, bd, p, false);
+                else
+                {
+                    UploadOverlayPixels(frame, bd, p, false, optional);
+                    if (Gl.GetError() != 0) throw new InvalidOperationException("Primary overlay update failed");
+                }
             }
             finally { frame.UnlockBits(bd); }
         }
@@ -510,7 +698,7 @@ void main() {
             bool slow = total >= 25 && (now >= _nextSlowPresentReport || total >= 100);
             if (!periodic && !slow && success) return;
             if (slow) _nextSlowPresentReport = now + 250;
-            log(FormattableString.Invariant($"RP13 PRESENT ok={success} scene={scene} hybrid={hybrid} slot={_overlaySlot} ring={_texOverlaySecond != 0 && !_overlayRingFailed} pboUploads={_overlayPbo?.Uploads ?? 0} pboBusy={_overlayPbo?.Busy ?? 0} pboFailures={_overlayPbo?.Failures ?? 0} pboAllocations={_overlayPbo?.Allocations ?? 0} overlayBytes={(long)_overlayW * _overlayH * 4 + (long)_overlaySecondW * _overlaySecondH * 4} totalMs={total:F2} contextMs={context:F2} setupMs={setup:F2} groundMs={ground:F2} overlayUploadMs={upload:F2} overlayDrawMs={overlay:F2} postMs={post:F2} uiMs={ui:F2} probeMs={diagnostics:F2} tailMs={tail:F2} displayEndMs={end:F2}"));
+            log(FormattableString.Invariant($"RP13 PRESENT ok={success} scene={scene} hybrid={hybrid} slot={_overlaySlot} ring={_texOverlaySecond != 0 && !_overlayRingFailed} pboUploads={_retiredPboUploads + (_overlayPbo?.Uploads ?? 0)} pboBusy={_retiredPboBusy + (_overlayPbo?.Busy ?? 0)} pboFailures={_retiredPboFailures + (_overlayPbo?.Failures ?? 0)} pboAllocations={_retiredPboAllocations + (_overlayPbo?.Allocations ?? 0)} overlayBytes={(long)_overlayW * _overlayH * 4 + (long)_overlaySecondW * _overlaySecondH * 4} totalMs={total:F2} contextMs={context:F2} setupMs={setup:F2} groundMs={ground:F2} overlayUploadMs={upload:F2} overlayDrawMs={overlay:F2} postMs={post:F2} uiMs={ui:F2} probeMs={diagnostics:F2} tailMs={tail:F2} displayEndMs={end:F2}"));
             if (!periodic) return;
             log(FormattableString.Invariant($"RP13 PRESENT-SUMMARY samples={_presentSamples} avgMs={_presentTotalMs / _presentSamples:F2} peakMs={_presentPeakMs:F2} displayEndAvgMs={_presentEndTotalMs / _presentSamples:F2} displayEndPeakMs={_presentEndPeakMs:F2}"));
             if (_ui != null)
@@ -524,7 +712,7 @@ void main() {
         /// 이미 그린 프레임이 있고 clear 색은 지면 밖(멀리)이 비칠 때의 색이다.
         /// </summary>
         public bool Present(int w, int h, ZoneCamera cam, ZoneGroundTex ground, Bitmap overlay, float clearR, float clearG, float clearB, Action<IUiCanvas> uiDraw = null, int quality = 2, Action<string> diagnostic = null,
-            GpuTextureHandle gpuGround = null, Bitmap transparentOverlay = null, Action<string> performance = null)
+            GpuTextureHandle gpuGround = null, Bitmap transparentOverlay = null, Action<string> performance = null, Action<IUiCanvas> warmUiDraw = null)
         {
             long start = performance != null ? Stopwatch.GetTimestamp() : 0, stamp = start;
             if (w <= 0 || h <= 0 || _ctx == null || !_ctx.BeginDisplay()) return false;
@@ -535,6 +723,7 @@ void main() {
             {
                 if (!_swapSet) { _swapSet = true; _ctx.SetSwapInterval(1); }                     // 수직 동기화(확장이 없으면 무시)
                 Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0);
+                WarmUiOnLoader(w, h, warmUiDraw, performance);
                 scene = BeginScene(w, h, quality);
                 if (diagnostic != null) diagnostic($"GL-BEGIN current={_ctx.DisplayCurrent} scene={scene} size={w}x{h} error=0x{Gl.GetError():X}");
                 Gl.Viewport(0, 0, w, h);
@@ -592,7 +781,7 @@ void main() {
                 Bitmap selectedOverlay = hybrid ? transparentOverlay : overlay;
                 if (selectedOverlay != null)
                 {
-                    UploadOverlay(selectedOverlay);
+                    UploadOverlay(selectedOverlay, hybrid);
                     uploadMs = PresentLap(ref stamp);
                     if (diagnostic != null) diagnostic($"GL-UPLOAD size={selectedOverlay.Width}x{selectedOverlay.Height} error=0x{Gl.GetError():X}");
                     Gl.Enable(Gl.BLEND); Gl.BlendFunc(Gl.ONE, Gl.ONE_MINUS_SRC_ALPHA);          // 곱해진 알파(PArgb)
@@ -673,7 +862,15 @@ void main() {
             return report;
         }
 
-        internal bool TryGround(MapScene map, ViewState view, bool first, float dx, float dy, out GpuTextureHandle texture, out string report, bool commitLod = true, bool warming = false)
+        internal void ResetGroundAfterFailure()
+        {
+            if (_ctx == null) throw new InvalidOperationException("Zone context unavailable");
+            _ctx.EnsureCurrent();
+            _groundProbe?.Dispose();
+            _groundProbe = null; _groundProbeOwner = null;
+        }
+
+        internal bool TryGround(MapScene map, ViewState view, bool first, float dx, float dy, out GpuTextureHandle texture, out string report, bool commitLod = true, bool warming = false, bool boostUploads = false)
         {
             texture = null;
             report = "no-context";
@@ -690,7 +887,16 @@ void main() {
             }
             if (!ReferenceEquals(_groundProbeOwner, map))
             {
-                ReleaseStaticRun();
+                // Map-owned layers cannot retain disposed map/minimap sources.
+                for (int lane = 0; lane < 2; ++lane)
+                {
+                    try { _layers[lane].Dispose(); if (lane == 0) _worldOther.Dispose(); }
+                    catch (Exception ex)
+                    {
+                        _layers[lane].Failed = true;
+                        Fault(lane, "map layer reset: " + ex.Message);
+                    }
+                }
                 _groundProbe?.Dispose();
                 _groundProbe = null;
                 _groundProbeOwner = null;
@@ -715,7 +921,7 @@ void main() {
                     map.DrawGround(adapter, view, first);
                     rejection = adapter.Rejection;
                     return adapter.Accepted;
-                }, out texture, warming, commitLod && GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableGpuGroundChunkRecovery);
+                }, out texture, warming, commitLod && GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableGpuGroundChunkRecovery, boostUploads);
                 if (ok && commitLod) adapter?.CommitLodChanges();
             }
             finally { adapter?.Dispose(); }
@@ -724,29 +930,31 @@ void main() {
         }
 
         internal bool TryDirectActor(GpuTextureHandle ground, Bitmap prefix, uint actor, int cell,
-            RectangleF destination, out GpuTextureHandle result)
+            RectangleF destination, ActorGpuStyle style, out GpuTextureHandle result)
         {
             result = null;
-            if (_ctx == null || _worldRunFailed || !MonsterGl.SharesZone(_ctx) ||
+            if (_ctx == null || !MonsterGl.SharesZone(_ctx) ||
                 ground == null || prefix == null || actor == 0 ||
-                !GameViewer.Core.Logic.RenderWorkPolicy.DirectActorPixelMatch(destination.X, destination.Y, destination.Width, destination.Height, cell))
+                !style.Matches(destination, cell))
                 return false;
             try
             {
                 _ctx.EnsureCurrent();
-                if (ground.Width != prefix.Width || ground.Height != prefix.Height ||
+                if (!CanUseOptional(4, prefix.Width, prefix.Height) ||
+                    ground.Width != prefix.Width || ground.Height != prefix.Height ||
                     !ground.PremultipliedAlpha || !ground.TryGetCurrentName(out uint groundName)) return false;
-                if (!SharedActorFence.TryAcquire(() => _ctx.EnsureCurrent())) return false;
+                if (!Gl.IsTexture(actor)) { Fault(4, "actor texture not visible in consumer context"); return false; }
+                if (!SharedActorFence.TryAcquire(_ctx, () => _ctx.EnsureCurrent())) return false;
                 bool ok;
                 try { ok = ComposeWorld(ground, prefix, pass =>
                 {
                     var screen = new RectangleF(0, 0, prefix.Width, prefix.Height);
                     pass.DrawExternal(groundName, screen, ground.BottomLeftOrigin);
-                    UploadOverlay(prefix);
+                    UploadOverlay(prefix, true);
                     if (Gl.GetError() != 0) return false;
                     pass.DrawExternal(_overlaySlot == 1 ? _texOverlaySecond : _texOverlay, screen, false);
                     float uv = cell / (float)MonsterGl.ResolveTextureSide;
-                    pass.DrawExternalRegion(actor, destination, new RectangleF(0, uv, uv, -uv));
+                    pass.DrawExternalActor(actor, destination, new RectangleF(0, uv, uv, -uv), cell, style);
                     return true;
                 }, out result); }
                 finally {
@@ -754,12 +962,15 @@ void main() {
                     // if this transaction threw after sampling it.
                     SharedActorFence.CompleteConsumer();
                 }
-                return ok && Gl.GetError() == 0;
+                uint error = Gl.GetError();
+                if (!ok || error != 0) { result = null; _compositorDirty = true; Fault(6, "actor output rejected"); }
+                return ok && error == 0;
             }
             catch (Exception ex)
             {
-                _worldRunFailed = true;
-                LandscapeDiagnostics.Write("RP28 actor composition disabled: " + ex.Message);
+                _compositorDirty = true;
+                Fault(4, "actor composition: " + ex.Message);
+                Fault(6, "actor compositor exception");
                 return false;
             }
         }
@@ -777,181 +988,228 @@ void main() {
         {
             var pass = SelectWorldTarget(input);
             bool ok = pass.TryRender(prefix.Width, prefix.Height, _ => draw(pass), out result);
-            if (ok && ReferenceEquals(pass, _worldRunPass)) _lastPrimaryOutput = result;
+            if (ok)
+            {
+                _health[6].Record(HealthNow, 0, true, 4.0);
+                if (ReferenceEquals(pass, _worldRunPass)) _lastPrimaryOutput = result;
+            }
             return ok;
         }
-        private bool _worldRunFailed;
         private readonly System.Collections.Generic.HashSet<Bitmap> _worldRunImages = new(System.Collections.Generic.ReferenceEqualityComparer.Instance);
         internal long WorldRunPreflightImages { get; private set; }
         internal long WorldRunPreflightMisses { get; private set; }
         internal double WorldRunPreflightMs { get; private set; }
-
-        // Cache the transparent, ordered static run independently of the
-        // ground/CPU prefix. One screen-sized entry bounds VRAM and never crosses
-        // an actor or foreground boundary. Exact placement prevents resampling.
-        private GpuGroundRenderer _staticRunPass;
-        private GpuTextureHandle _staticRunTexture;
-        private readonly System.Collections.Generic.List<WorldGpuSprite> _staticRunKey = new();
-        private readonly System.Collections.Generic.List<int> _staticRunVersions = new();
-        private float _staticRunDx, _staticRunDy;
         internal long StaticRunHits { get; private set; }
         internal long StaticRunBuilds { get; private set; }
         internal long StaticRunTranslatedHits { get; private set; }
+        internal long StaticRunCroppedBuilds { get; private set; }
 
-        private void ReleaseStaticRun()
+        // One bounded ordered world run plus independent mini-map/top/bottom HUD
+        // layers. No run may cross an actor/order boundary. FBO textures are borrowed.
+        private sealed class LayerCache : IDisposable
         {
-            _staticRunTexture = null;
-            _staticRunKey.Clear();
-            _staticRunVersions.Clear();
-            _staticRunPass?.Dispose();
-            _staticRunPass = null;
+            internal GpuGroundRenderer Pass;
+            internal GpuTextureHandle Texture;
+            internal readonly System.Collections.Generic.List<WorldGpuSprite> Key = new();
+            internal readonly System.Collections.Generic.List<int> Versions = new();
+            internal Rectangle Bounds;
+            internal int Width, Height;
+            internal float Dx, Dy;
+            internal bool Failed;
+            internal long LastUsed;
+            internal void Invalidate() { Texture = null; Key.Clear(); Versions.Clear(); }
+            public void Dispose() { Invalidate(); Pass?.Dispose(); Pass = null; }
+        }
+        private readonly LayerCache[] _layers = { new(), new(), new(), new() };
+        private readonly LayerCache _worldOther = new();
+        private long _worldCacheClock;
+        private static bool SameRun(LayerCache c, System.Collections.Generic.IReadOnlyList<WorldGpuSprite> sprites)
+        {
+            if (c.Texture == null || c.Key.Count != sprites.Count) return false;
+            for (int i = 0; i < sprites.Count; ++i)
+                if (!ReferenceEquals(c.Key[i].Image, sprites[i].Image) ||
+                    c.Versions[i] != GfxImages.Version(sprites[i].Image)) return false;
+            return true;
         }
 
-        private bool TryStaticRunLayer(int width, int height,
-            System.Collections.Generic.IReadOnlyList<WorldGpuSprite> sprites, float dx, float dy,
-            bool warmOnly, out GpuTextureHandle layer, out float shiftX, out float shiftY)
+        private static bool SameRunGeometry(LayerCache c, System.Collections.Generic.IReadOnlyList<WorldGpuSprite> sprites,
+            int width, int height, float dx, float dy)
         {
-            layer = null; shiftX = shiftY = 0;
-            bool cacheable = sprites.Count > 1;
-            bool match = cacheable && !warmOnly && _staticRunTexture != null &&
-                _staticRunTexture.Width == width && _staticRunTexture.Height == height &&
-                _staticRunKey.Count == sprites.Count;
-            float tx = 0, ty = 0;
-            if (match)
-            {
-                tx = (sprites[0].Destination.X + dx) - (_staticRunKey[0].Destination.X + _staticRunDx);
-                ty = (sprites[0].Destination.Y + dy) - (_staticRunKey[0].Destination.Y + _staticRunDy);
-                match = float.IsFinite(tx) && float.IsFinite(ty) && tx == MathF.Round(tx) && ty == MathF.Round(ty);
-            }
+            if (c.Width != width || c.Height != height || !SameRun(c, sprites)) return false;
+            float tx = sprites[0].Destination.X + dx - (c.Key[0].Destination.X + c.Dx);
+            float ty = sprites[0].Destination.Y + dy - (c.Key[0].Destination.Y + c.Dy);
+            if (!float.IsFinite(tx) || !float.IsFinite(ty) || tx != MathF.Round(tx) || ty != MathF.Round(ty)) return false;
             var viewport = new RectangleF(0, 0, width, height);
-            for (int i = 0; match && i < sprites.Count; ++i)
+            for (int i = 0; i < sprites.Count; i++)
             {
-                var oldRect = _staticRunKey[i].Destination; oldRect.Offset(_staticRunDx, _staticRunDy);
-                var newRect = sprites[i].Destination; newRect.Offset(dx, dy);
-                var shifted = oldRect; shifted.Offset(tx, ty);
-                match = ReferenceEquals(_staticRunKey[i].Image, sprites[i].Image) && shifted == newRect &&
-                    _staticRunVersions[i] == GfxImages.Version(sprites[i].Image);
-                // A cached screen-clipped layer cannot reveal missing pixels.
+                var prior = c.Key[i].Destination; prior.Offset(c.Dx, c.Dy);
+                var next = sprites[i].Destination; next.Offset(dx, dy);
+                var shifted = prior; shifted.Offset(tx, ty);
+                if (shifted != next) return false;
                 if (tx != 0 || ty != 0)
                 {
-                    oldRect.Inflate(1, 1); newRect.Inflate(1, 1);
-                    match &= viewport.Contains(oldRect) && viewport.Contains(newRect);
+                    prior.Inflate(1, 1); next.Inflate(1, 1);
+                    if (!viewport.Contains(prior) || !viewport.Contains(next)) return false;
                 }
-            }
-            if (match && _staticRunTexture.TryGetCurrentName(out _))
-            {
-                ++StaticRunHits;
-                if (tx != 0 || ty != 0) ++StaticRunTranslatedHits;
-                layer = _staticRunTexture; shiftX = tx; shiftY = ty;
-                return true;
-            }
-
-            _staticRunTexture = null;
-            _staticRunKey.Clear();
-            _staticRunVersions.Clear();
-            _staticRunPass ??= new GpuGroundRenderer(64L * 1048576, 8L * 1048576, 4);
-            if (!_staticRunPass.TryRender(width, height, target =>
-            {
-                bool resident = true;
-                _worldRunImages.Clear();
-                long preflightStart = Stopwatch.GetTimestamp();
-                try
-                {
-                    foreach (var sprite in sprites)
-                    {
-                        if (!_worldRunImages.Add(sprite.Image)) continue;
-                        ++WorldRunPreflightImages;
-                        if (!_staticRunPass.PrepareRequired(sprite.Image))
-                        {
-                            ++WorldRunPreflightMisses;
-                            resident = false;
-                        }
-                    }
-                }
-                finally
-                {
-                    _worldRunImages.Clear();
-                    WorldRunPreflightMs += (Stopwatch.GetTimestamp() - preflightStart) * 1000.0 / Stopwatch.Frequency;
-                }
-                return !warmOnly && resident && _staticRunPass.DrawPreparedWorldSprites(sprites, dx, dy);
-            }, out layer)) return false;
-            if (cacheable)
-            {
-                foreach (var sprite in sprites)
-                {
-                    _staticRunKey.Add(sprite);
-                    _staticRunVersions.Add(GfxImages.Version(sprite.Image));
-                }
-                _staticRunDx = dx; _staticRunDy = dy;
-                _staticRunTexture = layer;
-                ++StaticRunBuilds;
             }
             return true;
         }
 
-        internal bool TryWorldObjectRun(GpuTextureHandle ground, Bitmap prefix,
+        internal bool TryPrepareWorldLayer(int width, int height,
             System.Collections.Generic.IReadOnlyList<WorldGpuSprite> sprites, float dx, float dy,
-            out GpuTextureHandle result, bool warmOnly = false)
+            bool warmOnly, int lane, out GpuTextureHandle layer, out RectangleF destination)
         {
-            result = null;
-            if (_ctx == null || _worldRunFailed || ground == null || prefix == null) return false;
+            layer = null; destination = RectangleF.Empty;
+            if (_ctx == null || lane < 0 || lane >= _layers.Length || !CanUseOptional(lane, width, height) ||
+                sprites.Count == 0 || width <= 0 || height <= 0 ||
+                (long)width * height > 4194304) return false;
+            var cache = _layers[lane];
+            if (lane == 0)
+            {
+                // First try the ordered image/version key. Exact geometry and clip
+                // validation below still decides whether a translated hit is valid.
+                bool primaryMatch = SameRunGeometry(cache, sprites, width, height, dx, dy);
+                bool alternateMatch = !_worldOther.Failed && SameRunGeometry(_worldOther, sprites, width, height, dx, dy);
+                if (!_worldOther.Failed && !primaryMatch && (alternateMatch ||
+                    (cache.Texture != null && (_worldOther.Texture == null || _worldOther.LastUsed < cache.LastUsed))))
+                    cache = _worldOther;
+                cache.LastUsed = ++_worldCacheClock;
+            }
+            if (cache.Failed) return false;
             try
             {
                 _ctx.EnsureCurrent();
-                if (ground.Width != prefix.Width || ground.Height != prefix.Height ||
-                    !ground.PremultipliedAlpha || !ground.TryGetCurrentName(out uint groundName)) return false;
-                if (sprites.Count > 1)
+                var viewport = new RectangleF(0, 0, width, height);
+                bool match = !warmOnly && cache.Texture != null && cache.Width == width &&
+                    cache.Height == height && cache.Key.Count == sprites.Count;
+                float tx = 0, ty = 0;
+                if (match)
                 {
-                    if (!TryStaticRunLayer(prefix.Width, prefix.Height, sprites, dx, dy, warmOnly, out var layer, out float shiftX, out float shiftY) ||
-                        !layer.TryGetCurrentName(out uint layerName)) return false;
-                    return ComposeWorld(ground, prefix, pass =>
-                    {
-                        var screen = new RectangleF(0, 0, prefix.Width, prefix.Height);
-                        pass.DrawExternal(groundName, screen, ground.BottomLeftOrigin);
-                        UploadOverlay(prefix);
-                        if (Gl.GetError() != 0) return false;
-                        pass.DrawExternal(_overlaySlot == 1 ? _texOverlaySecond : _texOverlay, screen, false);
-                        screen.Offset(shiftX, shiftY);
-                        pass.DrawExternal(layerName, screen, layer.BottomLeftOrigin);
-                        return true;
-                    }, out result);
+                    tx = sprites[0].Destination.X + dx - (cache.Key[0].Destination.X + cache.Dx);
+                    ty = sprites[0].Destination.Y + dy - (cache.Key[0].Destination.Y + cache.Dy);
+                    match = float.IsFinite(tx) && float.IsFinite(ty) && tx == MathF.Round(tx) && ty == MathF.Round(ty);
                 }
-                return ComposeWorld(ground, prefix, pass =>
+                RectangleF union = RectangleF.Empty;
+                for (int i = 0; i < sprites.Count; ++i)
                 {
-                    bool resident = true;
+                    var rect = sprites[i].Destination; rect.Offset(dx, dy);
+                    if (!float.IsFinite(rect.X) || !float.IsFinite(rect.Y) ||
+                        !float.IsFinite(rect.Right) || !float.IsFinite(rect.Bottom) ||
+                        rect.Width <= 0 || rect.Height <= 0) return false;
+                    // Auto world mode is exact-size/integer only. Explicit
+                    // world opt-in retains its RP54 bilinear path.
+                    bool exact = lane != 0 || !EngineConfig.Current.Graphics.EnableGpuWorldObjectRuns;
+                    if (sprites[i].Image == null || (exact &&
+                        (rect.X != MathF.Round(rect.X) || rect.Y != MathF.Round(rect.Y) ||
+                         rect.Width != sprites[i].Image.Width || rect.Height != sprites[i].Image.Height))) return false;
+                    union = i == 0 ? rect : RectangleF.Union(union, rect);
+                    if (!match) continue;
+                    var old = cache.Key[i].Destination; old.Offset(cache.Dx, cache.Dy);
+                    var shifted = old; shifted.Offset(tx, ty);
+                    match = ReferenceEquals(cache.Key[i].Image, sprites[i].Image) && shifted == rect &&
+                        cache.Versions[i] == GfxImages.Version(sprites[i].Image);
+                    if (tx != 0 || ty != 0)
+                    {
+                        old.Inflate(1, 1); rect.Inflate(1, 1);
+                        match &= viewport.Contains(old) && viewport.Contains(rect);
+                    }
+                }
+                if (match && cache.Texture.TryGetCurrentName(out _))
+                {
+                    ++StaticRunHits;
+                    if (tx != 0 || ty != 0) ++StaticRunTranslatedHits;
+                    layer = cache.Texture; destination = cache.Bounds;
+                    destination.Offset(tx, ty);
+                    return true;
+                }
+                // A speculative request must not overwrite the resident run.
+                if (warmOnly && cache.Texture != null) return false;
+                union.Inflate(1, 1);
+                union = RectangleF.Intersect(viewport, union);
+                if (union.Width <= 0 || union.Height <= 0) return false;
+                var bounds = Rectangle.FromLTRB((int)MathF.Floor(union.Left), (int)MathF.Floor(union.Top),
+                    (int)MathF.Ceiling(union.Right), (int)MathF.Ceiling(union.Bottom));
+                cache.Invalidate();
+                cache.Pass ??= new GpuGroundRenderer((lane == 0 ? 32L : 16L) * 1048576, 8L * 1048576, 4, true);
+                bool invoked = false, resident = true;
+                if (!cache.Pass.TryRender(bounds.Width, bounds.Height, target =>
+                {
+                    invoked = true;
+                    long start = Stopwatch.GetTimestamp();
                     _worldRunImages.Clear();
-                    long preflightStart = Stopwatch.GetTimestamp();
                     try
                     {
                         foreach (var sprite in sprites)
                         {
                             if (!_worldRunImages.Add(sprite.Image)) continue;
                             ++WorldRunPreflightImages;
-                            if (!pass.PrepareRequired(sprite.Image))
-                            {
-                                ++WorldRunPreflightMisses;
-                                resident = false;
-                            }
+                            if (!cache.Pass.PrepareRequired(sprite.Image)) { ++WorldRunPreflightMisses; resident = false; }
                         }
                     }
                     finally
                     {
                         _worldRunImages.Clear();
-                        WorldRunPreflightMs += (Stopwatch.GetTimestamp() - preflightStart) * 1000.0 / Stopwatch.Frequency;
+                        WorldRunPreflightMs += (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
                     }
-                    if (warmOnly || !resident) return false; // cache warms; no overlay upload or CPU pixels discarded
-                    var screen = new RectangleF(0, 0, prefix.Width, prefix.Height);
-                    pass.DrawExternal(groundName, screen, ground.BottomLeftOrigin);
-                    UploadOverlay(prefix);
-                    if (Gl.GetError() != 0) return false;
-                    pass.DrawExternal(_overlaySlot == 1 ? _texOverlaySecond : _texOverlay, screen, false);
-                    return pass.DrawPreparedWorldSprites(sprites, dx, dy);
-                }, out result);
+                    return !warmOnly && resident && cache.Pass.DrawPreparedWorldSprites(sprites, dx - bounds.X, dy - bounds.Y);
+                }, out layer))
+                {
+                    // No callback means target allocation failed; a resident
+                    // non-warm pass must succeed. Cold texture misses are normal.
+                    if (!invoked || (!warmOnly && resident))
+                    {
+                        cache.Failed = true;
+                        Fault(lane, "layer FBO or resident draw rejected");
+                    }
+                    return false;
+                }
+                foreach (var sprite in sprites)
+                {
+                    cache.Key.Add(sprite); cache.Versions.Add(GfxImages.Version(sprite.Image));
+                }
+                cache.Dx = dx; cache.Dy = dy; cache.Width = width; cache.Height = height;
+                cache.Bounds = bounds; cache.Texture = layer; destination = bounds;
+                ++StaticRunBuilds;
+                if (bounds.Width < width || bounds.Height < height) ++StaticRunCroppedBuilds;
+                return true;
             }
             catch (Exception ex)
             {
-                _worldRunFailed = true;
-                LandscapeDiagnostics.Write("RP16 WORLD-RUN disabled: " + ex.Message);
+                cache.Failed = true;
+                Fault(lane, "layer prepare: " + ex.Message);
+                return false;
+            }
+        }
+
+        internal bool TryCompositePreparedLayer(GpuTextureHandle ground, Bitmap prefix,
+            GpuTextureHandle layer, RectangleF destination, int lane, out GpuTextureHandle result)
+        {
+            result = null;
+            if (_ctx == null || ground == null || prefix == null || layer == null || !CanUseOptional(lane, prefix.Width, prefix.Height)) return false;
+            try
+            {
+                _ctx.EnsureCurrent();
+                if (ground.Width != prefix.Width || ground.Height != prefix.Height ||
+                    !ground.PremultipliedAlpha || !ground.TryGetCurrentName(out uint groundName) ||
+                    !layer.TryGetCurrentName(out uint layerName)) return false;
+                bool ok = ComposeWorld(ground, prefix, pass =>
+                {
+                    var screen = new RectangleF(0, 0, prefix.Width, prefix.Height);
+                    pass.DrawExternal(groundName, screen, ground.BottomLeftOrigin);
+                    UploadOverlay(prefix, true);
+                    if (Gl.GetError() != 0) return false;
+                    pass.DrawExternal(_overlaySlot == 1 ? _texOverlaySecond : _texOverlay, screen, false);
+                    pass.DrawExternal(layerName, destination, layer.BottomLeftOrigin);
+                    return true;
+                }, out result);
+                if (!ok) { _compositorDirty = true; Fault(6, "layer output rejected"); }
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                _compositorDirty = true;
+                Fault(lane, "layer composition: " + ex.Message);
+                Fault(6, "layer compositor exception");
                 return false;
             }
         }
@@ -964,7 +1222,9 @@ void main() {
             {
                 _ctx.EnsureCurrent();
                 try { _overlayPbo?.Dispose(); } catch (Exception ex) { Console.Error.WriteLine(ex); } finally { _overlayPbo = null; }
-                try { ReleaseStaticRun(); } catch (Exception ex) { Console.Error.WriteLine(ex); }
+                try { _worldOther.Dispose(); } catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex); }
+                foreach (var layer in _layers)
+                    try { layer.Dispose(); } catch (Exception ex) { Console.Error.WriteLine(ex); }
                 try { _worldRunAlternate?.Dispose(); } catch (Exception ex) { Console.Error.WriteLine(ex); } finally { _worldRunAlternate = null; _lastPrimaryOutput = null; }
                 try { _worldRunPass?.Dispose(); } catch (Exception ex) { Console.Error.WriteLine(ex); } finally { _worldRunPass = null; }
                 try { _groundProbe?.Dispose(); } catch (Exception ex) { Console.Error.WriteLine(ex); } finally { _groundProbe = null; _groundProbeOwner = null; }

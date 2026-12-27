@@ -25,7 +25,7 @@ internal sealed class ScriptAuditDialog : Form
     }
     private async System.Threading.Tasks.Task RunAsync()
     {
-        string script = Path.Combine(_root, "GameTool", "Scripts", "Diagnostics", "Audit-GameToolScripts.py");
+        string script = Path.Combine(_root, "GameTool", "Scripts", "Tool", "Diagnostics", "Audit-GameToolScripts.py");
         if (!File.Exists(script)) { MessageBox.Show(this, "검사 스크립트를 찾을 수 없습니다: " + script); return; }
         _run.Enabled = false;
         _output.Clear();

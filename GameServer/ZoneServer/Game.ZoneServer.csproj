@@ -24,6 +24,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="../Config/ZoneServer.Features.json" Link="ZoneServer.Features.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="StackExchange.Redis" Version="2.8.31" />
+    <Compile Include="../GameCommon/ServerTtlHeartbeat.cs" Link="Monitoring/ServerTtlHeartbeat.cs" />
+
   </ItemGroup>
 </Project>

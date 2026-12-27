@@ -8,6 +8,7 @@ namespace GameViewer.Core.Config
     {
         public static readonly string ConfigPath = Path.Combine(AppContext.BaseDirectory, "Config", "EngineSettings.json");
         private static readonly JsonSerializerOptions Options = new JsonSerializerOptions { WriteIndented = true, PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+        private static bool ValidProfile;
         private static readonly HashSet<string> ExplicitStartupFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // Runtime snapshot: UI edits Pending only; restart applies all engine switches consistently.
         public static EngineSettings Current { get; } = Load();
@@ -42,9 +43,10 @@ namespace GameViewer.Core.Config
                 s.PostProcessing.MediumBloomStrength = Math.Clamp(s.PostProcessing.MediumBloomStrength, 0f, .5f);
                 s.PostProcessing.HighBloomStrength = Math.Clamp(s.PostProcessing.HighBloomStrength, 0f, .5f);
                 UiLayoutDefaults.Apply(s, Options);
+                ValidProfile = File.Exists(ConfigPath);
                 return s;
             }
-            catch (Exception ex) { ExplicitStartupFields.Clear(); LoadError = ex.Message; Console.Error.WriteLine("Engine config: " + ex.Message); return new EngineSettings(); }
+            catch (Exception ex) { ValidProfile = false; ExplicitStartupFields.Clear(); LoadError = ex.Message; Console.Error.WriteLine("Engine config: " + ex.Message); return new EngineSettings(); }
         }
         // Keep the same ranges as the viewer's command-line validation.
         private static string NormalizeRenderer(string value) =>
@@ -86,13 +88,49 @@ namespace GameViewer.Core.Config
             return null;
         }
 
+        // Only these experimental features participate. Never auto-enable
+        // a quality option or an explicitly disabled feature.
+        private static readonly string[] AutoGpuKeys =
+        {
+            nameof(GraphicsSettings.EnableGpuWorldObjectRuns),
+            nameof(GraphicsSettings.EnableGpuDirectActorComposition),
+            nameof(GraphicsSettings.EnableSharedRenderContexts),
+            nameof(GraphicsSettings.EnableGpuMiniMapLayer),
+            nameof(GraphicsSettings.EnableGpuHudStaticLayer),
+            nameof(GraphicsSettings.EnableOverlayPboUpload)
+        };
+
+        public static bool GpuFeatureRequested(string key, bool configured) =>
+            configured || (ValidProfile && Current.Graphics.EnableGpuAutoActivation &&
+                Array.IndexOf(AutoGpuKeys, key) >= 0 && !ExplicitStartupFields.Contains("Graphics." + key));
+
+        public static string GpuFeaturePolicy(string key, bool configured) =>
+            ExplicitStartupFields.Contains("Graphics." + key) ? (configured ? "explicit-on" : "explicit-off") :
+                GpuFeatureRequested(key, configured) ? "auto" : "off";
+
+        // Existing settings UI does not edit these switches. Preserve absent
+        // auto keys when saving unrelated HUD/layout settings. Explicit false
+        // stays false, and an explicitly changed true is written.
+        private static string SerializeWithAutoIntent()
+        {
+            string json = UiLayoutDefaults.SerializePersonal(Pending, Options);
+            var root = System.Text.Json.Nodes.JsonNode.Parse(json).AsObject();
+            if (ValidProfile && root["Graphics"] is System.Text.Json.Nodes.JsonObject graphics)
+                foreach (string key in AutoGpuKeys)
+                    if (!ExplicitStartupFields.Contains("Graphics." + key) &&
+                        graphics[key] is System.Text.Json.Nodes.JsonValue value &&
+                        value.TryGetValue<bool>(out bool enabled) && !enabled)
+                        graphics.Remove(key);
+            return root.ToJsonString(Options);
+        }
+
         public static bool TrySave(out string error)
         {
             string temp = ConfigPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath));
-                File.WriteAllText(temp, UiLayoutDefaults.SerializePersonal(Pending, Options));
+                File.WriteAllText(temp, SerializeWithAutoIntent());
                 File.Move(temp, ConfigPath, true); error = null; return true;
             }
             catch (Exception ex) { error = ex.Message; return false; }

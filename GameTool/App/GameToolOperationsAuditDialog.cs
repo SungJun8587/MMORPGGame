@@ -101,7 +101,7 @@ internal sealed class GameToolOperationsAuditDialog : Form
     private async Task ExecuteAsync()
     {
         if (running != null) return;
-        string script = Path.Combine(repositoryRoot, "GameTool", "Scripts", "Build", "Test-GameToolOperations.ps1");
+        string script = Path.Combine(repositoryRoot, "GameTool", "Scripts", "Tool", "Tests", "Test-GameToolOperations.ps1");
         if (!File.Exists(script))
         {
             MessageBox.Show(this, "운영 검사 스크립트를 찾지 못했습니다. GT55A 패치를 먼저 적용하세요.\n" + script);

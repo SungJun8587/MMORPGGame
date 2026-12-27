@@ -1,0 +1,34 @@
+﻿2026-12-27 18:25:44.897 [stdout] info: Microsoft.Hosting.Lifetime[14]
+2026-12-27 18:25:44.897 [stdout]       Now listening on: https://localhost:7443
+2026-12-27 18:25:44.897 [stdout] info: Microsoft.Hosting.Lifetime[0]
+2026-12-27 18:25:44.897 [stdout]       Application started. Press Ctrl+C to shut down.
+2026-12-27 18:25:44.898 [stdout] info: Microsoft.Hosting.Lifetime[0]
+2026-12-27 18:25:44.898 [stdout]       Hosting environment: Production
+2026-12-27 18:25:44.898 [stdout] info: Microsoft.Hosting.Lifetime[0]
+2026-12-27 18:25:44.898 [stdout]       Content root path: K:\GitHub\MMORPGGame\GameServer\AccountServer
+2026-12-27 18:25:49.073 [stderr] [Heartbeat] server:account:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:26:00.109 [stderr] [Heartbeat] server:account:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:26:00.262 [stdout] info: Microsoft.AspNetCore.Hosting.Diagnostics[1]
+2026-12-27 18:26:00.262 [stdout]       Request starting HTTP/1.1 POST https://localhost:7443/internal/auth/token - application/json;+charset=utf-8 -
+2026-12-27 18:26:00.390 [stdout] info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]
+2026-12-27 18:26:00.390 [stdout]       Executing endpoint 'HTTP: POST /internal/auth/{operation}'
+2026-12-27 18:26:00.698 [stdout] [2026-12-27 18:26:00] # [MySqlDb:game] slow op=account.get 281.3ms
+2026-12-27 18:26:00.712 [stdout] info: Microsoft.AspNetCore.Http.Result.JsonResult[3]
+2026-12-27 18:26:00.712 [stdout]       Writing value of type 'RemoteAuthResponse' as Json.
+2026-12-27 18:26:00.717 [stdout] info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]
+2026-12-27 18:26:00.717 [stdout]       Executed endpoint 'HTTP: POST /internal/auth/{operation}'
+2026-12-27 18:26:00.719 [stdout] info: Microsoft.AspNetCore.Hosting.Diagnostics[2]
+2026-12-27 18:26:00.719 [stdout]       Request finished HTTP/1.1 POST https://localhost:7443/internal/auth/token - 200 - application/json;+charset=utf-8 457.9306ms
+2026-12-27 18:26:11.150 [stderr] [Heartbeat] server:account:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:26:22.191 [stderr] [Heartbeat] server:account:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:26:33.226 [stderr] [Heartbeat] server:account:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:26:44.255 [stderr] [Heartbeat] server:account:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:26:55.290 [stderr] [Heartbeat] server:account:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:27:02.303 [stderr] [Heartbeat] server:account:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:27:13.334 [stderr] [Heartbeat] server:account:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:27:24.362 [stderr] [Heartbeat] server:account:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:27:31.386 [stderr] [Heartbeat] server:account:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:27:42.414 [stderr] [Heartbeat] server:account:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:27:53.450 [stderr] [Heartbeat] server:account:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:28:04.487 [stderr] [Heartbeat] server:account:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:28:15.517 [stderr] [Heartbeat] server:account:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.

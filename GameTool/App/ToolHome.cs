@@ -28,28 +28,144 @@ internal sealed class ToolHome : Form
         }
         catch (Exception ex) { Console.Error.WriteLine("Settings: " + ex.Message); }
     }
+    // Pinned tools are stored independently of GameData and survive restarts.
+    static string FavoritesPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameTool", "PinnedTools.txt");
+    readonly HashSet<string> pinnedTools = new(StringComparer.Ordinal);
+    static string WorkspacePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameTool", "WorkspaceLayout.txt");
+    static string RecentToolsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameTool", "RecentTools.txt");
+    readonly List<string> recentTools = new();
     Process? child;
     string? loadedRoot;
     public ToolHome()
     {
         Text = "GameTool | MMORPG Studio"; Width = 1280; Height = 800;
         MinimumSize = new Size(950, 600); AutoScaleMode = AutoScaleMode.Dpi; StartPosition = FormStartPosition.CenterScreen;
-        var workspace = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
-        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 270));
-        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        // Resizable navigation/workspace split; persist user layout across sessions.
+        var workspace = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical,
+            FixedPanel = FixedPanel.None, SplitterWidth = 6 };
+        int desiredNavigationWidth = 270;
+        try
+        {
+            if (File.Exists(WorkspacePath) && int.TryParse(File.ReadAllText(WorkspacePath).Trim(), out int savedWidth))
+                desiredNavigationWidth = Math.Clamp(savedWidth, 210, 520);
+        }
+        catch (Exception ex) { Console.Error.WriteLine("Workspace layout: " + ex.Message); }
+        Shown += (_, _) =>
+        {
+            // SplitContainer validates minimum sizes immediately. During construction
+            // its width can still be too small, so configure the split after layout.
+            const int navigationMinimum = 210;
+            const int documentMinimum = 400;
+            int available = workspace.ClientSize.Width - workspace.SplitterWidth;
+            if (available < navigationMinimum + documentMinimum) return;
+
+            // Move the divider while the default minimum sizes are still in effect.
+            // Then establish the final limits, avoiding an exception from either setter.
+            int desired = Math.Clamp(desiredNavigationWidth,
+                navigationMinimum, available - documentMinimum);
+            workspace.SplitterDistance = desired;
+            workspace.Panel1MinSize = navigationMinimum;
+            workspace.Panel2MinSize = documentMinimum;
+        };
+        FormClosing += (_, _) =>
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(WorkspacePath)!);
+                string temporary = WorkspacePath + ".tmp";
+                File.WriteAllText(temporary, workspace.SplitterDistance.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                File.Move(temporary, WorkspacePath, true);
+            }
+            catch (Exception ex) { Console.Error.WriteLine("Workspace layout: " + ex.Message); }
+        };
         // Keep the title and search box fixed; only tool entries are scrollable.
         var navigation = new Panel { Dock = DockStyle.Fill };
         var menuHeader = new Panel { Dock = DockStyle.Top, Height = 92, Padding = new Padding(12, 8, 12, 4) };
         var menuTitle = new Label { Text = "MMORPG STUDIO", Dock = DockStyle.Top, Height = 42,
             Font = new Font(Font.FontFamily, 12, FontStyle.Bold) };
         // GT18: filter tool buttons without changing their actions or GameData requirements.
-        var menuSearch = new TextBox { Dock = DockStyle.Top, PlaceholderText = "도구 검색 (Ctrl+K)" };
+        var menuSearch = new TextBox { Dock = DockStyle.Top, PlaceholderText = "도구 검색 (Ctrl+K)", AccessibleDescription = "이름으로 도구 목록을 필터링" };
         menuHeader.Controls.Add(menuSearch);
         menuHeader.Controls.Add(menuTitle);
         var bar = new StableMenuFlowPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
             WrapContents = false, AutoScroll = true, Padding = new Padding(12, 4, 12, 12) };
         navigation.Controls.Add(bar);
         navigation.Controls.Add(menuHeader);
+        var quickAccess = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 0, AutoScroll = true,
+            WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(4, 2, 4, 2) };
+        var toolActions = new Dictionary<string, Action>(StringComparer.Ordinal);
+        try
+        {
+            if (File.Exists(RecentToolsPath))
+                recentTools.AddRange(File.ReadAllLines(RecentToolsPath).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).Take(12));
+        }
+        catch (Exception ex) { Console.Error.WriteLine("Recent tools: " + ex.Message); }
+        var toolRequirements = new Dictionary<string, bool>(StringComparer.Ordinal);
+        try
+        {
+            if (File.Exists(FavoritesPath))
+                foreach (var name in File.ReadAllLines(FavoritesPath))
+                    if (!string.IsNullOrWhiteSpace(name)) pinnedTools.Add(name.Trim());
+        }
+        catch (Exception ex) { Console.Error.WriteLine("Pinned tools: " + ex.Message); }
+        void RunTool(string title)
+        {
+            try
+            {
+                if (toolRequirements[title] && loadedRoot == null)
+                    throw new InvalidOperationException("GameData 경로를 먼저 적용하세요.");
+                toolActions[title]();
+                recentTools.Remove(title);
+                recentTools.Insert(0, title);
+                if (recentTools.Count > 12) recentTools.RemoveRange(12, recentTools.Count - 12);
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(RecentToolsPath)!);
+                    string temp = RecentToolsPath + ".tmp";
+                    File.WriteAllLines(temp, recentTools);
+                    File.Move(temp, RecentToolsPath, true);
+                }
+                catch (Exception ex) { Console.Error.WriteLine("Recent tools: " + ex.Message); }
+                status.Text = "실행한 도구: " + title;
+            }
+            catch (Exception ex)
+            {
+                status.Text = ex.Message;
+                MessageBox.Show(this, ex.Message, "GameTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+        void SavePins()
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(FavoritesPath)!);
+                string temporary = FavoritesPath + ".tmp";
+                File.WriteAllLines(temporary, pinnedTools.OrderBy(x => x, StringComparer.Ordinal));
+                File.Move(temporary, FavoritesPath, true);
+            }
+            catch (Exception ex) { status.Text = "즐겨찾기 저장 실패: " + ex.Message; }
+        }
+        void RefreshPins()
+        {
+            quickAccess.SuspendLayout();
+            try
+            {
+                quickAccess.Controls.Clear();
+                foreach (string title in pinnedTools.OrderBy(x => x, StringComparer.Ordinal))
+                {
+                    if (!toolActions.ContainsKey(title)) continue;
+                    var pinned = new Button { Text = "★ " + title, AutoSize = true, Height = 29,
+                        AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(3) };
+                    pinned.Click += (_, _) => RunTool(title);
+                    pinned.ContextMenuStrip = new ContextMenuStrip();
+                    pinned.ContextMenuStrip.Items.Add("즐겨찾기 해제", null, (_, _) =>
+                    { pinnedTools.Remove(title); SavePins(); RefreshPins(); });
+                    quickAccess.Controls.Add(pinned);
+                }
+                quickAccess.Height = quickAccess.Controls.Count == 0 ? 0 : 43;
+            }
+            finally { quickAccess.ResumeLayout(true); }
+        }
         var menuEntries = new List<(Control Control, bool IsHeading)>();
         var menuGroups = new List<(Label Heading, List<Button> Buttons)>();
         List<Button>? currentGroup = null;
@@ -93,10 +209,61 @@ internal sealed class ToolHome : Form
                 e.SuppressKeyPress = true;
             }
         };
+        var menuHelp = new ToolTip { AutoPopDelay = 12000, InitialDelay = 350, ReshowDelay = 150, ShowAlways = true };
+        var descriptions = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["스크립트 중복·참조 검사"] = "GameTool Scripts의 중복 파일과 참조 경로를 검사",
+            ["맵·아틀라스 정리 검사"] = "맵과 아틀라스 리소스 정리 관련 자동화 검사",
+            ["GameTool 운영 진단"] = "GameTool 운영 스크립트 및 실행 환경 진단",
+            ["뷰어 실행"] = "GameViewer 클라이언트 실행 및 테스트",
+            ["빌드 회귀 검증"] = "빌드 결과의 회귀 여부 검증",
+            ["실행 로그 대시보드"] = "작업 실행 로그와 오류 이력 조회",
+            ["로컬 서버 관리"] = "로컬 서버 상태, 순차 시작, 안전 종료 및 강제 종료 관리",
+            ["원격 서버 관리 (ServerFleet)"] = "원격 서버 배포·실행·상태 확인",
+            ["로컬 서버 상태·실행 관리"] = "이 PC의 서버 프로세스 상태 확인, 실행·종료 및 로그 확인",
+            ["원격 서버 배포·실행 관리 (ServerFleet)"] = "JSON에 등록된 원격 Windows/Linux 서버에 SSH 배포·실행·종료·상태 확인",
+            ["서버 배포 스크립트 실행"] = "기존 서버 배포 자동화 스크립트 실행 (ServerFleet과 별개)",
+            ["계정 서버 스택 시작"] = "로컬 계정 서버 관련 프로세스를 스크립트로 시작",
+            ["로컬 게임 프로세스 종료 (주의)"] = "이 PC의 게임 서버 프로세스를 종료하는 별도 관리 도구",
+            ["서버 배포"] = "기존 서버 배포 스크립트 실행",
+            ["클라이언트 배포"] = "GameViewer 런처 패키지 배포",
+            ["정식 릴리스 배포"] = "기존 공식 릴리스 배포 절차",
+            ["패키지 생성·검증"] = "Release 패키지 생성과 무결성 검사",
+            ["GameTool 실행 로그"] = "GameTool 작업 실행 로그 및 오류 이력",
+            ["배포·패키지 센터"] = "런처·서버 배포 및 패키지 생성·검증",
+            ["서버 빌드"] = "GameServer 솔루션 또는 개별 서버 프로젝트 빌드",
+            ["클라이언트 빌드"] = "GameViewer 솔루션 또는 개별 클라이언트 프로젝트 빌드",
+            ["GameTool 빌드"] = "GameTool 솔루션 또는 개별 프로젝트 빌드",
+            ["클라이언트 빌드·게시"] = "GameViewer 클라이언트 빌드 및 게시 자동화",
+            ["정식 릴리스 배포 관리"] = "정식 릴리스 배포 절차 관리",
+            ["클라이언트 런처 패키지 배포"] = "GameViewer 런처 배포 패키지 생성 및 배포",
+            ["패치 파일 내보내기"] = "클라이언트 패치 파일 내보내기",
+            ["Release 빌드 관리"] = "Release 구성 빌드 관리 (빌드 전용)",
+            ["Release 패키지 생성·검증"] = "Release 패키지 생성 및 기존 패키지 SHA-256 검증"
+        };
         void Add(string title, Action action, bool requiresGameData = true)
         {
             var button = new Button { Text = title, Width = 220, Height = 36, TextAlign = ContentAlignment.MiddleLeft };
-            button.Click += (_, _) => { try { if (requiresGameData && loadedRoot == null) throw new InvalidOperationException("GameData 경로를 먼저 적용하세요."); action(); } catch(Exception ex) { status.Text = ex.Message; MessageBox.Show(this, ex.Message, "GameTool", MessageBoxButtons.OK, MessageBoxIcon.Error); } };
+            if (toolActions.ContainsKey(title)) throw new InvalidOperationException("중복 도구 이름: " + title);
+            toolActions.Add(title, action);
+            toolRequirements.Add(title, requiresGameData);
+            if (descriptions.TryGetValue(title, out var description))
+            {
+                menuHelp.SetToolTip(button, description);
+                button.AccessibleDescription = description;
+            }
+            button.Click += (_, _) => RunTool(title);
+            var contextMenu = new ContextMenuStrip();
+            contextMenu.Opening += (_, _) =>
+            {
+                contextMenu.Items.Clear();
+                contextMenu.Items.Add(pinnedTools.Contains(title) ? "★ 즐겨찾기 해제" : "☆ 즐겨찾기 추가", null, (_, _) =>
+                {
+                    if (!pinnedTools.Add(title)) pinnedTools.Remove(title);
+                    SavePins(); RefreshPins();
+                });
+            };
+            button.ContextMenuStrip = contextMenu;
             bar.Controls.Add(button);
             menuEntries.Add((button, false));
             currentGroup?.Add(button);
@@ -123,49 +290,61 @@ internal sealed class ToolHome : Form
         Add("경관 편집", () => { using var editor = new LandscapeEditor(data.Text); editor.ShowDialog(this); });
         Add("청크·LOD·도로 통합 관리", () => { using var dialog = new WorldChunkDashboardDialog(data.Text); dialog.ShowDialog(this); });
         Add("Zone1 돌길 편집", () => { try { using var dialog = new RoadDesignDialog(data.Text); dialog.ShowDialog(this); } catch(Exception ex) { MessageBox.Show(this, ex.Message); } });
-        Group("UI 제작");
+        Group("UI·리소스 제작");
         Add("UI 편집", () => { using var editor = new LayoutEditor(); editor.ShowDialog(this); }, requiresGameData: false);
         Add("기능창 편집", () => { using var editor = new WindowLayoutEditor(); editor.ShowDialog(this); }, requiresGameData: false);
-        Group("리소스 관리");
         Add("아틀라스 자동 제작", () => { using var dialog = new AtlasStudioDialog(data.Text); dialog.ShowDialog(this); });
         Add("Asset Manager", () => { try { using var dialog = new AssetManagerDialog(data.Text); dialog.ShowDialog(this); } catch(Exception ex) { MessageBox.Show(this,ex.Message); } });
         Add("리소스 검사", () => { using var editor = new AssetInspector(data.Text); editor.ShowDialog(this); });
         Add("이미지 인벤토리", () => { try { using var dialog = new ImageInventoryDialog(data.Text); dialog.ShowDialog(this); } catch(Exception ex) { MessageBox.Show(this,ex.Message); } });
         Add("Asset Audit Dashboard", () => { try { using var dialog = new AssetAuditDashboard(data.Text); dialog.ShowDialog(this); } catch(Exception ex) { MessageBox.Show(this,ex.Message); } });
         Add("리소스 안전 정리", () => { using var dialog = new ResourceCleanupDialog(data.Text); dialog.ShowDialog(this); });
-        Add("스크립트 중복·참조 검사", () => { using var dialog = new ScriptAuditDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
-        Add("맵·아틀라스 정리 검사", () => { using var dialog = new ScriptOperationsDialog(FindRepositoryRoot(), false); dialog.ShowDialog(this); }, requiresGameData: false);
-        Group("검증 및 안전");
-        Add("충돌 / 이동 영역 검토", () => { if(maps.SelectedItem is string file) { using var dialog = new NavigationReviewDialog(data.Text, file); dialog.ShowDialog(this); } });
-        Add("경로 미리보기", () => { using var d = new RoutePreviewDialog(data.Text, SelectedMap()); d.ShowDialog(this); });
-        Add("월드 데이터 검증", () => { using var d = new WorldAuditDialog(data.Text); d.ShowDialog(this); });
-        Add("GameData 정합성 / 안전 백업", () => { using var d = new GameDataSafetyDialog(data.Text); d.ShowDialog(this); });
-        Add("클라이언트 데이터 비교", () => { using var d = new ClientDataAuditDialog(data.Text); d.ShowDialog(this); });
-        Add("맵 파이프라인 / 안전 관리", () => { try { using var dialog = new MapPipelineDialog(data.Text); dialog.ShowDialog(this); } catch(Exception ex) { MessageBox.Show(this,ex.Message); } });
-        Add("GPU Water 시각 검토", () => { using var dialog = new WaterAlphaReviewDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
-        Add("경관 백업 / 배포 검증", () => { using var d = new LandscapeReleaseDialog(data.Text); d.ShowDialog(this); });
-        Add("Tools 의존성 검사", () => { using var dialog = new ToolDependencyAuditDialog(data.Text); dialog.ShowDialog(this); });
-        Add("통합 환경 진단", () => { using var dialog = new IntegrationHealthDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
-        Group("작업 기록");
-        Add("실행 로그 대시보드", () => { using var dialog = new ExecutionLogDashboardDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
-        Group("성능 분석");
-        Add("GameViewer 빌드 성능 측정", () => { using var dialog = new BuildPerformanceDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
-        Add("빌드 회귀 검증", () => { using var dialog = new BuildVerificationDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
-        Add("GameViewer 빌드/게시", () => { using var dialog = new ViewerBuildDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
-        Add("정식 배포 관리자", () => { using var dialog = new OfficialPublishDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
-        Add("클라이언트 프레임 분석", () => { using var dialog = new ClientFrameAnalysisDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
         Group("서버 관리");
-        Add("서버 관리 대시보드", () => { using var d = new ServerManagerDialog(data.Text); d.ShowDialog(this); });
-        Add("계정 서버 스택 시작", () => { using var dialog = new AccountStackStartDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
-        Add("로컬 게임 프로세스 종료", () => { using var dialog = new LocalProcessStopDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
-        Add("전체 서버 배포", () => { using var dialog = new ScriptOperationsDialog(FindRepositoryRoot(), true); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("로컬 서버 관리", () => { using var dialog = new ServerManagerDialog(data.Text, FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("원격 서버 관리 (ServerFleet)", () => { using var dialog = new ServerFleetDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
+        Group("빌드 관리");
+        Add("서버 빌드", () => { using var dialog = new ProjectBuildDialog(FindRepositoryRoot(), "GameServer"); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("클라이언트 빌드", () => { using var dialog = new ProjectBuildDialog(FindRepositoryRoot(), "GameViewer"); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("GameTool 빌드", () => { using var dialog = new ProjectBuildDialog(FindRepositoryRoot(), "GameTool"); dialog.ShowDialog(this); }, requiresGameData: false);
+        Group("배포 관리");
+        Add("서버 패키지 생성·검증", () => { using var dialog = new ServerPackageManagerDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("서버 배포", () => { using var dialog = new ScriptOperationsDialog(FindRepositoryRoot(), true); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("클라이언트 배포", () => { using var dialog = new LauncherPublishDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("정식 릴리스 배포", () => { using var dialog = new OfficialPublishDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("패키지 생성·검증", () => { using var dialog = new DeploymentPackageDialog(data.Text); dialog.ShowDialog(this); });
+        Add("패치 파일 내보내기", () => { using var dialog = new PatchExportDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
+        Group("진단·검증");
         Add("GameTool 운영 통합 검사", () => { using var dialog = new GameToolOperationsAuditDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
-        Group("빌드 및 배포");
-        Add("GameViewer 런처 패키지 배포", () => { using var dialog = new LauncherPublishDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
-        Add("패치 내보내기", () => { using var d = new PatchExportDialog(); d.ShowDialog(this); }, requiresGameData: false);
+        var diagnosticActions = new System.Collections.Generic.List<DiagnosticCenterDialog.TaskEntry>
+        {
+            new DiagnosticCenterDialog.TaskEntry("충돌 / 이동 영역 검토", () => { if(maps.SelectedItem is string file) { using var dialog = new NavigationReviewDialog(data.Text, file); dialog.ShowDialog(this); } }, true),
+            new DiagnosticCenterDialog.TaskEntry("경로 미리보기", () => { using var d = new RoutePreviewDialog(data.Text, SelectedMap()); d.ShowDialog(this); }, true),
+            new DiagnosticCenterDialog.TaskEntry("월드 데이터 검증", () => { using var d = new WorldAuditDialog(data.Text); d.ShowDialog(this); }, true),
+            new DiagnosticCenterDialog.TaskEntry("GameData 정합성 / 안전 백업", () => { using var d = new GameDataSafetyDialog(data.Text); d.ShowDialog(this); }, true),
+            new DiagnosticCenterDialog.TaskEntry("클라이언트 데이터 비교", () => { using var d = new ClientDataAuditDialog(data.Text); d.ShowDialog(this); }, true),
+            new DiagnosticCenterDialog.TaskEntry("맵 파이프라인 / 안전 관리", () => { try { using var dialog = new MapPipelineDialog(data.Text); dialog.ShowDialog(this); } catch(Exception ex) { MessageBox.Show(this,ex.Message); } }, true),
+            new DiagnosticCenterDialog.TaskEntry("GPU Water 시각 검토", () => { using var dialog = new WaterAlphaReviewDialog(); dialog.ShowDialog(this); }, false),
+            new DiagnosticCenterDialog.TaskEntry("경관 백업 / 배포 검증", () => { using var d = new LandscapeReleaseDialog(data.Text); d.ShowDialog(this); }, true),
+            new DiagnosticCenterDialog.TaskEntry("Tools 의존성 검사", () => { using var dialog = new ToolDependencyAuditDialog(data.Text); dialog.ShowDialog(this); }, true),
+            new DiagnosticCenterDialog.TaskEntry("통합 환경 진단", () => { using var dialog = new IntegrationHealthDialog(); dialog.ShowDialog(this); }, false),
+            new DiagnosticCenterDialog.TaskEntry("스크립트 중복·참조 검사", () => { using var dialog = new ScriptAuditDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, false),
+            new DiagnosticCenterDialog.TaskEntry("맵·아틀라스 정리 검사", () => { using var dialog = new ScriptOperationsDialog(FindRepositoryRoot(), false); dialog.ShowDialog(this); }, false),
+            new DiagnosticCenterDialog.TaskEntry("GameTool 운영 진단", () => { using var dialog = new GameToolOperationsAuditDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, false),
+        };
+        Add("통합 진단 센터", () => { using var dialog = new DiagnosticCenterDialog(diagnosticActions, () => loadedRoot != null); dialog.ShowDialog(this); }, requiresGameData: false);
+        Group("성능·로그 — 클라이언트");
+        Add("클라이언트 빌드 성능 측정", () => { using var dialog = new BuildPerformanceDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("클라이언트 프레임 분석", () => { using var dialog = new ClientFrameAnalysisDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
         Add("뷰어 실행", () => { using var d = new ViewerLaunchDialog(data.Text, maps.SelectedItem as string); d.ShowDialog(this); });
-        Add("Release 빌드 관리", () => { using var dialog = new ReleaseBuildDialog(data.Text); dialog.ShowDialog(this); });
-        Add("배포 패키지 검증", () => { using var dialog = new DeploymentPackageDialog(data.Text); dialog.ShowDialog(this); });
+        Group("성능·로그 — GameTool");
+        Add("GameTool 실행 로그", () => { using var dialog = new ExecutionLogDashboardDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
+        RefreshPins();
+        void OpenCommandPalette()
+        {
+            using var palette = new ToolCommandPalette(toolActions.Keys, pinnedTools, recentTools);
+            if (palette.ShowDialog(this) == DialogResult.OK && palette.SelectedTool is string selected)
+                RunTool(selected);
+        }
         var content = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Padding = new Padding(16) };
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         content.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
@@ -175,8 +354,15 @@ internal sealed class ToolHome : Form
         content.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
         content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         content.RowStyles.Add(new RowStyle(SizeType.Absolute, 118));
-        content.Controls.Add(new Label { Text = "World Workspace", Dock = DockStyle.Fill,
+        var workspaceHeader = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+        workspaceHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        workspaceHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var commandButton = new Button { Text = "⌕  명령 팔레트  Ctrl+Shift+P", AutoSize = true, Height = 34, AccessibleName = "명령 팔레트 열기" };
+        commandButton.Click += (_, _) => OpenCommandPalette();
+        workspaceHeader.Controls.Add(commandButton, 1, 0);
+        workspaceHeader.Controls.Add(new Label { Text = "World Workspace", Dock = DockStyle.Fill,
             Font = new Font(Font.FontFamily, 18, FontStyle.Bold) }, 0, 0);
+        content.Controls.Add(workspaceHeader, 0, 0);
         content.Controls.Add(data, 0, 1);
         content.Controls.Add(new Label { Text = "맵 목록 — 더블 클릭하여 월드 탐색", Dock = DockStyle.Fill }, 0, 2);
         maps.DoubleClick += (_, _) => Launch(true);
@@ -191,12 +377,63 @@ internal sealed class ToolHome : Form
         search.TextChanged += (_, _) => FilterMaps();
         data.KeyDown += (_, e) => { if(e.KeyCode == Keys.Enter) { RefreshMaps(); e.SuppressKeyPress = true; } };
         KeyPreview = true;
-        KeyDown += (_, e) => { if (e.Control && e.KeyCode == Keys.K) { menuSearch.Focus(); menuSearch.SelectAll(); e.SuppressKeyPress = true; } else if(e.KeyCode == Keys.F5) { RefreshMaps(); e.Handled = true; } else if(e.Control && e.KeyCode == Keys.F) { search.Focus(); e.SuppressKeyPress = true; } };
-        workspace.Controls.Add(navigation, 0, 0);
-        workspace.Controls.Add(content, 1, 0);
+        KeyDown += (_, e) => { if (e.Control && e.Shift && e.KeyCode == Keys.P) { OpenCommandPalette(); e.SuppressKeyPress = true; } else if (e.KeyCode == Keys.Escape && menuSearch.Focused) { menuSearch.Clear(); e.Handled = true; } else if (e.Control && e.KeyCode == Keys.K) { menuSearch.Focus(); menuSearch.SelectAll(); e.SuppressKeyPress = true; } else if(e.KeyCode == Keys.F5) { RefreshMaps(); e.Handled = true; } else if(e.Control && e.KeyCode == Keys.F) { search.Focus(); e.SuppressKeyPress = true; } };
+        // Non-invasive document tabs: existing modal editors keep their original lifecycle.
+        var documents = new MapWorkspaceTabs((command, path) =>
+        {
+            // Synchronize the selection before invoking the existing editor command.
+            if (!string.Equals(loadedRoot, Path.GetDirectoryName(Path.GetDirectoryName(path)), StringComparison.OrdinalIgnoreCase))
+            {
+                status.Text = "현재 GameData에 속하지 않은 맵입니다. GameData를 다시 선택하세요.";
+                return;
+            }
+            if (!maps.Items.Contains(path))
+            {
+                search.Clear();
+                FilterMaps();
+            }
+            if (maps.Items.Contains(path)) maps.SelectedItem = path;
+            else { status.Text = "맵 목록에 없는 파일입니다. F5로 새로 고침하세요."; return; }
+            RunTool(command);
+        });
+        documents.AddLibrary(content);
+        maps.ContextMenuStrip = new ContextMenuStrip();
+        maps.ContextMenuStrip.Items.Add("맵 정보 탭으로 열기", null, (_, _) => OpenMapDocument());
+        maps.ContextMenuStrip.Items.Add("월드 탐색기 실행", null, (_, _) => Launch(true));
+        void OpenMapDocument()
+        {
+            if (maps.SelectedItem is not string path) return;
+            documents.OpenMap(path);
+            status.Text = "맵 정보 탭: " + Path.GetFileName(path);
+        }
+        KeyDown += (_, e) =>
+        {
+            if (e.Control && e.KeyCode == Keys.Enter) { OpenMapDocument(); e.SuppressKeyPress = true; }
+            else if (e.Control && e.KeyCode == Keys.W && documents.CloseActiveDocument()) e.SuppressKeyPress = true;
+        };
+        workspace.Panel1.Controls.Add(navigation);
+        workspace.Panel2.Controls.Add(documents);
         Controls.Add(workspace);
+        Controls.Add(quickAccess);
         Controls.Add(status);
         StudioTheme.Apply(this);
+        // Ensure newly created command surface follows the shared theme.
+        commandButton.FlatAppearance.BorderColor = StudioTheme.Accent;
+        StudioTheme.StylePrimary(commandButton);
+        StudioTheme.StyleSecondary(status);
+        StudioTheme.StyleSecondary(details);
+        StudioTheme.StyleSecondary(summary);
+        status.Padding = new Padding(10, 6, 6, 4);
+        status.BorderStyle = BorderStyle.FixedSingle;
+        var hints = new ToolTip { AutoPopDelay = 8000, InitialDelay = 500, ReshowDelay = 150, ShowAlways = true };
+        hints.SetToolTip(commandButton, "Ctrl+Shift+P — 모든 도구를 검색하고 실행합니다.");
+        hints.SetToolTip(menuSearch, "Ctrl+K — 왼쪽 도구 메뉴를 필터링합니다.");
+        hints.SetToolTip(search, "Ctrl+F — 맵 목록을 검색합니다.");
+        hints.SetToolTip(data, "GameData 폴더 경로를 입력하고 Enter를 누르세요.");
+        menuSearch.AccessibleName = "도구 검색";
+        search.AccessibleName = "맵 검색";
+        maps.AccessibleName = "맵 목록";
+        data.AccessibleName = "GameData 경로";
         try { if (File.Exists(SettingsPath)) { string saved = File.ReadAllText(SettingsPath).Trim(); if (Directory.Exists(Path.Combine(saved, "Maps"))) data.Text = saved; } }
         catch (Exception ex) { Console.Error.WriteLine("Settings: " + ex.Message); }
         for(DirectoryInfo? d=new DirectoryInfo(AppContext.BaseDirectory);d!=null && string.IsNullOrWhiteSpace(data.Text);d=d.Parent) { var candidate=Path.Combine(d.FullName,"GameData"); if(Directory.Exists(Path.Combine(candidate,"Maps"))) { data.Text=candidate; break; } }

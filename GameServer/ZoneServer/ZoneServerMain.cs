@@ -81,6 +81,10 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
     /// <summary>전투 존 (Start() 성공 후). 테스트/모니터링용.</summary>
     public BattleZone? Zone => _zone;
 
+    private Game.ServerMonitoring.ServerTtlHeartbeat? _ttlHeartbeat;
+
+    internal void StartTtlHeartbeat(string instance) => _ttlHeartbeat = Game.ServerMonitoring.ServerTtlHeartbeat.Start("zone", instance);
+
     public void Dispose() => Stop();
 
     // ------------------------------------------------------------------------------------------------
@@ -479,6 +483,8 @@ public sealed partial class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerH
 
     public void Stop()
     {
+        _ttlHeartbeat?.Dispose();
+        _ttlHeartbeat = null;
         if (_zone?.IsZoneThread() == true)
             throw new InvalidOperationException("Shutdown must run outside the zone tick.");
         lock (_shutdownLock)

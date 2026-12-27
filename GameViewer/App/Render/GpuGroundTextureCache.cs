@@ -16,6 +16,7 @@ namespace GameViewer.App.Render
         {
             internal WeakReference<Bitmap> Source;
             internal uint Name;
+            internal int Version;
             internal long Bytes;
             internal long LastUsedPass;
             internal bool Superseded;
@@ -25,6 +26,7 @@ namespace GameViewer.App.Render
         private ConditionalWeakTable<Bitmap, LinkedListNode<Entry>> entries = new();
         private readonly LinkedList<Entry> lru = new();
         private readonly long limit;
+        private readonly bool trackVersions;
         private readonly int maxSize;
         private readonly long uploadLimit;
         private readonly int maxUploads;
@@ -53,6 +55,8 @@ namespace GameViewer.App.Render
         internal long OptionalColdQueries { get; private set; }
         internal long OptionalUploads { get; private set; }
         internal long DirectionalUploads { get; private set; }
+        internal long DirectionalRequests { get; private set; }
+        internal long DirectionalPressureSkips { get; private set; }
         internal long SupersededEvictions { get; private set; }
         internal long ProtectedDeferrals { get; private set; }
         internal long UnsupportedDeferrals { get; private set; }
@@ -74,12 +78,13 @@ namespace GameViewer.App.Render
         internal long Evictions { get; private set; }
         internal long Uploads { get; private set; }
 
-        internal GpuGroundTextureCache(long limitBytes = 256L * 1024 * 1024, long uploadLimitBytes = 8L * 1024 * 1024, int maxUploadsPerFrame = 2)
+        internal GpuGroundTextureCache(long limitBytes = 256L * 1024 * 1024, long uploadLimitBytes = 8L * 1024 * 1024, int maxUploadsPerFrame = 2, bool trackVersions = false)
         {
             domain = GpuTextureDomain.CaptureCurrent()
                 ?? throw new InvalidOperationException("Current GL context required");
             if (limitBytes <= 0) throw new ArgumentOutOfRangeException(nameof(limitBytes));
             limit = limitBytes;
+            this.trackVersions = trackVersions;
             if (uploadLimitBytes <= 0 || maxUploadsPerFrame <= 0)
                 throw new ArgumentOutOfRangeException(nameof(uploadLimitBytes));
             uploadLimit = uploadLimitBytes;
@@ -131,7 +136,10 @@ namespace GameViewer.App.Render
             Check();
             handle = null;
             if (source == null) return false;
-            if (entries.TryGetValue(source, out var node))
+            if (entries.TryGetValue(source, out var node) && trackVersions &&
+                node.Value.Version != GfxImages.Version(source))
+                RemoveNode(node);
+            if (entries.TryGetValue(source, out node))
             {
                 node.Value.LastUsedPass = pass;
                 node.Value.Superseded = false;
@@ -168,7 +176,7 @@ namespace GameViewer.App.Render
             if (source == null) return false;
             if (entries.TryGetValue(source, out _)) { ++OptionalResidentHits; return true; }
             ++OptionalColdQueries;
-            if (request) { ++OptionalRequests; Request(source, false, directional); }
+            if (request) { ++OptionalRequests; if (directional) ++DirectionalRequests; Request(source, false, directional); }
             return false;
         }
 
@@ -260,9 +268,18 @@ namespace GameViewer.App.Render
                     if (!GameViewer.Core.Logic.RenderWorkPolicy.CanUploadGroundRequest(
                         request.LastRequestedPass, pass, required, requiredOutstanding))
                     { pending.Enqueue(request); continue; }
+                    // A speculative offscreen chunk must not evict a useful visible
+                    // texture merely to fill the last few MiB of the cache.
+                    bool directional = !required && request.VisibleOptionalPass != pass;
+                    if (directional && !CanAdmitDirectional((long)source.Width * source.Height * 4))
+                    {
+                        ++DirectionalPressureSkips;
+                        pendingSet.Remove(source);
+                        continue;
+                    }
                     bool uploaded = false;
                     LastDrainAttempted++;
-                    try { uploaded = TryUpload(source, out _, required); }
+                    try { uploaded = TryUpload(source, out _, required, directional); }
                     catch (ArgumentException) { Deferrals++; }
                     if (uploaded)
                     {
@@ -307,7 +324,24 @@ namespace GameViewer.App.Render
         private static double ElapsedMs(long start) =>
             (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
 
-        private bool TryUpload(Bitmap source, out GpuTextureHandle handle, bool requiredRequest)
+        private long DirectionalLimit => limit - Math.Min(8L * 1048576, limit / 16);
+        private bool CanAdmitDirectional(long bytes)
+        {
+            if (bytes <= 0 || bytes > DirectionalLimit) return false;
+            long needed = Math.Max(0L, Bytes - (DirectionalLimit - bytes));
+            if (needed == 0) return true;
+            // Only retired LOD previews, never ordinary or current/recent textures.
+            for (var node = lru.First; node != null; node = node.Next)
+                if (node.Value.Superseded &&
+                    GameViewer.Core.Logic.RenderWorkPolicy.GroundEvictionEligible(node.Value.LastUsedPass, pass))
+                {
+                    needed -= node.Value.Bytes;
+                    if (needed <= 0) return true;
+                }
+            return false;
+        }
+
+        private bool TryUpload(Bitmap source, out GpuTextureHandle handle, bool requiredRequest, bool directional)
         {
             handle = null;
             int w = source.Width, h = source.Height;
@@ -329,14 +363,16 @@ namespace GameViewer.App.Render
             // UC08CD17: reject a protected-capacity miss before LockBits and GL
             // state queries. A rejected request stays queued for a later pass.
             // Do not evict a texture used in this or the preceding pass.
-            long required = Math.Max(0L, Bytes - (limit - bytes));
+            long effectiveLimit = directional ? DirectionalLimit : limit;
+            if (bytes > effectiveLimit) return false;
+            long required = Math.Max(0L, Bytes - (effectiveLimit - bytes));
             if (required != 0)
             {
                 long reclaimable = 0;
                 for (var candidate = lru.First; candidate != null && reclaimable < required;
                      candidate = candidate.Next)
                 {
-                    if (GameViewer.Core.Logic.RenderWorkPolicy.GroundEvictionEligible(candidate.Value.LastUsedPass, pass))
+                    if ((!directional || candidate.Value.Superseded) && GameViewer.Core.Logic.RenderWorkPolicy.GroundEvictionEligible(candidate.Value.LastUsedPass, pass))
                         reclaimable += candidate.Value.Bytes;
                 }
                 if (reclaimable < required)
@@ -369,10 +405,10 @@ namespace GameViewer.App.Render
                 if (data.Stride != w * 4) { UnsupportedDeferrals++; return false; }
                 // Evict retired preview textures first, then ordinary LRU.
                 // Never remove the current/previous frame's textures in either sweep.
-                for (int sweep = 0; sweep < 2 && Bytes > limit - bytes; sweep++)
+                for (int sweep = 0; sweep < (directional ? 1 : 2) && Bytes > effectiveLimit - bytes; sweep++)
                 {
                     var victim = lru.First;
-                    while (Bytes > limit - bytes && victim != null)
+                    while (Bytes > effectiveLimit - bytes && victim != null)
                     {
                         var next = victim.Next;
                         if (GameViewer.Core.Logic.RenderWorkPolicy.GroundEvictionEligible(victim.Value.LastUsedPass, pass) &&
@@ -401,6 +437,7 @@ namespace GameViewer.App.Render
                     Gl.BGRA, Gl.UNSIGNED_BYTE, data.Scan0);
                 if (Gl.GetError() != 0) { UploadFailures++; return false; }
                 var entry = new Entry { Source=new WeakReference<Bitmap>(source), Name=name, Bytes=bytes, LastUsedPass=pass,
+                    Version=trackVersions ? GfxImages.Version(source) : 0,
                     Handle=new GpuTextureHandle(domain,name,w,h,true,false) };
                 entries.Add(source,lru.AddLast(entry));
                 Bytes += bytes;

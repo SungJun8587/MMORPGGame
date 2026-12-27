@@ -116,15 +116,19 @@ namespace GameViewer.App.Render
                 w, h, d.Blocks.Count, d.Spawns.Count, d.Gates.Count, d.Map != null);
             if (_base == null || key != _key || !ReferenceEquals(_baseData, d) || !ReferenceEquals(_baseMap, d.Map))
             {
-                if (_base != null) _base.Dispose();
-                _base = BuildBase(d, pal, w, h, w / ww);
+                // Publish only a completed replacement. Never keep a disposed
+                // bitmap in the CPU path or GPU layer key after a failed build.
+                var next = BuildBase(d, pal, w, h, w / ww);
+                var prior = _base;
+                _base = next;
+                prior?.Dispose();
                 _key = key;
                 _baseData = d;
                 _baseMap = d.Map;
             }
             int baseX = (int)(x - Pad), baseY = (int)(y - Pad);
-            if (!(g is GdiGfx gd && gd.CanConsumePrefix && gd.StaticLayerConsumer != null &&
-                !follow && gd.PrefixAvailable?.Invoke() == true && gd.StaticLayerConsumer(_base, new RectangleF(baseX, baseY, _base.Width, _base.Height))))
+            if (!(g is GdiGfx gd && gd.StaticLayerConsumer != null &&
+                gd.StaticLayerConsumer(_base, new RectangleF(baseX, baseY, _base.Width, _base.Height))))
                 g.DrawImageUnscaled(_base, baseX, baseY);
             if (follow)
             {

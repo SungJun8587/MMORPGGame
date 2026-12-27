@@ -523,6 +523,23 @@ namespace Core.Ui
             finally { c.PopScale(); }
         }
 
+        // Loader-only cache preparation. Each part is discarded by the presenter.
+        // Regular Draw always keeps the complete original ordering.
+        public void DrawWarmPart(IUiCanvas c, int part)
+        {
+            c.PushScale(part < 6 ? DockScale : TrackerScale, 0, 0);
+            try
+            {
+                if (part >= 0 && part < 6)
+                {
+                    int slice = Math.Max(1, (Dock.Items.Count + 5) / 6);
+                    Dock.Draw(c, DockWidth, Ctx.NowMs, part * slice, slice);
+                }
+                else if (part == 6) Tracker.Draw(c, TrackerWidth);
+            }
+            finally { c.PopScale(); }
+        }
+
         private void DrawLogical(IUiCanvas c)
         {
             long now = Ctx.NowMs;

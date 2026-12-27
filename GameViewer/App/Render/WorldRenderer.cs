@@ -124,7 +124,7 @@ namespace GameViewer.App.Render
 
         private readonly List<WorldGpuSprite> _worldRun = new(64);
         internal void DrawScene(IGfx g, ViewerSession s, ViewState v, long now,
-            Func<GdiGfx, IReadOnlyList<WorldGpuSprite>, bool> tryWorldRun)
+            Func<GdiGfx, IReadOnlyList<WorldGpuSprite>, bool> tryWorldRun, bool hiddenActorOnly = false)
         {
             _subT = System.Diagnostics.Stopwatch.GetTimestamp();
 
@@ -160,9 +160,12 @@ namespace GameViewer.App.Render
                 }
 
             Sub(0);
-            _gates.Draw(g, d, v, now);
-            _fx.DrawGround(g, w, v, now);
-            if (w.PetEnabled && w.Pet.Active && w.Pet.Look.Phase != PetPhase.None) _petFx.Ground(g, v, w.Pet.Look, w.MyPets != null ? w.MyPets.Equipped : 1, now);
+            if (!hiddenActorOnly)
+            {
+                _gates.Draw(g, d, v, now);
+                _fx.DrawGround(g, w, v, now);
+                if (w.PetEnabled && w.Pet.Active && w.Pet.Look.Phase != PetPhase.None) _petFx.Ground(g, v, w.Pet.Look, w.MyPets != null ? w.MyPets.Equipped : 1, now);
+            }
             Sub(1);
 
             // 나무 + 엔티티를 Y 순서로 (아래쪽일수록 앞). 화면 밖은 넣지 않는다.
@@ -216,9 +219,9 @@ namespace GameViewer.App.Render
                     dr.Y = ProjectedDepth(petLook.X, petLook.Y); dr.Kind = 3; _sorted.Add(dr);
                 }
             }
-            if (Map != null)
+            _mapVisible.Clear();
+            if (Map != null && !hiddenActorOnly)
             {
-                _mapVisible.Clear();
                 Map.CollectVisible(wx0, wy0, wx1, wy1, _mapVisible);
                 for (int k = 0; k < _mapVisible.Count; ++k)
                 {
@@ -244,7 +247,7 @@ namespace GameViewer.App.Render
                     }
                 }
             }
-            else _decor.Prepare(d, ZoneTheme.CurrentZoneId, kind, v.Settings.Quality);
+            else if (Map == null) _decor.Prepare(d, ZoneTheme.CurrentZoneId, kind, v.Settings.Quality);
             int df = 0, dl = 0; if (Map == null) _decor.Range(wy0, wy1, out df, out dl);
             for (int i = df; i < dl; ++i)
             {
@@ -252,7 +255,7 @@ namespace GameViewer.App.Render
                 if (it.X < wx0 || it.X > wx1) continue;
                 Drawable dr = new Drawable(); dr.X = it.X; dr.WY = it.Y; dr.Y = it.Y; dr.Kind = 2; dr.Index = i; _sorted.Add(dr);
             }
-            if (Map != null)
+            if (Map != null && !hiddenActorOnly)
                 for (int i = 0, count = Map.NorthwestForegroundCount; i < count; ++i)
                 {
                     var b = Map.NorthwestForegroundBounds(i);
@@ -284,8 +287,19 @@ namespace GameViewer.App.Render
             double worldRunScanMs = 0, worldRunGpuMs = 0;
             int worldRunWarmed = 0;
             int worldRunScanUntil = 0, worldRunCommittedSprites = 0, worldRunGdiObjects = 0;
+            long runCostStart = 0;
+            int runCostEnd = 0, runCostCount = 0;
+            bool runCostGpu = false;
+            var runCost = (g as GdiGfx)?.WorldCostSample;
+            void EndRunCost(int index)
+            {
+                if (runCostStart == 0 || index < runCostEnd) return;
+                runCost?.Invoke(runCostGpu, DbgMs(System.Diagnostics.Stopwatch.GetTimestamp()-runCostStart), runCostCount);
+                runCostStart = 0;
+            }
             for (int i = 0; i < _sorted.Count; ++i)
             {
+                EndRunCost(i);
                 Drawable dr = _sorted[i];
                 if (i >= worldRunScanUntil && RenderWorkPolicy.CanScanWorldRun(worldRunCandidates, worldRunScanMs) && RenderWorkPolicy.CanAttemptWorldRun(worldRunAttempts, committedWorldRun, worldRunGpuMs + worldRunScanMs) && tryWorldRun != null && g is GdiGfx gdi && Map != null && dr.Kind == 4)
                 {
@@ -317,7 +331,14 @@ namespace GameViewer.App.Render
                         // Skip its suffix and consider another contiguous run within the budget.
                         worldRunScanUntil = i + _worldRun.Count;
                         long gpuStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                        gdi.WorldGpuTrial = false;
                         bool accepted = tryWorldRun(gdi, _worldRun);
+                        if (eligible && runCost != null)
+                        {
+                            runCostStart = gpuStart; runCostEnd = i + _worldRun.Count;
+                            runCostCount = _worldRun.Count; runCostGpu = gdi.WorldGpuTrial;
+                            if (accepted) EndRunCost(runCostEnd);
+                        }
                         worldRunGpuMs += DbgMs(System.Diagnostics.Stopwatch.GetTimestamp() - gpuStart);
                         if (accepted)
                         {
@@ -374,6 +395,10 @@ namespace GameViewer.App.Render
                 }
             }
 
+            EndRunCost(_sorted.Count);
+            // No hidden overlay is presented. Keep all actor/pet/NPC model draws
+            // above; the first revealed frame runs the full authored painter.
+            if (hiddenActorOnly) return;
             DrawItemFlies(g, s, v, now);
             _fx.DrawAir(g, s, v, now);
             if (w.PetEnabled && w.Pet.Active && w.Pet.Look.Phase != PetPhase.None) _petFx.Air(g, v, w.Pet.Look, w.MyPets != null ? w.MyPets.Equipped : 1, now);
@@ -461,24 +486,35 @@ namespace GameViewer.App.Render
                 double renderScale = v.Scale * PetVisualScale * (ZoneTheme.CurrentZoneId == 1 && v.Settings.Quality == GfxQuality.High ? 1.20 : 1.0);
                 float cw = MonsterCamera.CellWorld(PetView.Height) * (float)v.Scale * PetVisualScale;
                 var dest = new RectangleF(sx - cw / 2f, sy - cw * MonsterCamera.FootRowFrac, cw, cw);
-                bool direct = false;
+                bool direct = false, attempted = false;
+                var measure = (g as GdiGfx)?.ActorCostSample;
+                long resolveRequests = MonsterGl.DirectActorResolveRequests;
+                long costStart = measure != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 Func<uint, int, bool> tryDirect = null;
-                if (g is GdiGfx gd && gd.CanConsumePrefix && gd.DirectActorConsumer != null &&
-                    gd.PrefixAvailable?.Invoke() == true && ShadowStyle.ActorTint == null)
+                if (g is GdiGfx gd && gd.CanConsumePrefix && gd.DirectActorConsumer != null)
+                {
+                    gd.ActorCandidate?.Invoke(true);
+                    if (gd.ActorPrefixAvailable?.Invoke() == true)
                 {
                     int cell = Math.Clamp(((int)Math.Ceiling(MonsterCamera.CellWorld(PetView.Height) * renderScale) + 15) & ~15, 64, MonsterGl.ResolveTextureSide);
                     var e = gd.GetTransformElements();
+                    var style = ActorGpuStyle.Capture(false, gd.InterpolationMode);
+                    var gpuDest = style.Destination(dest);
+                    var screenDest = gpuDest; screenDest.Offset(e[4], e[5]);
                     if (e[0] == 1f && e[1] == 0f && e[2] == 0f && e[3] == 1f &&
-                        RenderWorkPolicy.DirectActorPixelMatch(dest.X + e[4], dest.Y + e[5], cw, cw, cell))
-                        tryDirect = (texture, size) => direct = gd.DirectActorConsumer(texture, size, dest);
+                        style.Matches(screenDest, cell))
+                        tryDirect = (texture, size) => { attempted = true; return direct = gd.DirectActorConsumer(texture, size, gpuDest, style); };
+                    else gd.DirectActorGeometryRejected?.Invoke();
+                    }
                 }
                 Bitmap bmp = MonsterGl.PetFrame(l, tier, false, renderScale, now, tryDirect);
-                if (direct) return;
-                if (bmp != null)
+                if (!direct && bmp != null)
                 {
                     g.DrawImage(bmp, new RectangleF(sx - cw / 2f, sy - cw * MonsterCamera.FootRowFrac, cw, cw), new RectangleF(0, 0, bmp.Width, bmp.Height), GraphicsUnit.Pixel, ShadowStyle.ActorTint);
                 }
-                else DrawPetFlat(g, l, v, sx, sy, now);
+                else if (!direct) DrawPetFlat(g, l, v, sx, sy, now);
+                if (measure != null && (attempted || bmp != null))
+                    measure(attempted || MonsterGl.DirectActorResolveRequests != resolveRequests, (System.Diagnostics.Stopwatch.GetTimestamp()-costStart)*1000.0/System.Diagnostics.Stopwatch.Frequency);
             }
             catch (Exception) { /* 펫 그림 오류는 무시한다 */ }
         }

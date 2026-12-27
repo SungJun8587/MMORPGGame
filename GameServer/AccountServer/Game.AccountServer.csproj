@@ -3,10 +3,24 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <OutputPath>$(MSBuildThisFileDirectory)bin/$(Configuration)/</OutputPath>
   </PropertyGroup>
+  <!-- The shared Bin/Release directory must contain AccountServer's ASP.NET Core settings. -->
+  <Target Name="CopyAccountServerAppSettings" AfterTargets="Build">
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\appsettings.json"
+          DestinationFiles="$(TargetDir)appsettings.json"
+          SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="CopyAccountServerAppSettingsOnPublish" AfterTargets="Publish" Condition="'$(PublishDir)' != ''">
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\appsettings.json"
+          DestinationFiles="$(PublishDir)appsettings.json"
+          SkipUnchangedFiles="true" />
+  </Target>
   <ItemGroup>
     <PackageReference Include="StackExchange.Redis" Version="2.8.31" />
     <ProjectReference Include="../Persistence.MySql/Game.Persistence.MySql.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../GameCommon/ServerTtlHeartbeat.cs" Link="Monitoring/ServerTtlHeartbeat.cs" />
+
   </ItemGroup>
 </Project>

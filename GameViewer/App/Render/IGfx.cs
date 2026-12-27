@@ -189,8 +189,15 @@ namespace GameViewer.App.Render
         private Graphics _g;
         private int _saveDepth;
         internal Func<bool> PrefixAvailable { get; set; }
-        internal Func<uint, int, RectangleF, bool> DirectActorConsumer { get; set; }
+        internal Func<bool> ActorPrefixAvailable { get; set; }
+        internal Action DirectActorGeometryRejected { get; set; }
+        internal Func<uint, int, RectangleF, ActorGpuStyle, bool> DirectActorConsumer { get; set; }
+        internal Action<bool, double> ActorCostSample { get; set; }
+        internal Action<bool, double, int> WorldCostSample { get; set; }
+        internal bool WorldGpuTrial { get; set; }
+        internal Action<bool> ActorCandidate { get; set; }
         internal Func<Bitmap, RectangleF, bool> StaticLayerConsumer { get; set; }
+        internal Func<Bitmap, RectangleF, bool, bool> HudStaticLayerConsumer { get; set; }
         internal bool CanConsumePrefix => _saveDepth == 0 && _owns && _image is Bitmap;
         private GdiMetricState? _metricState;
         private readonly bool _owns;
@@ -231,6 +238,23 @@ namespace GameViewer.App.Render
         public void ScaleTransform(float sx, float sy) { _g.ScaleTransform(sx, sy); _metricState = null; }
         public void SetClip(RectangleF rect, CombineMode mode) { _g.SetClip(rect, mode); }
         public void SetClip(GraphicsPath path, CombineMode mode) { _g.SetClip(path, mode); }
+
+        // Cheap preflight: never close Graphics to discover a cold texture or
+        // an unsupported transform. The actual transaction revalidates the state.
+        internal bool TryGetWorldPrefixOffset(out float dx, out float dy)
+        {
+            dx = dy = 0;
+            if (!CanConsumePrefix || _g.CompositingMode != CompositingMode.SourceOver ||
+                _g.PageScale != 1f || (_g.PageUnit != GraphicsUnit.Display && _g.PageUnit != GraphicsUnit.Pixel) ||
+                (_g.InterpolationMode != InterpolationMode.Bilinear && _g.InterpolationMode != InterpolationMode.Default &&
+                 _g.InterpolationMode != InterpolationMode.HighQualityBilinear)) return false;
+            using (var clip = _g.Clip) if (!clip.IsInfinite(_g)) return false;
+            var e = GetTransformElements();
+            if (e[0] != 1f || e[1] != 0f || e[2] != 0f || e[3] != 1f ||
+                !float.IsFinite(e[4]) || !float.IsFinite(e[5])) return false;
+            dx = e[4]; dy = e[5];
+            return true;
+        }
 
         // Called only at the world painter's top level, without saved states.
         // The callback is transactional: on false the original bitmap stays intact.

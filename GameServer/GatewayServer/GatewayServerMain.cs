@@ -164,6 +164,10 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
     private RedisZoneRegistry? _zoneRegistry;
     private RedisGatewayStartupGuard? _redisStartupGuard;
 
+    private Game.ServerMonitoring.ServerTtlHeartbeat? _ttlHeartbeat;
+
+    internal void StartTtlHeartbeat(string instance) => _ttlHeartbeat = Game.ServerMonitoring.ServerTtlHeartbeat.Start("gateway", instance);
+
     public void Dispose() => Stop();
 
     // ------------------------------------------------------------------------------------------------
@@ -356,6 +360,8 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
     /// <summary>클라이언트 서비스를 먼저 닫는다 — 각 클라이언트 세션의 OnDisconnected가 존 서버로 퇴장을 통지하므로 존 서버 연결이 아직 살아있어야 한다.</summary>
     public void Stop()
     {
+        _ttlHeartbeat?.Dispose();
+        _ttlHeartbeat = null;
         if (Interlocked.Exchange(ref _stopping, 1) != 0) return;
         bool incomplete = false;
         _zoneRegistry?.Dispose();

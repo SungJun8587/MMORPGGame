@@ -18,6 +18,17 @@ try {
         & (Join-Path $PSScriptRoot 'Publish-GameServer.ps1') -RepositoryRoot $root -Role $role -Output (Join-Path $stage $role) -Runtime $Runtime -SelfContained:$SelfContained
         if (-not $?) { throw "Server publish failed: $role" }
     }
+    # Shared runtime configuration lives beside the role directories, not inside their binary folders.
+    # The destination must be new: never overwrite an existing production Config.
+    $configSource = Join-Path $root 'GameServer/Config'
+    if (-not (Test-Path -LiteralPath $configSource -PathType Container)) { throw "Server Config directory missing: $configSource" }
+    $configTarget = Join-Path $stage 'Config'
+    Copy-Item -LiteralPath $configSource -Destination $configTarget -Recurse -Force
+    $required = @('gatewayserver_account_config.json', 'zoneserver_config.json')
+    foreach ($name in $required) {
+        if (-not (Test-Path -LiteralPath (Join-Path $configTarget $name) -PathType Leaf)) { throw "Required server config missing: $name" }
+    }
+    Write-Warning 'Config may contain secrets. Review and secure the deployed Config before production use.'
     [IO.Directory]::Move($stage, $dest)
     Write-Host "Published all binary packages: $dest"
 } finally {

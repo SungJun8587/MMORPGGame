@@ -62,6 +62,7 @@ public static class Program
             server.Dispose();
             return null;
         }
+        server.StartTtlHeartbeat(o.ZoneId.ToString("D2"));
         Console.WriteLine($"ZoneServer started. zoneId={o.ZoneId}. Press Ctrl+C to stop.");
         return server;
     }

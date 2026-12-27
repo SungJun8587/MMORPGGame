@@ -389,7 +389,7 @@ namespace Core.Ui
             }
         }
 
-        internal void Draw(IUiCanvas c, float screenWidth, long nowMs)
+        internal void Draw(IUiCanvas c, float screenWidth, long nowMs, int warmStart = 0, int warmCount = int.MaxValue)
         {
             if (!Visible) return;
             float dt = _lastMs == long.MinValue ? 0f : Math.Max(0, Math.Min(100, nowMs - _lastMs)); _lastMs = nowMs;
@@ -402,7 +402,7 @@ namespace Core.Ui
                 DrawHandle(c, screenWidth, nowMs);
                 if (!QuickMenu && _slide >= 1f) return;                                    // 완전히 접힘: 단추는 화면 밖
             }
-            for (int i = 0; i < Items.Count; ++i)
+            for (int i = Math.Max(0, warmStart); i < Items.Count && i - warmStart < warmCount; ++i)
             {
                 if (QuickMenu && !QuickIndices.Contains(i) && _collapsed && _slide >= 1f) continue;
                 UiDockItem it = Items[i];

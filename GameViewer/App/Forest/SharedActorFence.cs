@@ -25,16 +25,28 @@ namespace GameViewer.App.Forest
         private static extern void Finish();
 
         [ThreadStatic] private static SharedActorFence current;
-        [ThreadStatic] private static IntPtr apiContext;
-        [ThreadStatic] private static FenceFn fence;
-        [ThreadStatic] private static WaitFn wait;
-        [ThreadStatic] private static DeleteFn delete;
+        private sealed class Api
+        {
+            internal long Generation;
+            internal FenceFn Fence;
+            internal WaitFn Wait;
+            internal DeleteFn Delete;
+        }
+        // Native handles can be reused after disposal. Associate entry points
+        // with the managed context AND its creation generation.
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GlContext, Api> apis = new();
         internal static long Submitted { get; private set; }
         internal static long Completed { get; private set; }
+        internal static long Acquired { get; private set; }
+        internal static long Unconsumed { get; private set; }
         internal static long RecoveryFinishes { get; private set; }
         internal static long Unavailable { get; private set; }
+        internal static long AcquireFailures { get; private set; }
 
         private IntPtr producer, consumer;
+        private GlContext producerContext, consumerContext;
+        private long producerGeneration, consumerGeneration;
+        private Api consumerApi;
         private WaitFn producerWait;
         private DeleteFn producerDelete;
         private bool acquired, consumerDone;
@@ -46,55 +58,101 @@ namespace GameViewer.App.Forest
             return n == 0 || n == 1 || n == 2 || n == 3 || n == -1
                 ? null : Marshal.GetDelegateForFunctionPointer<T>(p);
         }
-        private static bool Load()
+        private static Api Load(GlContext context)
         {
-            IntPtr ctx = wglGetCurrentContext();
-            if (ctx == IntPtr.Zero) return false;
-            if (ctx != apiContext)
+            if (context == null || !context.IsCurrent) return null;
+            var api = apis.GetValue(context, _ => new Api());
+            if (api.Generation != context.ContextGeneration)
             {
-                apiContext = ctx;
-                fence = Proc<FenceFn>("glFenceSync");
-                wait = Proc<WaitFn>("glWaitSync");
-                delete = Proc<DeleteFn>("glDeleteSync");
+                api.Fence = Proc<FenceFn>("glFenceSync");
+                api.Wait = Proc<WaitFn>("glWaitSync");
+                api.Delete = Proc<DeleteFn>("glDeleteSync");
+                api.Generation = context.ContextGeneration;
             }
-            return fence != null && wait != null && delete != null;
+            return api.Fence != null && api.Wait != null && api.Delete != null ? api : null;
         }
-        internal static SharedActorFence TryBegin()
+        internal static SharedActorFence TryBegin(GlContext context)
         {
-            if (current != null || Gl.GetError() != 0 || !Load()) { ++Unavailable; return null; }
-            IntPtr sync = fence(0x9117u, 0); // GL_SYNC_GPU_COMMANDS_COMPLETE
-            if (sync == IntPtr.Zero || Gl.GetError() != 0)
+            if (current != null || Gl.GetError() != 0) { ++Unavailable; return null; }
+            var api = Load(context);
+            if (api == null) { ++Unavailable; return null; }
+            IntPtr sync = api.Fence(0x9117u, 0); // GL_SYNC_GPU_COMMANDS_COMPLETE
+            uint error = Gl.GetError();
+            if (sync == IntPtr.Zero || error != 0)
             {
-                if (sync != IntPtr.Zero) delete(sync);
+                if (sync != IntPtr.Zero) api.Delete(sync);
                 ++Unavailable; return null;
             }
             Flush(); // producer must submit its fence before the consumer waits
+            if (Gl.GetError() != 0) { api.Delete(sync); ++Unavailable; return null; }
             ++Submitted;
-            return current = new SharedActorFence { producer = sync, producerWait = wait, producerDelete = delete };
+            return current = new SharedActorFence
+            {
+                producer = sync, producerWait = api.Wait, producerDelete = api.Delete,
+                producerContext = context, producerGeneration = context.ContextGeneration
+            };
         }
-        internal static bool TryAcquire(Action makeConsumerCurrent)
+        internal static bool TryAcquire(GlContext context, Action makeConsumerCurrent)
         {
             var t = current;
-            if (t == null || t.acquired || Gl.GetError() != 0 || !Load()) return false;
-            wait(t.producer, 0, ulong.MaxValue); // GL_TIMEOUT_IGNORED
-            if (Gl.GetError() != 0) return false;
-            t.restoreConsumer = makeConsumerCurrent; t.acquired = true;
+            if (t == null || t.acquired || context == null || !context.IsCurrent ||
+                t.producerContext.ContextGeneration != t.producerGeneration ||
+                !context.SharesObjectsWith(t.producerContext) || Gl.GetError() != 0)
+            { ++AcquireFailures; return false; }
+            var api = Load(context);
+            if (api == null) { ++AcquireFailures; return false; }
+            api.Wait(t.producer, 0, ulong.MaxValue); // GL_TIMEOUT_IGNORED
+            if (Gl.GetError() != 0) { ++AcquireFailures; return false; }
+            t.consumerApi = api; t.restoreConsumer = makeConsumerCurrent;
+            t.consumerContext = context; t.consumerGeneration = context.ContextGeneration;
+            t.acquired = true;
+            ++Acquired;
             return true;
         }
         internal static void CompleteConsumer()
         {
             var t = current;
             if (t == null || !t.acquired || t.consumerDone) return;
-            t.consumer = fence(0x9117u, 0);
-            if (t.consumer == IntPtr.Zero || Gl.GetError() != 0)
+            if (t.consumerContext.ContextGeneration != t.consumerGeneration)
+                throw new InvalidOperationException("Consumer GL context generation changed during fence transfer");
+            if (!t.consumerContext.IsCurrent) t.restoreConsumer();
+            if (!t.consumerContext.IsCurrent) throw new InvalidOperationException("Consumer GL context is unavailable");
+            t.consumer = t.consumerApi.Fence(0x9117u, 0);
+            uint error = Gl.GetError();
+            if (t.consumer == IntPtr.Zero || error != 0)
             {
                 // Rare driver failure: still guarantee safe producer reuse.
-                Finish(); ++RecoveryFinishes;
-                if (t.consumer != IntPtr.Zero) delete(t.consumer);
+                RecoveryFinish();
+                if (t.consumer != IntPtr.Zero) t.consumerApi.Delete(t.consumer);
                 t.consumer = IntPtr.Zero;
             }
-            else Flush();
+            else
+            {
+                Flush();
+                if (Gl.GetError() != 0)
+                {
+                    RecoveryFinish();
+                    t.consumerApi.Delete(t.consumer);
+                    t.consumer = IntPtr.Zero;
+                }
+            }
             t.consumerDone = true;
+        }
+        private static void RecoveryFinish()
+        {
+            ++RecoveryFinishes;
+            Finish();
+            if (Gl.GetError() != 0)
+                throw new InvalidOperationException("Shared actor recovery finish failed");
+        }
+        private void RestoreConsumerAndFinish()
+        {
+            if (consumerContext == null || consumerContext.ContextGeneration != consumerGeneration)
+                throw new InvalidOperationException("Consumer GL generation lost during recovery");
+            restoreConsumer();
+            if (!consumerContext.IsCurrent)
+                throw new InvalidOperationException("Consumer GL context not restored");
+            RecoveryFinish();
         }
         internal void EndProducer(Action makeProducerCurrent)
         {
@@ -102,24 +160,37 @@ namespace GameViewer.App.Forest
             {
                 if (acquired && !consumerDone)
                 {
-                    restoreConsumer(); Finish(); ++RecoveryFinishes;
+                    RestoreConsumerAndFinish();
                 }
                 makeProducerCurrent();
+                if (!producerContext.IsCurrent || producerContext.ContextGeneration != producerGeneration)
+                    throw new InvalidOperationException("Producer GL context changed during fence transfer");
                 if (consumer != IntPtr.Zero)
                 {
                     producerWait(consumer, 0, ulong.MaxValue);
                     if (Gl.GetError() != 0)
                     {
-                        restoreConsumer(); Finish(); ++RecoveryFinishes;
+                        RestoreConsumerAndFinish();
                         makeProducerCurrent();
+                        if (!producerContext.IsCurrent || producerContext.ContextGeneration != producerGeneration)
+                            throw new InvalidOperationException("Producer GL context not restored after recovery");
                     }
                     producerDelete(consumer);
+                    consumer = IntPtr.Zero;
                 }
-                if (acquired) ++Completed;
+                if (acquired) ++Completed; else ++Unconsumed;
             }
             finally
             {
-                try { makeProducerCurrent(); producerDelete(producer); }
+                try
+                {
+                    makeProducerCurrent();
+                    if (producerContext.IsCurrent && producerContext.ContextGeneration == producerGeneration)
+                    {
+                        if (consumer != IntPtr.Zero) producerDelete(consumer);
+                        producerDelete(producer);
+                    }
+                }
                 finally { current = null; }
             }
         }

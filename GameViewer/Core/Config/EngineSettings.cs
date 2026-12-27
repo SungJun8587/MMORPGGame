@@ -68,11 +68,13 @@
         public bool EnableGpuGroundProbe { get; set; } = false;
         public bool EnableGpuGroundRendering { get; set; } = false;
         // Experimental ordered GDI/GL split; enable after on-device comparison.
+        public bool EnableGpuAutoActivation { get; set; } = true;
         public bool EnableGpuWorldObjectRuns { get; set; } = false;
         // Device validation required: bounded transactional prefixes per frame,
         // exact pixel untinted actors only; requires shared WGL contexts.
         public bool EnableGpuDirectActorComposition { get; set; } = false;
         public bool EnableGpuMiniMapLayer { get; set; } = false;
+        public bool EnableGpuHudStaticLayer { get; set; } = false;
         public int GpuGroundCacheBudgetMiB { get; set; } = 256;
         public int GpuGroundUploadBudgetMiB { get; set; } = 8;
         public int GpuGroundMaxUploadsPerFrame { get; set; } = 2;
@@ -163,5 +165,7 @@
     public sealed class DiagnosticsSettings
     {
         public bool EnablePerformanceLog { get; set; }
+        // GPU pixel probes force synchronous readback; opt in separately.
+        public bool EnableInitialImageProbe { get; set; } = false;
     }
 }

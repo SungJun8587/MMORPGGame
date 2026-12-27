@@ -43,12 +43,12 @@ namespace GameViewer.App.Render
         internal long Drawn { get; private set; }
         internal long Deferred { get; private set; }
 
-        internal string CacheReport => $"cacheBytes={cache.Bytes} hits={cache.Hits} misses={cache.Misses} uploads={cache.Uploads} evictions={cache.Evictions} deferrals={cache.Deferrals} pending={cache.Pending} cacheLimit={cache.Limit} protectedDeferrals={cache.ProtectedDeferrals} unsupportedDeferrals={cache.UnsupportedDeferrals} budgetDeferrals={cache.BudgetDeferrals} uploadFailures={cache.UploadFailures} drainMs={cache.LastUploadMs:F2} drainInspected={cache.LastDrainInspected} drainAttempted={cache.LastDrainAttempted} drainUploaded={cache.LastDrainUploaded} adaptiveUploads={cache.AdaptiveUploads} optionalRequests={cache.OptionalRequests} optionalResident={cache.OptionalResidentHits} optionalCold={cache.OptionalColdQueries} hybridDraws={recovery.Draws} hybridBytes={recovery.Bytes} hybridRejects={recovery.Rejects} hybridMs={recovery.Milliseconds:F2} hybridFrameAttempts={recovery.FrameDraws} optionalUploads={cache.OptionalUploads} directionalUploads={cache.DirectionalUploads} supersededEvictions={cache.SupersededEvictions}";
-        internal GpuGroundBatch(long limitBytes = 256L * 1024 * 1024, long uploadBytes = 8L * 1024 * 1024, int maxUploads = 2)
+        internal string CacheReport => $"cacheBytes={cache.Bytes} hits={cache.Hits} misses={cache.Misses} uploads={cache.Uploads} evictions={cache.Evictions} deferrals={cache.Deferrals} pending={cache.Pending} cacheLimit={cache.Limit} protectedDeferrals={cache.ProtectedDeferrals} unsupportedDeferrals={cache.UnsupportedDeferrals} budgetDeferrals={cache.BudgetDeferrals} uploadFailures={cache.UploadFailures} drainMs={cache.LastUploadMs:F2} drainInspected={cache.LastDrainInspected} drainAttempted={cache.LastDrainAttempted} drainUploaded={cache.LastDrainUploaded} adaptiveUploads={cache.AdaptiveUploads} optionalRequests={cache.OptionalRequests} optionalResident={cache.OptionalResidentHits} optionalCold={cache.OptionalColdQueries} hybridDraws={recovery.Draws} hybridCacheHits={recovery.CacheHits} hybridFullHits={recovery.FullCacheHits} hybridUploadAvoided={recovery.UploadBytesAvoided} hybridBytes={recovery.Bytes} hybridRejects={recovery.Rejects} hybridMs={recovery.Milliseconds:F2} hybridFrameAttempts={recovery.FrameDraws} hybridCacheGpuBytes={recovery.AllocatedBytes} hybridHealth=[{recovery.HealthReport}] optionalUploads={cache.OptionalUploads} directionalRequests={cache.DirectionalRequests} directionalUploads={cache.DirectionalUploads} directionalPressureSkips={cache.DirectionalPressureSkips} supersededEvictions={cache.SupersededEvictions}";
+        internal GpuGroundBatch(long limitBytes = 256L * 1024 * 1024, long uploadBytes = 8L * 1024 * 1024, int maxUploads = 2, bool trackVersions = false)
         {
             domain = GpuTextureDomain.CaptureCurrent()
                 ?? throw new InvalidOperationException("Current GL context required");
-            cache = new GpuGroundTextureCache(limitBytes, uploadBytes, maxUploads);
+            cache = new GpuGroundTextureCache(limitBytes, uploadBytes, maxUploads, trackVersions);
             try { batch = new GlSpriteBatch(); }
             catch { cache.Dispose(); throw; }
         }
@@ -122,6 +122,15 @@ namespace GameViewer.App.Render
         internal void DrawExternal(uint texture, RectangleF destination, bool bottomLeft)
         {
             DrawExternalRegion(texture, destination, bottomLeft ? new RectangleF(0, 1, 1, -1) : new RectangleF(0, 0, 1, 1));
+        }
+
+        internal void DrawExternalActor(uint texture, RectangleF destination, RectangleF uv, int cell, ActorGpuStyle style)
+        {
+            Check();
+            if (!active || texture == 0) throw new InvalidOperationException("External actor unavailable");
+            batch.Flush();
+            try { batch.DrawActor(texture, destination, uv, cell, style.R, style.G, style.B); }
+            finally { Gl.BindTexture(Gl.TEXTURE_2D, 0); }
         }
 
         internal void DrawExternalRegion(uint texture, RectangleF destination, RectangleF uv)

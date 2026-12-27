@@ -28,7 +28,7 @@ internal sealed partial class ServerManagerDialog
             return;
         }
         if (MessageBox.Show(this,
-            $"{string.Join(" → ", keys)} 순서로 시작합니다.\n포트 0은 프로세스 생존만 확인하며, Zone ID 인수는 전달하지 않습니다.\n계속하시겠습니까?",
+            $"{string.Join(" → ", keys)} 순서로 시작합니다.\n포트 0은 프로세스 생존만 확인합니다. 서버 작업 폴더는 GameServer 루트입니다.\n계속하시겠습니까?",
             "순차 시작 확인", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         sequenceBusy = true;
         startSequence.Enabled = false;
@@ -87,6 +87,7 @@ internal sealed partial class ServerManagerDialog
 
     // Unique per launch; stale receipts cannot authorize a later restart.
     private readonly Dictionary<string, string> shutdownReceipts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> shutdownRequests = new(StringComparer.Ordinal);
 
     private bool TryStartServer(string key, out Process? process)
     {
@@ -97,17 +98,56 @@ internal sealed partial class ServerManagerDialog
         if (!File.Exists(path)) { Log($"실행 파일 없음: {path}"); return false; }
         try
         {
-            var info = new ProcessStartInfo(path) { WorkingDirectory = Path.GetDirectoryName(path)!, UseShellExecute = true };
+            string gameServerRoot = Path.Combine(projectRoot, "GameServer");
+            if (!Directory.Exists(gameServerRoot)) { Log($"서버 루트 없음: {gameServerRoot}"); return false; }
+            var info = new ProcessStartInfo(path)
+            {
+                WorkingDirectory = gameServerRoot,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            string? configName = server switch
+            {
+                "Gateway" => "gatewayserver_account_config.json",
+                "Zone" => "zoneserver_config.json",
+                _ => null
+            };
+            if (configName != null)
+            {
+                string configPath = Path.Combine(gameServerRoot, "Config", configName);
+                if (!File.Exists(configPath)) { Log($"{key}: 설정 파일 없음: {configPath}"); return false; }
+                info.ArgumentList.Add("--config");
+                info.ArgumentList.Add(configPath);
+            }
+            if (server == "Zone")
+            {
+                info.ArgumentList.Add("--zone-id");
+                info.ArgumentList.Add(zone.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                info.ArgumentList.Add("--name");
+                info.ArgumentList.Add("Zone" + zone.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
             // All three managed server types emit a per-launch shutdown receipt.
             string? receipt = Path.Combine(Path.GetTempPath(), "GameTool-Shutdown", Guid.NewGuid().ToString("N") + ".json");
-            if (receipt != null) info.Arguments = "--shutdown-status-file=\"" + receipt + "\"";
+            if (receipt != null) info.ArgumentList.Add("--shutdown-status-file=" + receipt);
+            string request = Path.Combine(Path.GetTempPath(), "GameTool-Shutdown", Guid.NewGuid().ToString("N") + ".stop");
+            Directory.CreateDirectory(Path.GetDirectoryName(request)!);
+            info.ArgumentList.Add("--shutdown-request-file=" + request);
             process = Process.Start(info) ?? throw new InvalidOperationException("프로세스 시작 실패");
+            Process launched = process;
+            launched.OutputDataReceived += (_, e) => { if (e.Data is not null) LogFromServer(key, e.Data, false); };
+            launched.ErrorDataReceived += (_, e) => { if (e.Data is not null) LogFromServer(key, e.Data, true); };
+            launched.BeginOutputReadLine();
+            launched.BeginErrorReadLine();
+            shutdownRequests[key] = request;
             shutdownReceipts.Remove(key);
             if (receipt != null) shutdownReceipts[key] = receipt;
             expectedStops.Remove(key);
             previouslyRunning.Add(key);
             owned[key] = process;
             Log($"실행: {key}, PID={process.Id}, {path}");
+            Log($"{key}: 작업 디렉터리={gameServerRoot}, 인수={string.Join(" ", info.ArgumentList.Select(a => a.Contains(' ') ? "\"" + a + "\"" : a))}");
             return true;
         }
         catch (Exception ex) { Log($"{key}: 실행 오류: {ex.Message}"); return false; }
@@ -120,8 +160,6 @@ internal sealed partial class ServerManagerDialog
         string server = key.StartsWith("Zone ", StringComparison.Ordinal) ? "Zone" : key;
         string path = Executable(server);
         if (!File.Exists(path)) { MessageBox.Show(this, $"Release/Debug 실행 파일을 찾을 수 없습니다. 먼저 서버를 빌드하세요.\n{path}"); return; }
-        if (server == "Zone")
-            MessageBox.Show(this, "Zone ID는 표시용이며 실행 인수로 전달되지 않습니다. ZoneServer 설정을 확인하세요.", "Zone 실행 안내", MessageBoxButtons.OK, MessageBoxIcon.Information);
         if (TryStartServer(key, out _)) UpdateStates();
     }
     private async Task StopSelectedAsync()
@@ -249,14 +287,51 @@ internal sealed partial class ServerManagerDialog
         }
     }
 
+    private void LogFromServer(string key, string message, bool error)
+    {
+        if (closing || IsDisposed || !IsHandleCreated) return;
+        try
+        {
+            BeginInvoke(new Action(() =>
+            {
+                if (!closing && !IsDisposed) Log($"[{key}{(error ? " ERROR" : "")}] {message}");
+            }));
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    private bool RequestGracefulStop(string key, Process process)
+    {
+        if (!shutdownRequests.TryGetValue(key, out string? request))
+        {
+            Log($"{key}: 이 실행에 연결된 종료 제어 경로가 없습니다. 강제 종료하지 않습니다.");
+            return false;
+        }
+        try
+        {
+            // Verify ownership before writing. Never signal a process discovered externally.
+            if (!owned.TryGetValue(key, out Process? current) || current.Id != process.Id)
+                return false;
+            Directory.CreateDirectory(Path.GetDirectoryName(request)!);
+            File.WriteAllText(request, process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Log($"{key}: 정상 종료 요청 전송 (PID {process.Id}); 저장 영수증을 기다립니다.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log($"{key}: 종료 요청 실패: {ex.Message}");
+            return false;
+        }
+    }
+
     private async Task<bool> TryStopForRestartAsync(string key, Process process)
     {
         try
         {
             if (HasExited(process)) return CheckSuccessfulExit(key, process);
-            if (!process.CloseMainWindow())
+            if (!RequestGracefulStop(key, process))
             {
-                Log($"{key}: 정상 종료 창이 없어 종료 요청 실패");
+                Log($"{key}: 정상 종료 요청 실패");
                 return false;
             }
             int timeoutMs = (int)shutdownTimeout.Value * 1000;
@@ -316,7 +391,7 @@ internal sealed partial class ServerManagerDialog
         try
         {
             if (HasExited(p)) return CheckSuccessfulExit(key, p);
-            if (!p.CloseMainWindow()) { expectedStops.Remove(key); Log($"{key}: 정상 종료 신호를 보낼 콘솔 창을 찾지 못했습니다. 강제 종료하지 않았습니다."); return false; }
+            if (!RequestGracefulStop(key, p)) { expectedStops.Remove(key); Log($"{key}: 정상 종료 요청 실패. 강제 종료하지 않았습니다."); return false; }
             int timeoutMs = (int)shutdownTimeout.Value * 1000;
             if (await Task.Run(() => p.WaitForExit(timeoutMs)))
             {

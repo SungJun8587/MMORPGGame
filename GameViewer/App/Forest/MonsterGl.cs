@@ -94,12 +94,20 @@ namespace GameViewer.App.Forest
         private static Stage _stage = Stage.Idle;
         private static volatile bool _shutdown;
         private static GlContext _ctx;
+        // Separate optional presentation from 3D model readiness. The only
+        // shared texture is a dedicated snapshot; the authoritative resolve FBO
+        // is never lent to the consumer. An uncertain fence retires the snapshot.
+        private static uint _directSnapshot;
+        private static bool _directActorQuarantined;
+        internal static long DirectSnapshotCopies { get; private set; }
+        internal static long DirectSnapshotFaults { get; private set; }
+        internal static bool DirectActorPresentationAvailable => !_directActorQuarantined &&
+            !_shutdown && Enabled && _stage == Stage.Ready && _ctx != null && _ctx.IsCreated;
+        internal static string RenderState => _stage.ToString();
         internal static GlContext ShareSource => _ctx != null && _ctx.IsCreated && !_shutdown ? _ctx : null;
         private static GameViewer.App.Render.GpuTextureDomain _textureDomain;
         internal static GameViewer.App.Render.GpuTextureDomain TextureDomain => _textureDomain;
-        private static GlContext _actorShareSource;
-        internal static bool SharesZone(GlContext source) =>
-            source != null && source.IsCreated && ReferenceEquals(source, _actorShareSource);
+        internal static bool SharesZone(GlContext source) => _ctx != null && _ctx.SharesObjectsWith(source);
         private static uint _prog, _msFbo, _msColor, _msDepth, _resFbo, _resTex, _resDepth;
         private static int _uBones, _uMvp, _uRot, _uTex, _uFlash, _uGain, _uHero, _samples;
         /// <summary>영웅 밝기 배율(1 = 몬스터와 같음). 영웅 모델 텍스처가 어두워 조금 올려 둔다.</summary>
@@ -279,7 +287,7 @@ namespace GameViewer.App.Forest
                 if ((idleMonster || idleRemoteHero) &&
                     GameViewer.Core.Logic.RenderWorkPolicy.DeferCompatibleIdle(pendingCompatible,
                         GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableAsyncMonsterReadback, now, it.Stamp, pendingMaxAge) &&
-                    DeferIdleReadback())
+                    DeferIdleReadback(cell))
                 {
                     ++BudgetDeferrals;
                     return it.Bmp;
@@ -493,7 +501,7 @@ namespace GameViewer.App.Forest
         {
             _ctx = new GlContext();
             var share = ZoneGl.ShareSource;
-            _actorShareSource = SharedRenderContext.Create(_ctx, share, Log) ? share : null;
+            SharedRenderContext.Create(_ctx, share, Log);
             _ctx.EnsureCurrent();
             _textureDomain = GameViewer.App.Render.GpuTextureDomain.CaptureCurrent();
             yield return 0;
@@ -565,6 +573,8 @@ namespace GameViewer.App.Forest
         }
 
         public static long DirectActorComposites { get; private set; }
+        public static long DirectActorResolveRequests { get; private set; }
+        public static long DirectActorResolveRejected { get; private set; }
         public static long DirectActorReadbackBytesAvoided { get; private set; }
         internal const int ResolveTextureSide = MaxCell;
 
@@ -661,20 +671,10 @@ namespace GameViewer.App.Forest
                 Gl.BindFramebuffer(Gl.READ_FRAMEBUFFER, _msFbo); Gl.BindFramebuffer(Gl.DRAW_FRAMEBUFFER, _resFbo);
                 Gl.BlitFramebuffer(0, 0, cell, cell, 0, 0, cell, cell, Gl.COLOR_BUFFER_BIT, (uint)Gl.NEAREST);
             }
-            // Shared contexts exchange GPU-side fences. Unsupported sync
-            // keeps the existing readback path, never borrows an unsafe texture.
-            if (tryDirect != null && SharesZone(ZoneGl.ShareSource))
-            {
-                Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0);
-                var transfer = SharedActorFence.TryBegin();
-                if (transfer != null)
-                {
-                    bool accepted = false;
-                    try { accepted = tryDirect(_resTex, cell); }
-                    finally { transfer.EndProducer(() => _ctx.EnsureCurrent()); }
-                    if (accepted) return true;
-                }
-            }
+            if (tryDirect != null) ++DirectActorResolveRequests;
+            if (DirectActorPresentationAvailable && tryDirect != null && SharesZone(ZoneGl.ShareSource) &&
+                TryDirectSnapshot(cell, tryDirect)) return true;
+            if (tryDirect != null) ++DirectActorResolveRejected;
             dst ??= fallbackBitmap?.Invoke() ?? throw new InvalidOperationException("Actor fallback bitmap unavailable");
             Gl.BindFramebuffer(Gl.READ_FRAMEBUFFER, _resFbo);
             Gl.ReadBuffer(Gl.COLOR_ATTACHMENT0);
@@ -703,6 +703,63 @@ namespace GameViewer.App.Forest
             CopyReadbackRows(Marshal.UnsafeAddrOfPinnedArrayElement(_px, 0), dst, cell);
             ReadbackCopyMilliseconds += (System.Diagnostics.Stopwatch.GetTimestamp() - copyStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             return false;
+        }
+
+        private static bool TryDirectSnapshot(int cell, Func<uint, int, bool> consume)
+        {
+            bool accepted = false;
+            try
+            {
+                // No CPU readback, no change to MSAA or the readback PBO.
+                // Copy only the resolved cell into equally sized texture storage.
+                if (Gl.GetError() != 0) return false;
+                Gl.GetIntegerv(0x8069u, out int oldTexture);
+                Gl.GetIntegerv(0x88EFu, out int oldUnpack);
+                try
+                {
+                    if (_directSnapshot == 0)
+                    {
+                        Gl.BindBuffer(0x88ECu, 0);
+                        _directSnapshot = Gl.GenTexture();
+                        if (_directSnapshot == 0) throw new InvalidOperationException("Actor snapshot name unavailable");
+                        Gl.BindTexture(Gl.TEXTURE_2D, _directSnapshot);
+                        Gl.TexImage2D(Gl.TEXTURE_2D, 0, (int)Gl.RGBA8, MaxCell, MaxCell, 0, Gl.RGBA, Gl.UNSIGNED_BYTE, IntPtr.Zero);
+                        Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_MIN_FILTER, Gl.NEAREST);
+                        Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_MAG_FILTER, Gl.NEAREST);
+                        Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_WRAP_S, Gl.CLAMP_TO_EDGE);
+                        Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_WRAP_T, Gl.CLAMP_TO_EDGE);
+                    }
+                    Gl.BindFramebuffer(Gl.READ_FRAMEBUFFER, _resFbo);
+                    Gl.ReadBuffer(Gl.COLOR_ATTACHMENT0);
+                    Gl.BindTexture(Gl.TEXTURE_2D, _directSnapshot);
+                    Gl.CopyTexSubImage2D(Gl.TEXTURE_2D, 0, 0, 0, 0, 0, cell, cell);
+                    if (Gl.GetError() != 0) throw new InvalidOperationException("Actor snapshot copy rejected");
+                    ++DirectSnapshotCopies;
+                }
+                finally
+                {
+                    Gl.BindTexture(Gl.TEXTURE_2D, unchecked((uint)oldTexture));
+                    Gl.BindBuffer(0x88ECu, unchecked((uint)oldUnpack));
+                    Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0);
+                }
+                var transfer = SharedActorFence.TryBegin(_ctx);
+                if (transfer == null) return false;
+                try { accepted = consume(_directSnapshot, cell); }
+                finally { transfer.EndProducer(() => _ctx.EnsureCurrent()); }
+            }
+            catch (Exception ex)
+            {
+                // Do not reuse or delete potentially in-flight snapshot storage
+                // during gameplay. The original resolve texture remains private.
+                _directActorQuarantined = true;
+                ++DirectSnapshotFaults;
+                Log("RP82 actor direct quarantined: " + ex.Message);
+                // Failure to restore the actual producer is a real GL failure,
+                // not an optional composition failure; let existing recovery handle it.
+                _ctx.EnsureCurrent();
+            }
+            // A committed prefix must not be replayed even if reverse fencing failed.
+            return accepted;
         }
 
         // ------------------------------------------------------------------ 보조
@@ -828,6 +885,8 @@ namespace GameViewer.App.Forest
             _stage = Stage.Failed;
             Status = "사용 안 함: " + what + " - " + e.Message;
             Log(what + ": " + e);
+            GameViewer.App.GameCanvas.WritePerformanceLog("RP80HF ACTOR-3D-FAIL " +
+                what + ": " + e.ToString().Replace("\r", " ").Replace("\n", " "));
             ReleaseAll();
         }
 
@@ -853,13 +912,14 @@ namespace GameViewer.App.Forest
                     lock (Models)
                         foreach (GpuModel gm in Models.Values) { Gl.DeleteVao(gm.Vao); Gl.DeleteBuf(gm.Vbo); Gl.DeleteBuf(gm.Ibo); if (gm.Tex != null) foreach (uint t in gm.Tex) Gl.DeleteTex(t); }
                     Gl.DeleteFbo(_msFbo); Gl.DeleteFbo(_resFbo); Gl.DeleteRbo(_msColor); Gl.DeleteRbo(_msDepth); Gl.DeleteRbo(_resDepth); Gl.DeleteTex(_resTex);
+                    if (!_directActorQuarantined) Gl.DeleteTex(_directSnapshot); // otherwise retire with share group
                     if (_prog != 0) Gl.DeleteProgram(_prog);
                 }
             }
             catch (Exception) { /* 종료 중 오류는 무시 */ }
             lock (Models) Models.Clear();
             ActiveModels.Clear(); TrimCandidates.Clear(); ObservedModelGpuBytes = 0;
-            _actorShareSource = null;
+            _directSnapshot = 0; _directActorQuarantined = false;
             _msFbo = _resFbo = _msColor = _msDepth = _resDepth = _resTex = _prog = 0;
             if (_ctx != null) { try { _ctx.Dispose(); } catch (Exception) { } _ctx = null; }
         }

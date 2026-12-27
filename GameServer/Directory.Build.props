@@ -1,4 +1,4 @@
-<Project>
+﻿<Project>
   <Import Project="../SharedPackages.props" />
 
   <!-- Game의 모든 프로젝트(라이브러리, 데모)의 빌드 결과를 Game\Bin\<구성>\ 한 곳에 모은다. 중간 산출물(obj)은 프로젝트별로 그대로 둔다. -->
@@ -11,4 +11,30 @@
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Game.GatewayServer' Or '$(MSBuildProjectName)' == 'Game.ZoneServer' Or '$(MSBuildProjectName)' == 'GameViewer.Tests'">
     <Compile Include="$(MSBuildThisFileDirectory)GameCommon/FeatureJson.cs" Link="Configuration/FeatureJson.cs" />
   </ItemGroup>
+
+  <!-- 서버 빌드 결과에 원본 Config 폴더의 모든 파일을 상대 경로 그대로 복사한다. -->
+  <Target Name="CopyAllGameServerConfigAfterBuild"
+          AfterTargets="Build"
+          Condition="'$(MSBuildProjectName)' == 'Game.AccountServer' Or '$(MSBuildProjectName)' == 'Game.GatewayServer' Or '$(MSBuildProjectName)' == 'Game.ZoneServer'">
+    <ItemGroup>
+      <_GameServerConfigFile Include="$(MSBuildThisFileDirectory)Config\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_GameServerConfigFile)"
+          DestinationFiles="@(_GameServerConfigFile->'$(MSBuildThisFileDirectory)Bin\$(Configuration)\Config\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true"
+          Condition="'@(_GameServerConfigFile)' != ''" />
+  </Target>
+
+  <!-- dotnet publish 산출물에도 Config 폴더의 모든 파일을 포함한다. -->
+  <Target Name="CopyAllGameServerConfigAfterPublish"
+          AfterTargets="Publish"
+          Condition="'$(MSBuildProjectName)' == 'Game.AccountServer' Or '$(MSBuildProjectName)' == 'Game.GatewayServer' Or '$(MSBuildProjectName)' == 'Game.ZoneServer'">
+    <ItemGroup>
+      <_GameServerPublishConfigFile Include="$(MSBuildThisFileDirectory)Config\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_GameServerPublishConfigFile)"
+          DestinationFiles="@(_GameServerPublishConfigFile->'$(PublishDir)Config\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true"
+          Condition="'@(_GameServerPublishConfigFile)' != '' And '$(PublishDir)' != ''" />
+  </Target>
 </Project>

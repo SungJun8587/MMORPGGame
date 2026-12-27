@@ -156,12 +156,15 @@ namespace GameViewer.App.Render
             internal Bitmap Image;
             internal object Key;
             internal int Width, Height;
+            internal bool Valid;
             internal bool Match(object key, int w, int h) => Width == w && Height == h && Equals(Key, key);
             internal void Set(object key, int w, int h)
             {
-                Dispose(); Key = key; Width = w; Height = h;
+                // Keep allocated storage across alpha/color changes, never its old pixels.
+                if (Width != w || Height != h) Dispose();
+                Key = key; Width = w; Height = h; Valid = false;
             }
-            public void Dispose() { Image?.Dispose(); Image = null; Key = null; }
+            public void Dispose() { Image?.Dispose(); Image = null; Key = null; Valid = false; }
         }
         private readonly OverlayCache _timeOverlay = new OverlayCache();
         private readonly OverlayCache _edgeOverlay = new OverlayCache();
@@ -173,12 +176,11 @@ namespace GameViewer.App.Render
                 (long)w * h * 4 > 16L * 1024 * 1024) return false;
             key = (key, native.Native.DpiX, native.Native.DpiY);
             if (!cache.Match(key, w, h)) { cache.Set(key, w, h); return false; }
-            if (cache.Image == null)
+            if (!cache.Valid)
             {
-                Bitmap image = null;
                 try
                 {
-                    image = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                    Bitmap image = cache.Image ??= new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
                     image.SetResolution(native.Native.DpiX, native.Native.DpiY);
                     using (var target = GdiGfx.FromImage(image))
                     {
@@ -188,10 +190,10 @@ namespace GameViewer.App.Render
                         target.CompositingMode = CompositingMode.SourceOver;
                         draw(target);
                     }
-                    cache.Image = image; image = null; ++_overlayBuilds;
+                    cache.Valid = true; ++_overlayBuilds;
                 }
                 catch (Exception ex) when (ex is ArgumentException || ex is System.Runtime.InteropServices.ExternalException || ex is OutOfMemoryException)
-                { image?.Dispose(); return false; }
+                { cache.Dispose(); return false; }
             }
             else ++_overlayHits;
             native.Native.DrawImageUnscaled(cache.Image, 0, 0);

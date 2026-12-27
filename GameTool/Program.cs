@@ -51,6 +51,7 @@ public static class Program
             System.Windows.Forms.Application.SetUnhandledExceptionMode(System.Windows.Forms.UnhandledExceptionMode.ThrowException);
             System.Windows.Forms.Application.EnableVisualStyles();
             System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
+            Game.Tool.ToolTheme.Install();
             System.Windows.Forms.Application.Run(new Game.Tool.ToolHome());
             return 0;
         }

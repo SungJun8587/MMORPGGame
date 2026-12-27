@@ -10,9 +10,17 @@ namespace Game.Configuration;
 internal static class FeatureJson
 {
     private static readonly ConcurrentDictionary<string, JsonElement> Files = new();
+    private static string ResolveFeaturePath(string file)
+    {
+        for (DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+            if (Directory.Exists(Path.Combine(dir.FullName, "GatewayServer")) &&
+                Directory.Exists(Path.Combine(dir.FullName, "ZoneServer")))
+                return Path.Combine(dir.FullName, "Config", Path.GetFileName(file));
+        return Path.Combine(AppContext.BaseDirectory, "Config", Path.GetFileName(file));
+    }
     private static JsonElement Load(string file)
     {
-        string path = Path.Combine(AppContext.BaseDirectory, file);
+        string path = ResolveFeaturePath(file);
         if (!File.Exists(path)) return default;
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         if (doc.RootElement.ValueKind != JsonValueKind.Object)

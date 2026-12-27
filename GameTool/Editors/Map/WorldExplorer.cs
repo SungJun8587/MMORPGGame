@@ -41,7 +41,7 @@ internal sealed class WorldExplorer : Form
     readonly NumericUpDown jumpX = new() { DecimalPlaces = 1, Width = 75 };
     readonly NumericUpDown jumpY = new() { DecimalPlaces = 1, Width = 75 };
     readonly ComboBox exportSize = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
-    readonly Panel minimap = new BufferedPanel { Dock = DockStyle.Bottom, Height = 180, BackColor = Color.FromArgb(24,29,34) };
+    readonly Panel minimap = new BufferedPanel { Dock = DockStyle.Bottom, Height = 180, BackColor = Color.FromArgb(232,238,245) };
     RectangleF MiniBounds() {
         float scale=Math.Max(.00001f,Math.Min((minimap.Width-16f)/map.WorldWidth,(minimap.Height-16f)/map.WorldHeight));
         float w=map.WorldWidth*scale,h=map.WorldHeight*scale;
@@ -67,7 +67,7 @@ internal sealed class WorldExplorer : Form
     {
         this.map = map; mapPath = Path.GetFullPath(path); exportDataDir = Path.GetFullPath(dataDir ?? Path.GetDirectoryName(Path.GetDirectoryName(mapPath)!)!); Text = $"World Editor | Zone {map.ZoneId} | {map.WorldWidth} × {map.WorldHeight}";
         Width = 1440; Height = 900; MinimumSize = new Size(900,600); StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(35,40,47); ForeColor = Color.Gainsboro;
+        BackColor = Color.FromArgb(232,238,245); ForeColor = Color.FromArgb(38,52,69);
         ground = new Bitmap(map.Width,map.Height);
         for(int y=0;y<map.Height;y++) for(int x=0;x<map.Width;x++) ground.SetPixel(x,y,Color.FromArgb(unchecked((int)0xff000000) | (map.FindTileDef(map.TileAt(x,y))?.Color ?? 0x526b40)));
         string mapDir = Path.GetDirectoryName(Path.GetFullPath(path))!;
@@ -95,15 +95,15 @@ internal sealed class WorldExplorer : Form
         string spawnPath=Path.Combine(dataDir??Path.GetDirectoryName(mapDir)!,"Spawn.json");
         if(File.Exists(spawnPath)) using(var doc=JsonDocument.Parse(File.ReadAllText(spawnPath))) foreach(var n in doc.RootElement.GetProperty("Spawn").EnumerateArray()) if(n.GetProperty("ZoneId").GetUInt32()==map.ZoneId) spawns.Add(new SpawnArea { MonsterId=n.GetProperty("MonsterId").GetUInt32(), Count=n.GetProperty("Count").GetUInt32(), X=n.GetProperty("X").GetSingle(), Y=n.GetProperty("Y").GetSingle(), Radius=n.GetProperty("Radius").GetSingle() });
         if(!File.Exists(spawnPath)) spawns.AddRange(map.Spawns);
-        var tools=new ToolStrip { GripStyle=ToolStripGripStyle.Hidden, Dock=DockStyle.Top, BackColor=Color.FromArgb(42,49,58), ForeColor=Color.Gainsboro, Padding=new Padding(8,5,8,5), Renderer=new ToolStripProfessionalRenderer(new EditorColors()) };
-        void Button(string name,Action action){var b=new ToolStripButton(name);b.Click+=(s,e)=>action();b.ForeColor=Color.Gainsboro; b.Padding=new Padding(5,2,5,2); tools.Items.Add(b);}
-        Button("전체 보기",Fit); Button("시작 광장",()=>Jump(240,250)); Button("확대",()=>Zoom(1.25f,viewport.Width/2,viewport.Height/2)); Button("축소",()=>Zoom(.8f,viewport.Width/2,viewport.Height/2)); var exportMenu=new ToolStripDropDownButton("내보내기") { ForeColor=Color.Gainsboro };
+        var tools=new ToolStrip { GripStyle=ToolStripGripStyle.Hidden, Dock=DockStyle.Top, BackColor=Color.FromArgb(246,249,252), ForeColor=Color.FromArgb(38,52,69), Padding=new Padding(8,5,8,5), Renderer=new ToolStripProfessionalRenderer(new EditorColors()) };
+        void Button(string name,Action action){var b=new ToolStripButton(name);b.Click+=(s,e)=>action();b.ForeColor=Color.FromArgb(38,52,69); b.Padding=new Padding(5,2,5,2); tools.Items.Add(b);}
+        Button("전체 보기",Fit); Button("시작 광장",()=>Jump(240,250)); Button("확대",()=>Zoom(1.25f,viewport.Width/2,viewport.Height/2)); Button("축소",()=>Zoom(.8f,viewport.Width/2,viewport.Height/2)); var exportMenu=new ToolStripDropDownButton("내보내기") { ForeColor=Color.FromArgb(38,52,69) };
         exportMenu.DropDownItems.Add("PNG 이미지 저장",null,(s,e)=>Export()); exportMenu.DropDownItems.Add("BAT 저장",null,(s,e)=>SaveBatch()); exportMenu.DropDownItems.Add("여러 Zone BAT 저장",null,(s,e)=>SaveBatchMany()); tools.Items.Add(exportMenu); Button("OpenTK 편집기",()=>{EditRequested=true;Close();});
         Button("3D 미리보기", Preview3D); Button("현재 위치 3D",()=>Preview3DAt(true));
         jumpX.Maximum=(decimal)map.WorldWidth; jumpY.Maximum=(decimal)map.WorldHeight;
-        tools.Items.Add(new ToolStripSeparator()); tools.Items.Add(new ToolStripLabel("X") { ForeColor=Color.Gainsboro }); tools.Items.Add(new ToolStripControlHost(jumpX)); tools.Items.Add(new ToolStripLabel("Y") { ForeColor=Color.Gainsboro }); tools.Items.Add(new ToolStripControlHost(jumpY)); Button("좌표 이동",()=>Jump((float)jumpX.Value,(float)jumpY.Value));
+        tools.Items.Add(new ToolStripSeparator()); tools.Items.Add(new ToolStripLabel("X") { ForeColor=Color.FromArgb(38,52,69) }); tools.Items.Add(new ToolStripControlHost(jumpX)); tools.Items.Add(new ToolStripLabel("Y") { ForeColor=Color.FromArgb(38,52,69) }); tools.Items.Add(new ToolStripControlHost(jumpY)); Button("좌표 이동",()=>Jump((float)jumpX.Value,(float)jumpY.Value));
         exportSize.Items.AddRange(new object[]{"2048","4096","8192"}); exportSize.SelectedIndex=1; tools.Items.Add(new ToolStripControlHost(exportSize));
-        var left=new Panel{Dock=DockStyle.Left,Width=190}; var right=new Panel{Dock=DockStyle.Right,Width=260};
+        var left=new Panel{Dock=DockStyle.Left,Width=190,BackColor=Color.FromArgb(246,249,252)}; var right=new Panel{Dock=DockStyle.Right,Width=260,BackColor=Color.FromArgb(246,249,252)};
         var places=new ListBox{Dock=DockStyle.Fill}; left.Controls.Add(places);
         var points=map.Regions.Select(r=>(r.Name,r.X,r.Y)).Concat(npcs).ToList();
         var filtered=points.ToList();
@@ -118,10 +118,10 @@ internal sealed class WorldExplorer : Form
         presets.Items.AddRange(new object[]{"레이어 프리셋","경관 / 오브젝트","NPC / 스폰","충돌 검토","전체 표시"});presets.SelectedIndex=0;
         presets.SelectedIndexChanged+=(s,e)=>{int mask=presets.SelectedIndex switch{1=>7,2=>63,3=>455,4=>511,_=>-1};if(mask>=0)for(int i=0;i<layers.Items.Count;i++)layers.SetItemChecked(i,(mask&(1<<i))!=0);};
         left.Controls.Add(presets);
-        places.BackColor=Color.FromArgb(32,38,46); places.ForeColor=Color.Gainsboro; places.BorderStyle=BorderStyle.None; layers.BackColor=Color.FromArgb(42,49,58); layers.ForeColor=Color.Gainsboro; layers.BorderStyle=BorderStyle.None;
+        places.BackColor=Color.White; places.ForeColor=Color.FromArgb(38,52,69); places.BorderStyle=BorderStyle.None; layers.BackColor=Color.FromArgb(246,249,252); layers.ForeColor=Color.FromArgb(38,52,69); layers.BorderStyle=BorderStyle.None;
         left.Controls.Add(layers); foreach(string name in new[]{"논리 지면","비타일 경관","오브젝트","NPC","스폰 영역","지역","충돌","격자","서버 충돌 격자"})layers.Items.Add(name,layers.Items.Count<6);
-        layers.ItemCheck+=(s,e)=>{if(IsHandleCreated) BeginInvoke(new Action(()=>{if(!IsDisposed){if(On(8)) EnsureServerGrid(); RefreshView();}}));}; inspector.ViewBackColor=Color.FromArgb(32,38,46); inspector.ViewForeColor=Color.Gainsboro; inspector.CategoryForeColor=Color.LightSteelBlue; inspector.LineColor=Color.FromArgb(55,64,74); right.Controls.Add(inspector); inspector.SelectedObject=new { map.ZoneId,map.WorldWidth,map.WorldHeight,Objects=map.Objects.Count,Collision=actualBlocks?.Count??blocks.Count,CollisionSource=collisionSource,LandscapeChunks=landscape.Count };
-        var strip=new StatusStrip { BackColor=Color.FromArgb(42,49,58), ForeColor=Color.Gainsboro };strip.Items.Add(status); strip.Items.Add(cursorStatus); Controls.Add(viewport);Controls.Add(left);Controls.Add(right);Controls.Add(tools);Controls.Add(strip);
+        layers.ItemCheck+=(s,e)=>{if(IsHandleCreated) BeginInvoke(new Action(()=>{if(!IsDisposed){if(On(8)) EnsureServerGrid(); RefreshView();}}));}; inspector.ViewBackColor=Color.White; inspector.ViewForeColor=Color.FromArgb(38,52,69); inspector.CategoryForeColor=Color.FromArgb(55,111,168); inspector.LineColor=Color.FromArgb(202,213,226); right.Controls.Add(inspector); inspector.SelectedObject=new { map.ZoneId,map.WorldWidth,map.WorldHeight,Objects=map.Objects.Count,Collision=actualBlocks?.Count??blocks.Count,CollisionSource=collisionSource,LandscapeChunks=landscape.Count };
+        var strip=new StatusStrip { BackColor=Color.FromArgb(246,249,252), ForeColor=Color.FromArgb(38,52,69) };strip.Items.Add(status); strip.Items.Add(cursorStatus); Controls.Add(viewport);Controls.Add(left);Controls.Add(right);Controls.Add(tools);Controls.Add(strip);
         viewport.Paint+=(s,e)=>Draw(e.Graphics,viewport.Width,viewport.Height);
         viewport.MouseDown+=(s,e)=>{if(e.Button==MouseButtons.Left||e.Button==MouseButtons.Right){last=down=e.Location;dragging=true;viewport.Capture=true;}};
         viewport.MouseMove+=(s,e)=>{cursorStatus.Text=$" | 포인터 {cx+(e.X-viewport.Width/2f)/zoom:F1}, {cy+(e.Y-viewport.Height/2f)/zoom:F1}";if(dragging){cx-=(e.X-last.X)/zoom;cy-=(e.Y-last.Y)/zoom;last=e.Location;RefreshView();}};
@@ -132,13 +132,13 @@ internal sealed class WorldExplorer : Form
     }
     sealed class EditorColors : ProfessionalColorTable
     {
-        public override Color ToolStripGradientBegin => Color.FromArgb(42,49,58);
+        public override Color ToolStripGradientBegin => Color.FromArgb(246,249,252);
         public override Color ToolStripGradientMiddle => ToolStripGradientBegin;
         public override Color ToolStripGradientEnd => ToolStripGradientBegin;
-        public override Color ButtonSelectedHighlight => Color.FromArgb(65,82,99);
+        public override Color ButtonSelectedHighlight => Color.FromArgb(211,229,248);
         public override Color ButtonSelectedGradientBegin => ButtonSelectedHighlight;
         public override Color ButtonSelectedGradientEnd => ButtonSelectedHighlight;
-        public override Color ButtonSelectedBorder => Color.SteelBlue;
+        public override Color ButtonSelectedBorder => Color.FromArgb(55,111,168);
     }
     static Bitmap ReadBitmap(string path){using var b=new Bitmap(path);return new Bitmap(b);}
     bool On(int i)=>layers.GetItemChecked(i);

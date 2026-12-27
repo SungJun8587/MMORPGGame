@@ -121,7 +121,7 @@ namespace GameViewer.Core.Logic
         public static float DirectionalLead(float margin, float speed)
         {
             if (!float.IsFinite(margin) || !float.IsFinite(speed) || margin <= 0 || speed <= 0) return 0;
-            return Math.Min(margin, speed * .55f);
+            return Math.Min(margin, speed * 1.0f);
         }
 
         // One mandatory oversized chunk can pass the normal soft byte cap.
@@ -130,7 +130,7 @@ namespace GameViewer.Core.Logic
             bytes > 0 && budget > 0 && bytes <= (required ? Math.Max(budget, 16L * 1048576) : budget);
 
         public static int LiveTextureRetryMs(bool advanced, int stalled) =>
-            advanced ? 0 : Math.Min(250, 33 + 33 * Math.Clamp(stalled, 0, 30));
+            advanced ? 0 : Math.Min(200, 25 + 25 * Math.Clamp(stalled, 0, 30));
 
         // Reuse only recent, still-identical idle remote pixels. No local,
         // selected, moving, casting, hit or attacking actors qualify.
@@ -139,7 +139,7 @@ namespace GameViewer.Core.Logic
             (ulong)now - (ulong)displayed < (ulong)Math.Clamp(maxAge, 1, 250);
 
         public static double NextFrameDeadline(double prior, double now, double period) =>
-            now >= prior + period * .5 ? now + period : prior + period;
+            Math.Max(prior + period, now + period * .85);
 
         public static int GroundRetryMs(bool hidden, bool progressed, int stalled)
         {

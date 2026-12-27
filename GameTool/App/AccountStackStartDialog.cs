@@ -39,7 +39,7 @@ internal sealed class AccountStackStartDialog : Form
 
     private void Launch()
     {
-        string script = Path.Combine(root, "GameTool", "Scripts", "Server", "Start-AccountStack.ps1");
+        string script = Path.Combine(root, "GameTool", "Scripts", "Server", "Process", "Start-AccountStack.ps1");
         if (!File.Exists(script)) { MessageBox.Show(this, "스크립트를 찾을 수 없습니다: " + script); return; }
         if (!Directory.Exists(Path.Combine(root, "GameServer"))) { MessageBox.Show(this, "GameServer 폴더가 없습니다."); return; }
         if (MessageBox.Show(this, $"Zone {zone.Value} 및 계정 서버 스택을 {configuration.Text}로 시작하시겠습니까?", "서버 시작", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;

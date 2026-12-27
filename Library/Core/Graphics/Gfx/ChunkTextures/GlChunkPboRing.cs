@@ -8,6 +8,7 @@ namespace Core.Gfx.ChunkTextures
     {
         const uint Target = 0x88EC, StreamDraw = 0x88E0;
         [DllImport("opengl32.dll")] static extern IntPtr wglGetProcAddress(string name);
+        [DllImport("opengl32.dll", EntryPoint = "glFlush")] static extern void Flush();
         [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate IntPtr Fence(uint condition, uint flags);
         [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate uint Wait(IntPtr sync, uint flags, ulong timeout);
         [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate void DeleteSync(IntPtr sync);
@@ -49,7 +50,8 @@ namespace Core.Gfx.ChunkTextures
         }
         internal bool TryUpload(IntPtr data, int length, int y, int width, int rows)
         {
-            if (_disposed || length > _bytes) return false;
+            if (_disposed || data == IntPtr.Zero || length <= 0 || length > _bytes ||
+                y < 0 || width <= 0 || rows <= 0 || (long)width * rows * 4 != length) return false;
             for (int i = 0; i < _slots.Length; i++)
             {
                 int index = (_next + i) % _slots.Length;
@@ -57,7 +59,7 @@ namespace Core.Gfx.ChunkTextures
                 if (slot.Poisoned) continue;
                 if (slot.Sync != IntPtr.Zero)
                 {
-                    uint status = _wait(slot.Sync, 1, 0); // flush commands, zero timeout
+                    uint status = _wait(slot.Sync, 0, 0); // producer flushed once; zero-timeout poll
                     if (status == 0x911B) continue; // timeout
                     if (status != 0x911A && status != 0x911C) { slot.Poisoned = true; Check(); continue; }
                     _delete(slot.Sync); slot.Sync = IntPtr.Zero; Check();
@@ -77,10 +79,18 @@ namespace Core.Gfx.ChunkTextures
                     Check();
                     slot.Sync = _fence(0x9117, 0); Check();
                     if (slot.Sync == IntPtr.Zero) throw new InvalidOperationException("PBO fence failed.");
+                    Flush(); // submit fence once; no repeated flush on polling
                     _next = (index + 1) % _slots.Length;
                     return true;
                 }
-                catch { slot.Poisoned = true; throw; }
+                catch (InvalidOperationException ex)
+                {
+                    // Never reuse an unfenced slot. The caller can issue the
+                    // same full row upload from CPU memory after unbinding.
+                    slot.Poisoned = true;
+                    System.Diagnostics.Trace.WriteLine("Chunk PBO fallback: " + ex.Message);
+                    return false;
+                }
                 finally { Gl.BindBuffer(Target, 0); }
             }
             return false;

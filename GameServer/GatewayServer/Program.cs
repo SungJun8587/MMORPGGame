@@ -41,6 +41,7 @@ public static class Program
             server.Dispose();
             return null;
         }
+        server.StartTtlHeartbeat("01");
         Console.WriteLine($"GatewayServer started. client port={o.ClientPort}, zone port={o.ZonePort}. Press Ctrl+C to stop.");
         return server;
     }

@@ -54,7 +54,7 @@ internal sealed class LauncherPublishDialog : Form
 
     private async System.Threading.Tasks.Task PublishAsync()
     {
-        string script = Path.Combine(root, "GameTool", "Scripts", "Deployment", "Client", "Publish-GameViewerLauncher.ps1");
+        string script = Path.Combine(root, "GameTool", "Scripts", "Client", "Deployment", "Publish-GameViewerLauncher.ps1");
         if (!File.Exists(script)) { MessageBox.Show(this, "배포 스크립트가 없습니다."); return; }
         string dest, pem;
         try { dest = Path.GetFullPath(output.Text.Trim()); pem = Path.GetFullPath(key.Text.Trim()); }

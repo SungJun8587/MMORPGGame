@@ -1,0 +1,87 @@
+﻿2026-12-27 18:25:48.437 [stdout] [2026-12-27 18:25:48] # --------------- [Zone Server Setting] ---------------
+2026-12-27 18:25:48.437 [stdout] [2026-12-27 18:25:48] # ServerName : ZoneServer
+2026-12-27 18:25:48.437 [stdout] [2026-12-27 18:25:48] # ZoneId : 1, ZoneKind : 1, Capacity : 500, TickIntervalMs : 50
+2026-12-27 18:25:48.437 [stdout] [2026-12-27 18:25:48] # MaxInboxSize : 65536, MaxJobsPerTick : 2048, MaxInboxWorkUs : 0
+2026-12-27 18:25:48.437 [stdout] [2026-12-27 18:25:48] # Bounds : (0, 0) - (1000, 1000), CellSize : 50, Spawn : (100, 100)
+2026-12-27 18:25:48.437 [stdout] [2026-12-27 18:25:48] # RespawnDelayMs : 5000, RespawnInvulnMs : 3000, AllowPvp : False, AllowDuel : True (기본값. 존 규칙이 있으면 그것을 쓴다)
+2026-12-27 18:25:48.437 [stdout] [2026-12-27 18:25:48] # GameDataDir : ../GameData, MonsterThinkIntervalMs : 100, MaxMonsterCount : 20000
+2026-12-27 18:25:48.437 [stdout] [2026-12-27 18:25:48] # MetricsIntervalMs : 30000, RequestGuardEnabled : True, AdminCommands : True
+2026-12-27 18:25:48.713 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. heroes=4, skills=58, statuses=19
+2026-12-27 18:25:48.801 [stdout] [2026-12-27 18:25:48] # [GameData] spawn source=K:\GitHub\MMORPGGame\GameData\Spawn.json
+2026-12-27 18:25:48.802 [stdout] [2026-12-27 18:25:48] # [GameData] spawn row. zoneId=1, monsterId=1, count=1, x=215, y=125, radius=2
+2026-12-27 18:25:48.802 [stdout] [2026-12-27 18:25:48] # [GameData] spawn row. zoneId=1, monsterId=1, count=1, x=191, y=125, radius=2
+2026-12-27 18:25:48.802 [stdout] [2026-12-27 18:25:48] # [GameData] spawn row. zoneId=1, monsterId=1, count=1, x=215, y=101, radius=2
+2026-12-27 18:25:48.802 [stdout] [2026-12-27 18:25:48] # [GameData] spawn row. zoneId=1, monsterId=1, count=1, x=215, y=149, radius=2
+2026-12-27 18:25:48.802 [stdout] [2026-12-27 18:25:48] # [GameData] spawn row. zoneId=1, monsterId=1, count=1, x=239, y=125, radius=2
+2026-12-27 18:25:48.803 [stdout] [2026-12-27 18:25:48] # [GameData] spawn row. zoneId=1, monsterId=1, count=1, x=199, y=109, radius=2
+2026-12-27 18:25:48.803 [stdout] [2026-12-27 18:25:48] # [GameData] spawn row. zoneId=1, monsterId=1, count=1, x=199, y=141, radius=2
+2026-12-27 18:25:48.803 [stdout] [2026-12-27 18:25:48] # [GameData] spawn row. zoneId=1, monsterId=1, count=1, x=231, y=109, radius=2
+2026-12-27 18:25:48.803 [stdout] [2026-12-27 18:25:48] # [GameData] spawn row. zoneId=1, monsterId=1, count=1, x=231, y=141, radius=2
+2026-12-27 18:25:48.803 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. monsters=54, spawns=9
+2026-12-27 18:25:48.822 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. bosses=5
+2026-12-27 18:25:48.847 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. drops=265
+2026-12-27 18:25:48.856 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. levels=100, monsterExp=54
+2026-12-27 18:25:48.861 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. currencies=3, monsterRewards=54
+2026-12-27 18:25:48.865 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. consumables=12
+2026-12-27 18:25:48.874 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. petTiers=5, petLevels=70, petFood=2
+2026-12-27 18:25:48.885 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. shopProducts=6, shopPackages=3
+2026-12-27 18:25:48.894 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. attendanceEvents=5
+2026-12-27 18:25:48.896 [stdout] [2026-12-27 18:25:48] # [GameData] Growth.json not found. treated as empty. dir=K:\GitHub\MMORPGGame\GameData
+2026-12-27 18:25:48.896 [stdout] [2026-12-27 18:25:48] # [GameData] GrowthReward.json not found. treated as empty. dir=K:\GitHub\MMORPGGame\GameData
+2026-12-27 18:25:48.897 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. growthEvents=0
+2026-12-27 18:25:48.898 [stdout] [2026-12-27 18:25:48] # [GameData] Enhance.json not found. treated as empty. dir=K:\GitHub\MMORPGGame\GameData
+2026-12-27 18:25:48.899 [stdout] [2026-12-27 18:25:48] # [GameData] EquipUpgrade.json not found. treated as empty. dir=K:\GitHub\MMORPGGame\GameData
+2026-12-27 18:25:48.900 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. enhanceLevels=0, equipUpgrades=0
+2026-12-27 18:25:48.914 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. npcs=4
+2026-12-27 18:25:48.921 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. ranks=20
+2026-12-27 18:25:48.926 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. equips=30
+2026-12-27 18:25:48.930 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. equipDrops=82
+2026-12-27 18:25:48.933 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. accessories=36
+2026-12-27 18:25:48.936 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. accessoryDrops=82
+2026-12-27 18:25:48.997 [stdout] [2026-12-27 18:25:48] # [GameData] loaded. quests=50
+2026-12-27 18:25:49.015 [stdout] [2026-12-27 18:25:49] # [BlockMap] loaded. zoneId=1, shapes=1229, margin=0.50, blockedCells=38704
+2026-12-27 18:25:49.039 [stdout] [2026-12-27 18:25:49] # [ZoneServer] AdminCommands 가 켜져 있습니다: 접속한 누구나 재화/아이템/레벨을 바꿀 수 있습니다. 운영 서버에서는 꺼야 합니다.
+2026-12-27 18:25:49.076 [stdout] [2026-12-27 18:25:49] # [ZoneServerMain] monsters spawned. zoneId=1, count=9
+2026-12-27 18:25:49.092 [stdout] ZoneServer started. zoneId=1. Press Ctrl+C to stop.
+2026-12-27 18:25:49.341 [stdout] [2026-12-27 18:25:49] # [ZoneServerMain] zone registered. zoneId=1, heartbeatIntervalMs=2000
+2026-12-27 18:25:53.252 [stderr] [Heartbeat] server:zone:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:26:04.283 [stderr] [Heartbeat] server:zone:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:26:15.318 [stderr] [Heartbeat] server:zone:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:26:19.189 [stdout] [2026-12-27 18:26:19] # [Recovery] zoneId={0} holds={1} aged={2} versionedFinalPending={3} ownedFinalPending={4} oldestHoldMs={5} admissionPaused={6} restored={7} journalFault={8}
+2026-12-27 18:26:19.189 [stdout] [2026-12-27 18:26:19] # [SaveHealth] zoneId=1 dirty=0 awaitingAck=0 overdue=0 oldestDirtyMs=0 oldestAckWaitMs=0 attempts=0 retries=0 sendFailures=0 ackTimeouts=0 confirmedAcks=0 legacySent=0 unsupported=0 ackLastMs=0 ackMaxMs=0 sampleAgeMs=890
+2026-12-27 18:26:19.192 [stdout] [2026-12-27 18:26:19] # [Metrics] zoneId=1 users=1 monsters=9 ground=0 | tick avg=282us maxEver=83543us overrun=1 (<1ms:595 <2ms:2 <5ms:1 <10ms:0 <25ms:2 <50ms:0 >=50ms:1) | in=0/s out=0/s (0KB/s, relay 0/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-27 18:26:26.345 [stderr] [Heartbeat] server:zone:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:26:37.384 [stderr] [Heartbeat] server:zone:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:26:48.423 [stderr] [Heartbeat] server:zone:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:26:49.247 [stdout] [2026-12-27 18:26:49] # [Recovery] zoneId={0} holds={1} aged={2} versionedFinalPending={3} ownedFinalPending={4} oldestHoldMs={5} admissionPaused={6} restored={7} journalFault={8}
+2026-12-27 18:26:49.249 [stdout] [2026-12-27 18:26:49] # [SaveHealth] zoneId=1 dirty=1 awaitingAck=0 overdue=0 oldestDirtyMs=10188 oldestAckWaitMs=0 attempts=1 retries=0 sendFailures=0 ackTimeouts=0 confirmedAcks=0 legacySent=1 unsupported=0 ackLastMs=0 ackMaxMs=0 sampleAgeMs=859
+2026-12-27 18:26:49.250 [stdout] [2026-12-27 18:26:49] # [Metrics] zoneId=1 users=1 monsters=9 ground=1 | tick avg=181us maxEver=83543us overrun=1 (<1ms:586 <2ms:7 <5ms:5 <10ms:2 <25ms:1 <50ms:0 >=50ms:0) | in=1/s out=12/s (0KB/s, relay 12/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-27 18:26:49.250 [stdout] [2026-12-27 18:26:49] # [ZonePerformance] zoneId=1 seconds=30.063 ticks=601 inboxAvgUs=45.8 timerAvgUs=29.2 simulationAvgUs=104.7 pending=0 processed=46 failed=0 rejected=0 budgetLimited=0 skipped=0 overrun=0 allocatedBytes=60816 peakPending=3 inboxTimeLimited=0
+2026-12-27 18:26:49.250 [stdout] [2026-12-27 18:26:49] # [GcPerformance] zoneId=1 seconds=30.063 gen0=0 gen1=0 gen2=0 allocatedBytes=4526872 pauseMs=0.000 heapBytes=22884240 fragmentedBytes=12970688 committedBytes=26800128 gcIndex=5
+2026-12-27 18:26:49.250 [stdout] [2026-12-27 18:26:49] # [RelayMetrics] zoneId=1 bytes/s=486 packets/s=12.0 recipients/s=12.0
+2026-12-27 18:26:59.451 [stderr] [Heartbeat] server:zone:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:27:06.467 [stderr] [Heartbeat] server:zone:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:27:17.500 [stderr] [Heartbeat] server:zone:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:27:19.334 [stdout] [2026-12-27 18:27:19] # [Recovery] zoneId={0} holds={1} aged={2} versionedFinalPending={3} ownedFinalPending={4} oldestHoldMs={5} admissionPaused={6} restored={7} journalFault={8}
+2026-12-27 18:27:19.334 [stdout] [2026-12-27 18:27:19] # [SaveHealth] zoneId=1 dirty=1 awaitingAck=0 overdue=0 oldestDirtyMs=9156 oldestAckWaitMs=0 attempts=3 retries=0 sendFailures=0 ackTimeouts=0 confirmedAcks=0 legacySent=3 unsupported=0 ackLastMs=0 ackMaxMs=0 sampleAgeMs=781
+2026-12-27 18:27:19.334 [stdout] [2026-12-27 18:27:19] # [Metrics] zoneId=1 users=1 monsters=9 ground=1 | tick avg=94us maxEver=83543us overrun=1 (<1ms:599 <2ms:2 <5ms:1 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=1/s out=11/s (0KB/s, relay 11/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-27 18:27:19.334 [stdout] [2026-12-27 18:27:19] # [ZonePerformance] zoneId=1 seconds=30.087 ticks=602 inboxAvgUs=15.3 timerAvgUs=7.8 simulationAvgUs=69.5 pending=0 processed=47 failed=0 rejected=0 budgetLimited=0 skipped=0 overrun=0 allocatedBytes=56048 peakPending=3 inboxTimeLimited=0
+2026-12-27 18:27:19.334 [stdout] [2026-12-27 18:27:19] # [GcPerformance] zoneId=1 seconds=30.087 gen0=0 gen1=0 gen2=0 allocatedBytes=3733040 pauseMs=0.000 heapBytes=22884240 fragmentedBytes=12970688 committedBytes=26800128 gcIndex=5
+2026-12-27 18:27:19.334 [stdout] [2026-12-27 18:27:19] # [RelayMetrics] zoneId=1 bytes/s=435 packets/s=10.7 recipients/s=10.7
+2026-12-27 18:27:28.528 [stderr] [Heartbeat] server:zone:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:27:37.548 [stderr] [Heartbeat] server:zone:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:27:48.589 [stderr] [Heartbeat] server:zone:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:27:49.485 [stdout] [2026-12-27 18:27:49] # [Recovery] zoneId={0} holds={1} aged={2} versionedFinalPending={3} ownedFinalPending={4} oldestHoldMs={5} admissionPaused={6} restored={7} journalFault={8}
+2026-12-27 18:27:49.485 [stdout] [2026-12-27 18:27:49] # [SaveHealth] zoneId=1 dirty=0 awaitingAck=0 overdue=0 oldestDirtyMs=0 oldestAckWaitMs=0 attempts=5 retries=0 sendFailures=0 ackTimeouts=0 confirmedAcks=0 legacySent=5 unsupported=0 ackLastMs=0 ackMaxMs=0 sampleAgeMs=781
+2026-12-27 18:27:49.486 [stdout] [2026-12-27 18:27:49] # [Metrics] zoneId=1 users=1 monsters=9 ground=0 | tick avg=77us maxEver=83543us overrun=1 (<1ms:603 <2ms:0 <5ms:0 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=1/s out=10/s (0KB/s, relay 10/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-27 18:27:49.486 [stdout] [2026-12-27 18:27:49] # [ZonePerformance] zoneId=1 seconds=30.151 ticks=603 inboxAvgUs=11.3 timerAvgUs=5.7 simulationAvgUs=58.5 pending=0 processed=45 failed=0 rejected=0 budgetLimited=0 skipped=0 overrun=0 allocatedBytes=118744 peakPending=3 inboxTimeLimited=0
+2026-12-27 18:27:49.486 [stdout] [2026-12-27 18:27:49] # [GcPerformance] zoneId=1 seconds=30.151 gen0=0 gen1=0 gen2=0 allocatedBytes=4035376 pauseMs=0.000 heapBytes=22884240 fragmentedBytes=12970688 committedBytes=26800128 gcIndex=5
+2026-12-27 18:27:49.486 [stdout] [2026-12-27 18:27:49] # [RelayMetrics] zoneId=1 bytes/s=415 packets/s=10.2 recipients/s=10.2
+2026-12-27 18:27:57.605 [stderr] [Heartbeat] server:zone:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:28:08.635 [stderr] [Heartbeat] server:zone:01: It was not possible to connect to the redis server(s). Error connecting right now. To allow this multiplexer to continue retrying until it's able to connect, use abortConnect=false in your connection string or AbortOnConnectFail=false; in your code.
+2026-12-27 18:28:19.527 [stdout] [2026-12-27 18:28:19] # [Recovery] zoneId={0} holds={1} aged={2} versionedFinalPending={3} ownedFinalPending={4} oldestHoldMs={5} admissionPaused={6} restored={7} journalFault={8}
+2026-12-27 18:28:19.527 [stdout] [2026-12-27 18:28:19] # [SaveHealth] zoneId=1 dirty=0 awaitingAck=0 overdue=0 oldestDirtyMs=0 oldestAckWaitMs=0 attempts=5 retries=0 sendFailures=0 ackTimeouts=0 confirmedAcks=0 legacySent=5 unsupported=0 ackLastMs=0 ackMaxMs=0 sampleAgeMs=547
+2026-12-27 18:28:19.527 [stdout] [2026-12-27 18:28:19] # [Metrics] zoneId=1 users=0 monsters=9 ground=0 | tick avg=34us maxEver=83543us overrun=1 (<1ms:599 <2ms:1 <5ms:1 <10ms:0 <25ms:0 <50ms:0 >=50ms:0) | in=0/s out=2/s (0KB/s, relay 2/s) fanout avg=1.0 max=1 dropped=0 malformed=0 kicks=0 picked=0/0 chat=0/0
+2026-12-27 18:28:19.527 [stdout] [2026-12-27 18:28:19] # [ZonePerformance] zoneId=1 seconds=30.042 ticks=601 inboxAvgUs=6.8 timerAvgUs=1.0 simulationAvgUs=25.5 pending=0 processed=9 failed=0 rejected=0 budgetLimited=0 skipped=0 overrun=0 allocatedBytes=16664 peakPending=3 inboxTimeLimited=0
+2026-12-27 18:28:19.527 [stdout] [2026-12-27 18:28:19] # [GcPerformance] zoneId=1 seconds=30.042 gen0=0 gen1=0 gen2=0 allocatedBytes=3911520 pauseMs=0.000 heapBytes=22884240 fragmentedBytes=12970688 committedBytes=26800128 gcIndex=5
+2026-12-27 18:28:19.527 [stdout] [2026-12-27 18:28:19] # [RelayMetrics] zoneId=1 bytes/s=80 packets/s=1.9 recipients/s=1.9

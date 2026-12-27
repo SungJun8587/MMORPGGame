@@ -138,29 +138,46 @@ namespace GameViewer.App.Render
         public static RectangleF CombatHit(ViewState v) { RectangleF p = Map(v, Pills[3]); p.Inflate(3f, 3f); return p; }
         public static RectangleF HelpHit(ViewState v) { RectangleF p = Map(v, Pills[4]); p.Inflate(3f, 3f); return p; }
 
-        private static void EnsureScaled(ViewState v)
+        private static bool EnsureScaled(ViewState v)
         {
             float s, ox, oy; Metrics(v, out s, out ox, out oy);
             int w = (int)Math.Round(ImgW * s), h = (int)Math.Round(ImgH * s);
-            if (_scaled != null && _sw == w && _sh == h) return;
-            if (_scaled != null) _scaled.Dispose();
-            _scaled = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-            using (GdiGfx dg = GdiGfx.FromImage(_scaled))
+            if (_scaled != null && _sw == w && _sh == h) return true;
+            if (w <= 0 || h <= 0) return false;
+            Bitmap replacement = null;
+            try
             {
-                dg.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                dg.SmoothingMode = SmoothingMode.AntiAlias;
-                dg.DrawImage(_src, new RectangleF(0, 0, w, h));
+                replacement = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                using (GdiGfx dg = GdiGfx.FromImage(replacement))
+                {
+                    dg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    dg.SmoothingMode = SmoothingMode.AntiAlias;
+                    dg.DrawImage(_src, new RectangleF(0, 0, w, h));
+                }
             }
+            catch (Exception)
+            {
+                replacement?.Dispose();
+                return false;
+            }
+            var prior = _scaled;
+            _scaled = replacement;
             _sw = w; _sh = h;
+            prior?.Dispose();
+            return true;
         }
 
         /// <summary>틀을 그린다. 막대/원/알약 내용은 이 다음에 그린다.</summary>
         public static void Draw(IGfx g, ViewState v)
         {
             if (Source == null) return;
-            EnsureScaled(v);
+            bool cached = EnsureScaled(v);
             float s, ox, oy; Metrics(v, out s, out ox, out oy);
-            g.DrawImageUnscaled(_scaled, (int)Math.Round(ox), (int)Math.Round(oy));
+            if (!cached)
+                g.DrawImage(_src, new RectangleF((int)Math.Round(ox), (int)Math.Round(oy), (int)Math.Round(ImgW * s), (int)Math.Round(ImgH * s)));
+            else if (!(g is GdiGfx gd && gd.HudStaticLayerConsumer?.Invoke(_scaled,
+                new RectangleF((int)Math.Round(ox), (int)Math.Round(oy), _scaled.Width, _scaled.Height), true) == true))
+                g.DrawImageUnscaled(_scaled, (int)Math.Round(ox), (int)Math.Round(oy));
         }
     }
 }

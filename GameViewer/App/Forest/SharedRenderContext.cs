@@ -9,7 +9,13 @@ namespace GameViewer.App.Forest
     {
         internal static bool Create(GlContext target, GlContext source, Action<string> log)
         {
-            if (EngineConfig.Current.Graphics.EnableSharedRenderContexts && source != null && source.IsCreated)
+            var graphics = EngineConfig.Current.Graphics;
+            bool requested = EngineConfig.GpuFeatureRequested(nameof(GraphicsSettings.EnableSharedRenderContexts), graphics.EnableSharedRenderContexts);
+            bool direct = EngineConfig.GpuFeatureRequested(nameof(GraphicsSettings.EnableGpuDirectActorComposition), graphics.EnableGpuDirectActorComposition);
+            // Explicit share=true still works independently; automatic sharing is
+            // only useful for a requested direct actor path and live GPU ground.
+            if (requested && (graphics.EnableSharedRenderContexts || (direct && graphics.EnableGpuGroundRendering)) &&
+                source != null && source.IsCreated)
             {
                 try { target.Create(source); }
                 catch (Exception ex)
@@ -20,7 +26,15 @@ namespace GameViewer.App.Forest
                     target.Create();
                     return false;
                 }
-                log?.Invoke("WGL shared context created; Bitmap composition remains active.");
+                if (!target.SharesObjectsWith(source))
+                {
+                    // Do not advertise sharing simply because context creation succeeded.
+                    target.Dispose();
+                    target.Create();
+                    log?.Invoke("WGL share identity rejected; independent context active.");
+                    return false;
+                }
+                log?.Invoke("WGL shared context created; verified share identity.");
                 return true;
             }
             target.Create();

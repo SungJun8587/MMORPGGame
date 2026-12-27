@@ -24,6 +24,7 @@ namespace Core.Gfx
         [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
         [DllImport("gdi32.dll", SetLastError = true)] private static extern bool SwapBuffers(IntPtr dc);
         [DllImport("gdi32.dll")] private static extern int ChoosePixelFormat(IntPtr dc, ref PIXELFORMATDESCRIPTOR pfd);
+        [DllImport("gdi32.dll")] private static extern int GetPixelFormat(IntPtr dc);
         [DllImport("gdi32.dll")] private static extern bool SetPixelFormat(IntPtr dc, int format, ref PIXELFORMATDESCRIPTOR pfd);
         [DllImport("opengl32.dll")] private static extern IntPtr wglCreateContext(IntPtr dc);
         [DllImport("opengl32.dll")] private static extern bool wglDeleteContext(IntPtr rc);
@@ -37,7 +38,22 @@ namespace Core.Gfx
         private IntPtr _hwnd, _dc, _rc, _displayHwnd;
         private int _pixelFormat;
         private int _ownerThread;
-        public bool IsCreated => _rc != IntPtr.Zero;
+        private object _shareGroup;
+        public long ContextGeneration { get; private set; }
+        // Identity is based on successful WGL creation, never just a requested flag.
+        public bool SharesObjectsWith(GlContext other) =>
+            other != null && IsCreated && other.IsCreated && _shareGroup != null &&
+            ReferenceEquals(_shareGroup, other._shareGroup);
+        public bool IsCreated => _rc != IntPtr.Zero && _functionsLoaded;
+        private bool _functionsLoaded;
+        public bool IsCurrent => IsCreated && _ownerThread == Environment.CurrentManagedThreadId && wglGetCurrentContext() == _rc;
+
+        public bool SupportsProcedure(string name)
+        {
+            if (!IsCurrent || string.IsNullOrEmpty(name)) return false;
+            long pointer = wglGetProcAddress(name).ToInt64();
+            return pointer != 0 && pointer != -1 && pointer != 1 && pointer != 2 && pointer != 3;
+        }
 
         /// <summary>컨텍스트를 만들고 현재 스레드에 연결한다. 실패하면 예외(메시지에 원인).</summary>
         public void Create() => Create(null);
@@ -52,7 +68,7 @@ namespace Core.Gfx
                 throw new InvalidOperationException("Share source must be alive on the creating thread.");
             IntPtr previousRc = wglGetCurrentContext(), previousDc = wglGetCurrentDC();
             _ownerThread = thread;
-            try { CreateCore(shareWith); }
+            try { CreateCore(shareWith); _shareGroup = shareWith?._shareGroup ?? new object(); ++ContextGeneration; }
             catch
             {
                 Dispose();
@@ -97,15 +113,16 @@ namespace Core.Gfx
                 catch (Exception) { /* 기본 컨텍스트로 계속 */ }
             }
             if (shareWith != null && _rc == legacy) throw new InvalidOperationException("Shared OpenGL 3.3 context unavailable.");
-            if (wglGetCurrentContext() != _rc && !wglMakeCurrent(_dc, _rc))
-                throw new InvalidOperationException("Cannot activate OpenGL context.");
-
-            Gl.Load();
+            // Activation is independent of initialization; never return from CreateCore
+            // merely because the native context is already current (HF2 regression).
+            ActivateContext();
             string ver = Gl.GetString(Gl.VERSION);
             int major = 0, minor = 0;
             string[] parts = ver.Split(new[] { '.', ' ' }, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length >= 2) { int.TryParse(parts[0], out major); int.TryParse(parts[1], out minor); }
             if (major < 3 || (major == 3 && minor < 3)) throw new InvalidOperationException("OpenGL 3.3 이상이 필요합니다(현재 " + ver + ").");
+            Gl.Load();
+            _functionsLoaded = true;
         }
 
         private static PIXELFORMATDESCRIPTOR MakePfd()
@@ -130,7 +147,8 @@ namespace Core.Gfx
                 PIXELFORMATDESCRIPTOR pfd = MakePfd();
                 int fmt = ChoosePixelFormat(dc, ref pfd);
                 if (fmt == 0 || fmt != _pixelFormat) return false;           // 숨은 창과 같은 포맷이어야 같은 컨텍스트를 쓸 수 있다
-                if (!SetPixelFormat(dc, fmt, ref pfd)) return false;
+                int existing = GetPixelFormat(dc);
+                if (existing != 0 ? existing != fmt : !SetPixelFormat(dc, fmt, ref pfd)) return false;
                 if (!wglMakeCurrent(dc, _rc)) return false;        // 붙여 본다(되는지 확인). DC 는 곧 놓으므로 바로 떼어 둔다
                 wglMakeCurrent(IntPtr.Zero, IntPtr.Zero);
                 _displayHwnd = hwnd;
@@ -143,7 +161,7 @@ namespace Core.Gfx
         private IntPtr _frameDc;
         public bool BeginDisplay()
         {
-            if (_displayHwnd == IntPtr.Zero) return false;
+            if (_displayHwnd == IntPtr.Zero || _frameDc != IntPtr.Zero) return false;
             _frameDc = GetDC(_displayHwnd);
             if (_frameDc == IntPtr.Zero) return false;
             if (!wglMakeCurrent(_frameDc, _rc)) { ReleaseDC(_displayHwnd, _frameDc); _frameDc = IntPtr.Zero; return false; }
@@ -179,10 +197,27 @@ namespace Core.Gfx
         public string Description { get { return Gl.GetString(Gl.RENDERER) + " / OpenGL " + Gl.GetString(Gl.VERSION); } }
 
         /// <summary>이 스레드에 컨텍스트가 연결돼 있는지 확인하고 아니면 다시 연결한다.</summary>
+        private static long _switches, _noopActivations;
+        public static long Switches => System.Threading.Interlocked.Read(ref _switches);
+        public static long NoopActivations => System.Threading.Interlocked.Read(ref _noopActivations);
         public void EnsureCurrent()
         {
-            if (_rc != IntPtr.Zero && wglGetCurrentContext() != _rc && !wglMakeCurrent(_dc, _rc))
+            if (!IsCreated || _ownerThread != Environment.CurrentManagedThreadId)
+                throw new InvalidOperationException("Live OpenGL context on owner thread required.");
+            ActivateContext();
+        }
+
+        private void ActivateContext()
+        {
+            // Preserve the display DC if this same context already owns it.
+            if (wglGetCurrentContext() == _rc)
+            {
+                System.Threading.Interlocked.Increment(ref _noopActivations);
+                return;
+            }
+            if (!wglMakeCurrent(_dc, _rc))
                 throw new InvalidOperationException("Cannot activate OpenGL context.");
+            System.Threading.Interlocked.Increment(ref _switches);
         }
 
         public void Dispose()
@@ -195,12 +230,13 @@ namespace Core.Gfx
                     throw new InvalidOperationException("Cannot detach OpenGL context.");
                 if (!wglDeleteContext(_rc)) throw new InvalidOperationException("Cannot delete OpenGL context.");
                 _rc = IntPtr.Zero;
+                _functionsLoaded = false;
             }
             if (_frameDc != IntPtr.Zero) { ReleaseDC(_displayHwnd, _frameDc); _frameDc = IntPtr.Zero; }
             if (_dc != IntPtr.Zero) { ReleaseDC(_hwnd, _dc); _dc = IntPtr.Zero; }
             if (_hwnd != IntPtr.Zero) { DestroyWindow(_hwnd); _hwnd = IntPtr.Zero; }
             _displayHwnd = IntPtr.Zero;
-            _ownerThread = 0;
+            _ownerThread = 0; _shareGroup = null;
         }
     }
 }

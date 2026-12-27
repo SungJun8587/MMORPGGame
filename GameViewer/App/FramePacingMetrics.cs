@@ -13,7 +13,7 @@ namespace GameViewer.App
         private long _last, _window, _allocated, _skipped;
         private int _over50, _over250;
         private int _gc0, _gc1, _gc2;
-        private double _tick, _render, _queue, _max, _intervalSum;
+        private double _tick, _render, _queue, _max, _intervalSum, _queuePeak, _renderPeak;
         private static double Ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
         public void Reset()
         {
@@ -24,7 +24,7 @@ namespace GameViewer.App
             _gc0 = GC.CollectionCount(0);
             _gc1 = GC.CollectionCount(1);
             _gc2 = GC.CollectionCount(2);
-            _tick = _render = _queue = _max = _intervalSum = 0;
+            _tick = _render = _queue = _max = _intervalSum = _queuePeak = _renderPeak = 0;
         }
         public void Sample(long start, long queued, long tickEnd, long end, long skipped)
         {
@@ -47,6 +47,8 @@ namespace GameViewer.App
             _tick += Ms(tickEnd - start);
             _render += Ms(end - tickEnd);
             _queue += Ms(start - queued);
+            _queuePeak = Math.Max(_queuePeak, Ms(start - queued));
+            _renderPeak = Math.Max(_renderPeak, Ms(end - tickEnd));
             double elapsed = Ms(start - _window);
             if (_count < 1 || (elapsed < 2000 && _count < _intervals.Length)) return;
             Array.Sort(_intervals, 0, _count);
@@ -60,7 +62,7 @@ namespace GameViewer.App
             int gc1 = GC.CollectionCount(1) - _gc1;
             int gc2 = GC.CollectionCount(2) - _gc2;
             GameCanvas.WritePerformanceLog(FormattableString.Invariant(
-                $"PACING samples={_count} fps={1000 * _count / _intervalSum:F1} avgMs={_intervalSum / _count:F2} low1={1000 * tail / Math.Max(slow, 0.000001):F1} p95Ms={p95:F2} p99Ms={p99:F2} maxMs={_max:F2} tickAvgMs={_tick / _frames:F2} paintUpdateAvgMs={_render / _frames:F2} queueAvgMs={_queue / _frames:F2} over20={_over20} over33={_over33} over50={_over50} over250={_over250} skipped={_skipped} uiAllocBytes={allocated} uiAllocKiBPerSec={allocated / 1024.0 * 1000 / elapsed:F1} gc0={gc0} gc1={gc1} gc2={gc2}"));
+                $"PACING samples={_count} fps={1000 * _count / _intervalSum:F1} avgMs={_intervalSum / _count:F2} low1={1000 * tail / Math.Max(slow, 0.000001):F1} p95Ms={p95:F2} p99Ms={p99:F2} maxMs={_max:F2} tickAvgMs={_tick / _frames:F2} paintUpdateAvgMs={_render / _frames:F2} queueAvgMs={_queue / _frames:F2} queuePeakMs={_queuePeak:F2} paintPeakMs={_renderPeak:F2} over20={_over20} over33={_over33} over50={_over50} over250={_over250} skipped={_skipped} uiAllocBytes={allocated} uiAllocKiBPerSec={allocated / 1024.0 * 1000 / elapsed:F1} gc0={gc0} gc1={gc1} gc2={gc2}"));
             Reset();
             _window = _last = start;
         }

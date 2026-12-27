@@ -3267,13 +3267,23 @@ namespace GameViewer.App.Render
             Dictionary<string, Bitmap> cache = flip ? _spritesFlip : _sprites;
             Bitmap b;
             if (cache.TryGetValue(name, out b)) return b;
+            // Base atlas extraction is immutable for this MapScene. Reuse its
+            // exact PArgb pixels for the mirrored variant rather than repeat
+            // atlas sampling/conversion. Rotation remains the original GDI operation.
+            if (flip)
+            {
+                Bitmap original = Sprite(name, false);
+                if (original == null) { cache[name] = null; return null; }
+                b = original.Clone(new Rectangle(0, 0, original.Width, original.Height), original.PixelFormat);
+                try { b.RotateFlip(RotateFlipType.RotateNoneFlipX); cache[name] = b; return b; }
+                catch { b.Dispose(); throw; }
+            }
             AtlasRect r;
             if (!_atlas.Sprites.TryGetValue(name, out r)) { cache[name] = null; return null; }
             b = new Bitmap(r.W, r.H, PixelFormat.Format32bppPArgb);
             try
             {
                 using (Graphics gg = Graphics.FromImage(b)) lock (AtlasGate) gg.DrawImage(_atlasPages[r.Page], new Rectangle(0, 0, r.W, r.H), new Rectangle(r.X, r.Y, r.W, r.H), GraphicsUnit.Pixel);
-                if (flip) b.RotateFlip(RotateFlipType.RotateNoneFlipX);
                 cache[name] = b;
                 return b;
             }
@@ -4237,6 +4247,22 @@ namespace GameViewer.App.Render
 
         // Small alpha-only canopy masks, created on demand in the world pass.
         private readonly Dictionary<string, Bitmap> _bambooShadowMasks = new Dictionary<string, Bitmap>();
+        private readonly ImageAttributes[] _bambooShadowGrades = new ImageAttributes[6];
+        private ImageAttributes BambooShadowGrade(int strength)
+        {
+            var attr = _bambooShadowGrades[strength];
+            if (attr != null) return attr;
+            attr = new ImageAttributes();
+            try
+            {
+                attr.SetColorMatrix(new ColorMatrix(new float[][] {
+                    new float[] {0,0,0,0,0}, new float[] {0,0,0,0,0},
+                    new float[] {0,0,0,0,0}, new float[] {0,0,0,.07f * strength,0},
+                    new float[] {.08f,.12f,.07f,0,1} }));
+                return _bambooShadowGrades[strength] = attr;
+            }
+            catch { attr.Dispose(); throw; }
+        }
         private int _silhouetteBudget;
         private readonly PointF[] _bambooShadowQuad = new PointF[3];
 
@@ -4257,14 +4283,9 @@ namespace GameViewer.App.Render
                 try
                 {
                     using (Graphics gr = Graphics.FromImage(mask))
-                    using (var attr = new ImageAttributes())
                     {
                         gr.InterpolationMode = InterpolationMode.HighQualityBilinear;
-                        attr.SetColorMatrix(new ColorMatrix(new float[][] {
-                            new float[] {0,0,0,0,0}, new float[] {0,0,0,0,0},
-                            new float[] {0,0,0,0,0}, new float[] {0,0,0,.07f * strength,0},
-                            new float[] {.08f,.12f,.07f,0,1} }));
-                        gr.DrawImage(art, new Rectangle(0,0,128,128), 0,0,art.Width,art.Height,GraphicsUnit.Pixel,attr);
+                        gr.DrawImage(art, new Rectangle(0,0,128,128), 0,0,art.Width,art.Height,GraphicsUnit.Pixel,BambooShadowGrade(strength));
                     }
                     _bambooShadowMasks.Add(key, mask);
                 }
@@ -4787,6 +4808,8 @@ namespace GameViewer.App.Render
             _bambooBendBytes = 0;
             foreach (Bitmap mask in _bambooShadowMasks.Values) ReleaseSceneImage(mask);
             _bambooShadowMasks.Clear();
+            foreach (var grade in _bambooShadowGrades) grade?.Dispose();
+            Array.Clear(_bambooShadowGrades, 0, _bambooShadowGrades.Length);
             _sprites.Clear(); _spritesFlip.Clear();
             ReleaseAtlas();
             _tilePx.Clear();
