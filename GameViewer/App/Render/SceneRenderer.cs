@@ -313,6 +313,6 @@ namespace GameViewer.App.Render
                 g.FillRectangle(r, v.Width - e, 0, e, v.Height);
         }
 
-        public void Dispose() { if (_mapScene != null) _mapScene.Dispose(); if (_mapOf != null) MapOverview.Release(_mapOf); _world.Dispose(); _ground.Dispose(); _groundTex.Dispose(); _air.Dispose(); _weather.Dispose(); Res.Dispose(); }
+        public void Dispose() { if (_mapScene != null) _mapScene.Dispose(); if (_mapOf != null) MapOverview.Release(_mapOf); _world.Dispose(); _ground.Dispose(); _groundTex.Dispose(); _air.Dispose(); _weather.Dispose(); _hud.ReleaseRenderCaches(); Res.Dispose(); }
     }
 }

@@ -225,6 +225,10 @@ internal sealed class ToolHome : Form
             ["서버 배포 스크립트 실행"] = "기존 서버 배포 자동화 스크립트 실행 (ServerFleet과 별개)",
             ["계정 서버 스택 시작"] = "로컬 계정 서버 관련 프로세스를 스크립트로 시작",
             ["로컬 게임 프로세스 종료 (주의)"] = "이 PC의 게임 서버 프로세스를 종료하는 별도 관리 도구",
+            ["서버 배포 관리"] = "서버 패키지 생성·검증, 배포 스크립트 및 원격 서버 관리",
+            ["클라이언트 배포 관리"] = "GameViewer 런처 패키지 및 클라이언트 배포",
+            ["정식 릴리스 관리"] = "공식 릴리스 배포 및 Release 패키지 무결성 검증",
+            ["개발 패치 내보내기"] = "GameTool 변경 파일을 상대 경로 유지 ZIP으로 내보내기",
             ["서버 배포"] = "기존 서버 배포 스크립트 실행",
             ["클라이언트 배포"] = "GameViewer 런처 패키지 배포",
             ["정식 릴리스 배포"] = "기존 공식 릴리스 배포 절차",
@@ -307,29 +311,27 @@ internal sealed class ToolHome : Form
         Add("클라이언트 빌드", () => { using var dialog = new ProjectBuildDialog(FindRepositoryRoot(), "GameViewer"); dialog.ShowDialog(this); }, requiresGameData: false);
         Add("GameTool 빌드", () => { using var dialog = new ProjectBuildDialog(FindRepositoryRoot(), "GameTool"); dialog.ShowDialog(this); }, requiresGameData: false);
         Group("배포 관리");
-        Add("서버 패키지 생성·검증", () => { using var dialog = new ServerPackageManagerDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
-        Add("서버 배포", () => { using var dialog = new ScriptOperationsDialog(FindRepositoryRoot(), true); dialog.ShowDialog(this); }, requiresGameData: false);
-        Add("클라이언트 배포", () => { using var dialog = new LauncherPublishDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
-        Add("정식 릴리스 배포", () => { using var dialog = new OfficialPublishDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
-        Add("패키지 생성·검증", () => { using var dialog = new DeploymentPackageDialog(data.Text); dialog.ShowDialog(this); });
-        Add("패치 파일 내보내기", () => { using var dialog = new PatchExportDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("서버 배포 관리", () => { using var dialog = new ServerDeploymentWorkspaceDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("클라이언트 배포 관리", () => { using var dialog = new DeploymentManagementDialog(DeploymentManagementSection.Client, FindRepositoryRoot(), data.Text); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("정식 릴리스 관리", () => { using var dialog = new DeploymentManagementDialog(DeploymentManagementSection.Release, FindRepositoryRoot(), data.Text); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("개발 패치 내보내기", () => { using var dialog = new DeploymentManagementDialog(DeploymentManagementSection.Patch, FindRepositoryRoot(), data.Text); dialog.ShowDialog(this); }, requiresGameData: false);
         Group("진단·검증");
         Add("GameTool 운영 통합 검사", () => { using var dialog = new GameToolOperationsAuditDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
         var diagnosticActions = new System.Collections.Generic.List<DiagnosticCenterDialog.TaskEntry>
         {
-            new DiagnosticCenterDialog.TaskEntry("충돌 / 이동 영역 검토", () => { if(maps.SelectedItem is string file) { using var dialog = new NavigationReviewDialog(data.Text, file); dialog.ShowDialog(this); } }, true),
-            new DiagnosticCenterDialog.TaskEntry("경로 미리보기", () => { using var d = new RoutePreviewDialog(data.Text, SelectedMap()); d.ShowDialog(this); }, true),
-            new DiagnosticCenterDialog.TaskEntry("월드 데이터 검증", () => { using var d = new WorldAuditDialog(data.Text); d.ShowDialog(this); }, true),
-            new DiagnosticCenterDialog.TaskEntry("GameData 정합성 / 안전 백업", () => { using var d = new GameDataSafetyDialog(data.Text); d.ShowDialog(this); }, true),
-            new DiagnosticCenterDialog.TaskEntry("클라이언트 데이터 비교", () => { using var d = new ClientDataAuditDialog(data.Text); d.ShowDialog(this); }, true),
-            new DiagnosticCenterDialog.TaskEntry("맵 파이프라인 / 안전 관리", () => { try { using var dialog = new MapPipelineDialog(data.Text); dialog.ShowDialog(this); } catch(Exception ex) { MessageBox.Show(this,ex.Message); } }, true),
-            new DiagnosticCenterDialog.TaskEntry("GPU Water 시각 검토", () => { using var dialog = new WaterAlphaReviewDialog(); dialog.ShowDialog(this); }, false),
-            new DiagnosticCenterDialog.TaskEntry("경관 백업 / 배포 검증", () => { using var d = new LandscapeReleaseDialog(data.Text); d.ShowDialog(this); }, true),
-            new DiagnosticCenterDialog.TaskEntry("Tools 의존성 검사", () => { using var dialog = new ToolDependencyAuditDialog(data.Text); dialog.ShowDialog(this); }, true),
-            new DiagnosticCenterDialog.TaskEntry("통합 환경 진단", () => { using var dialog = new IntegrationHealthDialog(); dialog.ShowDialog(this); }, false),
-            new DiagnosticCenterDialog.TaskEntry("스크립트 중복·참조 검사", () => { using var dialog = new ScriptAuditDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, false),
-            new DiagnosticCenterDialog.TaskEntry("맵·아틀라스 정리 검사", () => { using var dialog = new ScriptOperationsDialog(FindRepositoryRoot(), false); dialog.ShowDialog(this); }, false),
-            new DiagnosticCenterDialog.TaskEntry("GameTool 운영 진단", () => { using var dialog = new GameToolOperationsAuditDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, false),
+            new DiagnosticCenterDialog.TaskEntry("충돌 / 이동 영역 검토", () => new NavigationReviewDialog(data.Text, maps.SelectedItem as string ?? SelectedMap()), true),
+            new DiagnosticCenterDialog.TaskEntry("경로 미리보기", () => new RoutePreviewDialog(data.Text, SelectedMap()), true),
+            new DiagnosticCenterDialog.TaskEntry("월드 데이터 검증", () => new WorldAuditDialog(data.Text), true),
+            new DiagnosticCenterDialog.TaskEntry("GameData 정합성 / 안전 백업", () => new GameDataSafetyDialog(data.Text), true),
+            new DiagnosticCenterDialog.TaskEntry("클라이언트 데이터 비교", () => new ClientDataAuditDialog(data.Text), true),
+            new DiagnosticCenterDialog.TaskEntry("맵 파이프라인 / 안전 관리", () => new MapPipelineDialog(data.Text), true),
+            new DiagnosticCenterDialog.TaskEntry("GPU Water 시각 검토", () => new WaterAlphaReviewDialog(), false),
+            new DiagnosticCenterDialog.TaskEntry("경관 백업 / 배포 검증", () => new LandscapeReleaseDialog(data.Text), true),
+            new DiagnosticCenterDialog.TaskEntry("Tools 의존성 검사", () => new ToolDependencyAuditDialog(data.Text), true),
+            new DiagnosticCenterDialog.TaskEntry("통합 환경 진단", () => new IntegrationHealthDialog(), false),
+            new DiagnosticCenterDialog.TaskEntry("스크립트 중복·참조 검사", () => new ScriptAuditDialog(FindRepositoryRoot()), false),
+            new DiagnosticCenterDialog.TaskEntry("맵·아틀라스 정리 검사", () => new ScriptOperationsDialog(FindRepositoryRoot(), false), false),
+            new DiagnosticCenterDialog.TaskEntry("GameTool 운영 진단", () => new GameToolOperationsAuditDialog(FindRepositoryRoot()), false),
         };
         Add("통합 진단 센터", () => { using var dialog = new DiagnosticCenterDialog(diagnosticActions, () => loadedRoot != null); dialog.ShowDialog(this); }, requiresGameData: false);
         Group("성능·로그 — 클라이언트");

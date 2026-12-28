@@ -913,6 +913,9 @@ void main() {
             string rejection = null;
             GpuGroundGfxAdapter adapter = null;
             bool ok;
+            bool replay = false, boostApplied = false;
+            int recoveryUploads = 0;
+            long started = Stopwatch.GetTimestamp();
             try
             {
                 ok = _groundProbe.TryRender(view.Width, view.Height, target =>
@@ -922,10 +925,32 @@ void main() {
                     rejection = adapter.Rejection;
                     return adapter.Accepted;
                 }, out texture, warming, commitLod && GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableGpuGroundChunkRecovery, boostUploads);
+                boostApplied = _groundProbe.LastRequiredBoost;
+                recoveryUploads = _groundProbe.LastRequiredUploaded;
+                // A replay is a new cleared offscreen transaction, not a partial
+                // repair. No second upload drain or CPU hybrid raster budget.
+                if (!ok && RenderWorkPolicy.CanReplayGround(
+                    boostUploads && !warming && commitLod, map.GroundPrepared,
+                    rejection == "texture deferred", _groundProbe.LastPassGlError,
+                    recoveryUploads, _groundProbe.LastRequiredPending,
+                    Stopwatch.GetElapsedTime(started).TotalMilliseconds))
+                {
+                    replay = true;
+                    adapter?.Dispose();
+                    adapter = null;
+                    rejection = null;
+                    ok = _groundProbe.TryRender(view.Width, view.Height, target =>
+                    {
+                        adapter = new GpuGroundGfxAdapter(target, dx, dy);
+                        map.DrawGround(adapter, view, first, reusePreparation: true);
+                        rejection = adapter.Rejection;
+                        return adapter.Accepted;
+                    }, out texture, drainUploads: false);
+                }
                 if (ok && commitLod) adapter?.CommitLodChanges();
             }
             finally { adapter?.Dispose(); }
-            report = $"accepted={ok} drawn={_groundProbe.Drawn} deferred={_groundProbe.Deferred} reason={rejection ?? (ok ? "-" : "framebuffer-or-gl-rejected")} {_groundProbe.CacheReport}";
+            report = $"accepted={ok} drawn={_groundProbe.Drawn} deferred={_groundProbe.Deferred} reason={rejection ?? (ok ? "-" : "framebuffer-or-gl-rejected")} recoveryBoostApplied={(boostApplied ? 1 : 0)} recoveryRequiredUploaded={recoveryUploads} recoveryReplay={(replay ? 1 : 0)} recoveryReplayAccepted={(replay && ok ? 1 : 0)} {_groundProbe.CacheReport}";
             return ok;
         }
 

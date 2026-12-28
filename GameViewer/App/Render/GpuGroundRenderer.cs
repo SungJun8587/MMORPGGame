@@ -19,6 +19,10 @@ namespace GameViewer.App.Render
         internal long RejectedPasses { get; private set; }
         internal long Drawn => batch.Drawn;
         internal long Deferred => batch.Deferred;
+        internal uint LastPassGlError { get; private set; } = uint.MaxValue;
+        internal int LastRequiredUploaded => LastPassGlError == uint.MaxValue ? 0 : batch.LastRequiredUploaded;
+        internal bool LastRequiredPending => batch.LastRequiredPending;
+        internal bool LastRequiredBoost => LastPassGlError != uint.MaxValue && batch.LastRequiredBoost;
 
         internal string CacheReport => batch.CacheReport + $" fboAlloc={target.Allocations} fboReuse={target.Reuses} fboResizeReuse={target.ResizeReuses} fboBytes={target.Bytes}";
         internal GpuGroundRenderer(long limitBytes = 256L * 1024 * 1024, long uploadBytes = 8L * 1024 * 1024, int maxUploads = 2, bool trackVersions = false)
@@ -31,12 +35,13 @@ namespace GameViewer.App.Render
         // Callback returns false if any required ground operation is unsupported.
         // Texture is borrowed until next pass/resize/disposal.
         internal bool TryRender(int width, int height,
-            Func<IGpuGroundGfx, bool> draw, out GpuTextureHandle texture, bool warming = false, bool allowRecovery = false, bool boostUploads = false)
+            Func<IGpuGroundGfx, bool> draw, out GpuTextureHandle texture, bool warming = false, bool allowRecovery = false, bool boostUploads = false, bool drainUploads = true)
         {
             if (disposed) throw new ObjectDisposedException(nameof(GpuGroundRenderer));
             if (active) throw new InvalidOperationException("Nested ground pass");
             if (draw == null) throw new ArgumentNullException(nameof(draw));
             texture = null;
+            LastPassGlError = uint.MaxValue;
             if (!target.TryBegin(width, height))
             {
                 RejectedPasses++;
@@ -63,14 +68,14 @@ namespace GameViewer.App.Render
             }
             finally
             {
-                try { if (started) batch.End(warming || boostUploads); }
+                try { if (started) batch.End(warming, boostUploads && !success, drainUploads); }
                 finally
                 {
                     active = false;
                     target.End();
                 }
             }
-            uint error = Gl.GetError();
+            uint error = LastPassGlError = Gl.GetError();
             if (!success || error != 0 || !target.TryGetTexture(out texture))
             {
                 texture = null;

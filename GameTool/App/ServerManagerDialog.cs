@@ -16,7 +16,7 @@ internal sealed partial class ServerManagerDialog : Form
 {
     private readonly string projectRoot;
     private readonly DataGridView grid = new() { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false };
-    private readonly TextBox output = new() { Dock = DockStyle.Fill, ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical };
+    private readonly RichTextBox output = new() { Dock = DockStyle.Fill, ReadOnly = true, Multiline = true, ScrollBars = RichTextBoxScrollBars.Vertical };
     private readonly NumericUpDown zone = new() { Minimum = 1, Maximum = 100, Value = 1, Width = 64 };
     private readonly ComboBox configuration = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 95 };
     private readonly Dictionary<string, Process> owned = new(StringComparer.OrdinalIgnoreCase);
@@ -24,7 +24,7 @@ internal sealed partial class ServerManagerDialog : Form
     private readonly Dictionary<string, string> logPaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, long> logOffsets = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> errorCounts = new(StringComparer.OrdinalIgnoreCase);
-    private readonly TextBox logOutput = new() { Dock = DockStyle.Fill, ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Both, WordWrap = false };
+    private readonly RichTextBox logOutput = new() { Dock = DockStyle.Fill, ReadOnly = true, Multiline = true, ScrollBars = RichTextBoxScrollBars.Both, WordWrap = false };
     private readonly Label logSummary = new() { AutoSize = true, Text = "로그 파일을 선택하면 최근 오류를 집계합니다." };
     private string? logSelection;
     private bool closing;
@@ -59,11 +59,13 @@ internal sealed partial class ServerManagerDialog : Form
         var startAccountStack = new Button { Text = "계정 서버 스택 시작 (별도 콘솔)", AutoSize = true };
         var forceStop = new Button { Text = "로컬 게임 프로세스 강제 종료 (주의)", AutoSize = true };
         var chooseLog = new Button { Text = "선택 서버 로그 파일 지정", AutoSize = true };
-        var clearLog = new Button { Text = "로그 표시 지우기", AutoSize = true };
+        var clearLog = new Button { Text = "선택 로그 표시 지우기", AutoSize = true };
+        var clearAllLogs = new Button { Text = "전체 로그창 지우기", AutoSize = true };
         var logBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, Padding = new Padding(8, 4, 8, 4), AutoScroll = true };
-        logBar.Controls.Add(chooseLog); logBar.Controls.Add(clearLog); logBar.Controls.Add(logSummary);
+        logBar.Controls.Add(chooseLog); logBar.Controls.Add(clearLog); logBar.Controls.Add(clearAllLogs); logBar.Controls.Add(logSummary);
         chooseLog.Click += (_, _) => ChooseLogFile();
         clearLog.Click += (_, _) => logOutput.Clear();
+        clearAllLogs.Click += (_, _) => { output.Clear(); logOutput.Clear(); };
         grid.SelectionChanged += (_, _) => ShowSelectedLog();
         var healthBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, Padding = new Padding(8, 4, 8, 4), AutoScroll = true };
         healthBar.Controls.Add(new Label { Text = "Account", AutoSize = true, Padding = new Padding(0, 5, 0, 0) });
@@ -345,7 +347,7 @@ internal sealed partial class ServerManagerDialog : Form
         logSelection = key;
         logOutput.Clear();
         if (key != null && logPaths.TryGetValue(key, out var path))
-            logOutput.AppendText($"연결된 로그: {path}{Environment.NewLine}새로 기록되는 내용만 표시합니다.{Environment.NewLine}");
+            AppendColoredLog(logOutput, $"연결된 로그: {path}{Environment.NewLine}새로 기록되는 내용만 표시합니다.{Environment.NewLine}");
         UpdateLogSummary();
     }
 
@@ -371,10 +373,7 @@ internal sealed partial class ServerManagerDialog : Form
                 errorCounts[entry.Key] = errorCounts.GetValueOrDefault(entry.Key) + errors;
                 if (entry.Key == logSelection)
                 {
-                    logOutput.AppendText(text);
-                    if (logOutput.TextLength > 200000) logOutput.Text = logOutput.Text[^100000..];
-                    logOutput.SelectionStart = logOutput.TextLength;
-                    logOutput.ScrollToCaret();
+                    AppendColoredLog(logOutput, text);
                 }
             }
             catch (IOException) { /* log rotation or temporary lock; retry next tick */ }
@@ -532,7 +531,60 @@ internal sealed partial class ServerManagerDialog : Form
     {
         if (closing || IsDisposed) return;
         if (InvokeRequired) { try { BeginInvoke(new Action(() => Log(line))); } catch (InvalidOperationException) { } return; }
-        output.AppendText($"[{DateTime.Now:HH:mm:ss}] {line}{Environment.NewLine}");
+        AppendColoredLog(output, $"[{DateTime.Now:HH:mm:ss}] {line}{Environment.NewLine}");
     }
+    // Color each complete or partial line without changing the underlying server log files.
+    private static void AppendColoredLog(RichTextBox target, string text)
+    {
+        if (text.Length == 0) return;
+        target.SuspendLayout();
+        try
+        {
+            int position = 0;
+            while (position < text.Length)
+            {
+                int newline = text.IndexOf('\n', position);
+                int end = newline < 0 ? text.Length : newline + 1;
+                string line = text.Substring(position, end - position);
+                target.SelectionStart = target.TextLength;
+                target.SelectionLength = 0;
+                target.SelectionColor = GetLogColor(line);
+                target.AppendText(line);
+                position = end;
+            }
+            // Bound UI memory while retaining colored formatting for the remaining lines.
+            if (target.TextLength > 200000)
+            {
+                target.Select(0, target.TextLength - 100000);
+                target.SelectedText = string.Empty;
+            }
+            target.SelectionStart = target.TextLength;
+            target.SelectionLength = 0;
+            target.SelectionColor = target.ForeColor;
+            target.ScrollToCaret();
+        }
+        finally { target.ResumeLayout(); }
+    }
+
+    private static Color GetLogColor(string line)
+    {
+        if (ContainsLogTerm(line, "ERROR", "FATAL", "EXCEPTION", "오류", "실패", "비정상", "중단"))
+            return Color.FromArgb(205, 48, 48);
+        if (ContainsLogTerm(line, "WARN", "WARNING", "경고", "주의", "시간 초과", "미확인", "차단", "없음"))
+            return Color.FromArgb(190, 110, 10);
+        if (ContainsLogTerm(line, "SUCCESS", "정상", "완료", "성공", "통과", "확인"))
+            return Color.FromArgb(20, 130, 75);
+        if (ContainsLogTerm(line, "INFO", "알림", "시작", "실행", "연결"))
+            return Color.FromArgb(35, 105, 190);
+        return SystemColors.WindowText;
+    }
+
+    private static bool ContainsLogTerm(string line, params string[] terms)
+    {
+        foreach (string term in terms)
+            if (line.Contains(term, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
     private string? SelectedKey() => grid.SelectedRows.Count == 0 ? null : grid.SelectedRows[0].Cells[0].Value?.ToString();
 }

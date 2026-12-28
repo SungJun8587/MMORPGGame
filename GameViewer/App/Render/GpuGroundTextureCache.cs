@@ -20,6 +20,7 @@ namespace GameViewer.App.Render
             internal long Bytes;
             internal long LastUsedPass;
             internal bool Superseded;
+            internal bool Speculative;
             internal GpuTextureHandle Handle;
         }
         private readonly GpuTextureDomain domain;
@@ -46,6 +47,9 @@ namespace GameViewer.App.Render
         internal int LastDrainInspected { get; private set; }
         internal int LastDrainAttempted { get; private set; }
         internal int LastDrainUploaded { get; private set; }
+        internal int LastRequiredUploaded { get; private set; }
+        internal bool LastRequiredPending { get; private set; }
+        internal bool LastRequiredBoost { get; private set; }
         private long pass;
         private bool requiredOutstanding;
         private long frameUploadLimit;
@@ -58,6 +62,7 @@ namespace GameViewer.App.Render
         internal long DirectionalRequests { get; private set; }
         internal long DirectionalPressureSkips { get; private set; }
         internal long SupersededEvictions { get; private set; }
+        internal long SpeculativeEvictions { get; private set; }
         internal long ProtectedDeferrals { get; private set; }
         internal long UnsupportedDeferrals { get; private set; }
         internal long BudgetDeferrals { get; private set; }
@@ -102,6 +107,9 @@ namespace GameViewer.App.Render
         {
             Check();
             pass++;
+            LastRequiredUploaded = 0;
+            LastRequiredPending = false;
+            LastRequiredBoost = false;
             // Retain recent, unprocessed requests so a small upload budget cannot
             // starve textures that appear late in the authored draw order.
             // Weak references avoid extending the lifetime of CPU bitmaps.
@@ -143,6 +151,7 @@ namespace GameViewer.App.Render
             {
                 node.Value.LastUsedPass = pass;
                 node.Value.Superseded = false;
+                node.Value.Speculative = false;
                 lru.Remove(node);
                 lru.AddLast(node);
                 handle = node.Value.Handle;
@@ -174,7 +183,11 @@ namespace GameViewer.App.Render
         {
             Check();
             if (source == null) return false;
-            if (entries.TryGetValue(source, out _)) { ++OptionalResidentHits; return true; }
+            if (entries.TryGetValue(source, out var resident))
+            {
+                if (!directional) resident.Value.Speculative = false;
+                ++OptionalResidentHits; return true;
+            }
             ++OptionalColdQueries;
             if (request) { ++OptionalRequests; if (directional) ++DirectionalRequests; Request(source, false, directional); }
             return false;
@@ -189,6 +202,7 @@ namespace GameViewer.App.Render
             {
                 node.Value.LastUsedPass = pass;
                 node.Value.Superseded = false;
+                node.Value.Speculative = false;
                 lru.Remove(node); lru.AddLast(node);
             }
         }
@@ -200,9 +214,9 @@ namespace GameViewer.App.Render
                 node.Value.Superseded = true;
         }
 
-        // Drain recent requests fairly across frames. CPU fallback still owns the
-        // failed frame; an upload only makes a subsequent GPU attempt eligible.
-        internal void DrainUploads(bool warming = false)
+        // Drain recent requests fairly across frames. The caller may replay a complete
+        // visible pass once; otherwise the CPU fallback owns a rejected frame.
+        internal void DrainUploads(bool warming = false, bool boostRequired = false)
         {
             Check();
             long start = Stopwatch.GetTimestamp();
@@ -242,6 +256,17 @@ namespace GameViewer.App.Render
             frameMaxUploads = warming ? GameViewer.Core.Logic.RenderWorkPolicy.GroundWarmupUploads(maxUploads, cfg.GpuGroundWarmupMaxUploadsPerFrame) : adaptiveUploads;
             frameUploadLimit = warming ? GameViewer.Core.Logic.RenderWorkPolicy.GroundWarmupBytes(uploadLimit, cfg.GpuGroundWarmupUploadBudgetMiB) : uploadLimit;
             double timeBudget = GameViewer.Core.Logic.RenderWorkPolicy.GroundUploadMs(warming, cfg.GpuGroundWarmupUploadBudgetMs);
+            // RP91: only rejected visible mandatory work can borrow a small
+            // warmup allowance. Never boost LOD/predictive uploads or pressure.
+            LastRequiredBoost = !warming && boostRequired && requiredOutstanding &&
+                Bytes < limit * 9 / 10;
+            if (LastRequiredBoost)
+            {
+                frameMaxUploads = Math.Max(frameMaxUploads, Math.Min(3, cfg.GpuGroundWarmupMaxUploadsPerFrame));
+                frameUploadLimit = Math.Max(frameUploadLimit, Math.Clamp(cfg.GpuGroundWarmupUploadBudgetMiB, 4, 12) * 1048576L);
+                timeBudget = Math.Max(timeBudget, Math.Min(3.5,
+                    GameViewer.Core.Logic.RenderWorkPolicy.GroundUploadMs(true, cfg.GpuGroundWarmupUploadBudgetMs)));
+            }
             try
             {
                 while (inspected < Math.Min(count, warming ? 128 : 64) && pending.Count != 0)
@@ -284,6 +309,7 @@ namespace GameViewer.App.Render
                     if (uploaded)
                     {
                         LastDrainUploaded++;
+                        if (required) ++LastRequiredUploaded;
                         if (!required)
                         {
                             OptionalUploads++;
@@ -296,6 +322,13 @@ namespace GameViewer.App.Render
             }
             finally
             {
+                if (boostRequired && requiredOutstanding)
+                    foreach (var request in pending)
+                        if (request.RequiredPass == pass &&
+                            request.Source.TryGetTarget(out var source) &&
+                            pendingSet.TryGetValue(source, out var current) &&
+                            ReferenceEquals(current, request) && !entries.TryGetValue(source, out _))
+                        { LastRequiredPending = true; break; }
                 LastDrainInspected = Math.Min(inspected, count);
                 LastUploadMs = ElapsedMs(start);
                 if (!warming && uploads > 0)
@@ -324,7 +357,8 @@ namespace GameViewer.App.Render
         private static double ElapsedMs(long start) =>
             (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
 
-        private long DirectionalLimit => limit - Math.Min(8L * 1048576, limit / 16);
+        // RP99: reserve up to 16 MiB for visible requests; never reduce the mandatory cache limit.
+        private long DirectionalLimit => limit - Math.Min(16L * 1048576, limit / 8);
         private bool CanAdmitDirectional(long bytes)
         {
             if (bytes <= 0 || bytes > DirectionalLimit) return false;
@@ -403,18 +437,19 @@ namespace GameViewer.App.Render
                     ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
                 // Reject unusual stride rather than risk flipped/corrupt images.
                 if (data.Stride != w * 4) { UnsupportedDeferrals++; return false; }
-                // Evict retired preview textures first, then ordinary LRU.
+                // Evict retired previews first, unused directional textures second, then ordinary LRU.
                 // Never remove the current/previous frame's textures in either sweep.
-                for (int sweep = 0; sweep < (directional ? 1 : 2) && Bytes > effectiveLimit - bytes; sweep++)
+                for (int sweep = 0; sweep < (directional ? 1 : 3) && Bytes > effectiveLimit - bytes; sweep++)
                 {
                     var victim = lru.First;
                     while (Bytes > effectiveLimit - bytes && victim != null)
                     {
                         var next = victim.Next;
                         if (GameViewer.Core.Logic.RenderWorkPolicy.GroundEvictionEligible(victim.Value.LastUsedPass, pass) &&
-                            (sweep != 0 || victim.Value.Superseded))
+                            (sweep == 0 ? victim.Value.Superseded : sweep == 1 ? victim.Value.Speculative : true))
                         {
                             if (victim.Value.Superseded) SupersededEvictions++;
+                            else if (victim.Value.Speculative) SpeculativeEvictions++;
                             RemoveNode(victim);
                             Evictions++;
                         }
@@ -437,7 +472,7 @@ namespace GameViewer.App.Render
                     Gl.BGRA, Gl.UNSIGNED_BYTE, data.Scan0);
                 if (Gl.GetError() != 0) { UploadFailures++; return false; }
                 var entry = new Entry { Source=new WeakReference<Bitmap>(source), Name=name, Bytes=bytes, LastUsedPass=pass,
-                    Version=trackVersions ? GfxImages.Version(source) : 0,
+                    Version=trackVersions ? GfxImages.Version(source) : 0, Speculative=directional,
                     Handle=new GpuTextureHandle(domain,name,w,h,true,false) };
                 entries.Add(source,lru.AddLast(entry));
                 Bytes += bytes;

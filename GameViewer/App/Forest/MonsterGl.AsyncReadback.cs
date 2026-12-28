@@ -32,6 +32,7 @@ namespace GameViewer.App.Forest
         public static long AsyncPboReallocations { get; private set; }
         public static long AsyncPboBytes { get { long n = 0; foreach (var s in AsyncSlots) n += s.Capacity; return n; } }
         public static long AsyncPboBusy { get; private set; }
+        public static long AsyncContextChecksAvoided { get; private set; }
         public static double AsyncCopyMilliseconds { get; private set; }
         [DllImport("opengl32.dll", CharSet = CharSet.Ansi)] private static extern IntPtr wglGetProcAddress(string name);
         [UnmanagedFunctionPointer(CallingConvention.Winapi)] private delegate void Gen(int n, out uint b);
@@ -102,6 +103,7 @@ namespace GameViewer.App.Forest
                     if (s.Owner != null && (now < s.Stamp || now - s.Stamp >= 250))
                         { s.Owner = null; ++AsyncReadbackAbandoned; }
                     if (s.Owner != null) continue;
+                    if (s.TimeoutFrame == _frameNow) { ++AsyncContextChecksAvoided; continue; }
                     if (!current) { _ctx.EnsureCurrent(); current = true; }
                     uint r = PollFence(s);
                     if (r == 0x911A || r == 0x911C) ClearSlot(s);
@@ -115,11 +117,26 @@ namespace GameViewer.App.Forest
             if (!GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableAsyncMonsterReadback) return false;
             try
             {
+                // A free compatible slot needs no GL call or context switch.
+                long bytes = (long)cell * cell * 4;
+                if (_asyncAvailable)
+                {
+                    bool compatibleSlot = false, mayReclaim = false;
+                    foreach (var slot in AsyncSlots)
+                    {
+                        if (bytes > slot.CapacityLimit) continue;
+                        compatibleSlot = true;
+                        if (slot.Fence == IntPtr.Zero) return false;
+                        if (slot.Owner == null && slot.TimeoutFrame != _frameNow) mayReclaim = true;
+                    }
+                    if (!compatibleSlot) return false;
+                    if (!mayReclaim) { ++AsyncContextChecksAvoided; ++AsyncPboBusy; return true; }
+                }
                 _ctx.EnsureCurrent();
                 if (!AsyncReady()) return false;
                 foreach (var s in AsyncSlots)
                 {
-                    if ((long)cell * cell * 4 > s.CapacityLimit) continue;
+                    if (bytes > s.CapacityLimit) continue;
                     if (s.Fence == IntPtr.Zero) return false;
                     if (s.Owner != null) continue;
                     uint r = PollFence(s);
@@ -143,7 +160,7 @@ namespace GameViewer.App.Forest
                 AsyncSlot best = null;
                 foreach (var s in AsyncSlots) {
                     if (s.Fence != IntPtr.Zero && s.Owner == null) {
-                        uint r = PollFence(s); if (r == 0x911D) throw new InvalidOperationException("Fence wait failed");
+                        uint r = PollFence(s); if (r != 0x911A && r != 0x911C && r != 0x911B) throw new InvalidOperationException("Fence wait failed");
                         if (r == 0x911A || r == 0x911C) ClearSlot(s);
                     }
                     if (s.Fence != IntPtr.Zero || bytes > s.CapacityLimit) continue;
@@ -181,6 +198,8 @@ namespace GameViewer.App.Forest
                 foreach (var s in AsyncSlots) {
                     if (s.Owner != owner) continue;
                     if (!GameViewer.Core.Logic.RenderWorkPolicy.AcceptIdleReadback(compatible, s.Cell == cell, now, s.Stamp, owner.Stamp, GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableAsyncMonsterReadback, maximumAgeMs)) { s.Owner = null; ++AsyncReadbackAbandoned; return false; }
+                    // Same-frame timeout is already known; avoid a WGL context switch too.
+                    if (s.TimeoutFrame == _frameNow) { ++AsyncContextChecksAvoided; return true; }
                     _ctx.EnsureCurrent();
                     uint r = PollFence(s);
                     if (r == 0x911B) return true;
@@ -225,9 +244,15 @@ namespace GameViewer.App.Forest
             {
                 int row = checked(cell * 4);
                 if (Math.Abs((long)bd.Stride) < row) throw new InvalidOperationException("Invalid actor bitmap stride");
+                // Validate the full offset once, then walk the same full-resolution
+                // rows in reverse order without a checked offset calculation per row.
+                byte* src = (byte*)source + GameViewer.Core.Logic.RenderWorkPolicy.ReadbackRowOffset(cell, 0);
+                byte* target = (byte*)bd.Scan0;
                 for (int y = 0; y < cell; ++y)
-                    Buffer.MemoryCopy((byte*)source + GameViewer.Core.Logic.RenderWorkPolicy.ReadbackRowOffset(cell, y),
-                        (byte*)bd.Scan0 + y * bd.Stride, row, row);
+                {
+                    Buffer.MemoryCopy(src, target, row, row);
+                    if (y + 1 < cell) { src -= row; target += bd.Stride; }
+                }
             }
             finally { dst.UnlockBits(bd); GameViewer.App.Render.GfxImages.Touch(dst); }
         }

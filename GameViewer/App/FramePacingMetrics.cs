@@ -62,7 +62,7 @@ namespace GameViewer.App
             int gc1 = GC.CollectionCount(1) - _gc1;
             int gc2 = GC.CollectionCount(2) - _gc2;
             GameCanvas.WritePerformanceLog(FormattableString.Invariant(
-                $"PACING samples={_count} fps={1000 * _count / _intervalSum:F1} avgMs={_intervalSum / _count:F2} low1={1000 * tail / Math.Max(slow, 0.000001):F1} p95Ms={p95:F2} p99Ms={p99:F2} maxMs={_max:F2} tickAvgMs={_tick / _frames:F2} paintUpdateAvgMs={_render / _frames:F2} queueAvgMs={_queue / _frames:F2} queuePeakMs={_queuePeak:F2} paintPeakMs={_renderPeak:F2} over20={_over20} over33={_over33} over50={_over50} over250={_over250} skipped={_skipped} uiAllocBytes={allocated} uiAllocKiBPerSec={allocated / 1024.0 * 1000 / elapsed:F1} gc0={gc0} gc1={gc1} gc2={gc2}"));
+                $"PACING samples={_count} fps={1000 * _count / Math.Max(_intervalSum, 0.001):F1} avgMs={_intervalSum / _count:F2} low1={1000 * tail / Math.Max(slow, 0.000001):F1} p95Ms={p95:F2} p99Ms={p99:F2} maxMs={_max:F2} tickAvgMs={_tick / _frames:F2} paintUpdateAvgMs={_render / _frames:F2} queueAvgMs={_queue / _frames:F2} queuePeakMs={_queuePeak:F2} paintPeakMs={_renderPeak:F2} over20={_over20} over33={_over33} over50={_over50} over250={_over250} skipped={_skipped} uiAllocBytes={allocated} uiAllocKiBPerSec={allocated / 1024.0 * 1000 / Math.Max(elapsed, 0.001):F1} gc0={gc0} gc1={gc1} gc2={gc2}"));
             Reset();
             _window = _last = start;
         }

@@ -12,6 +12,13 @@ namespace GameViewer.Core.Logic
             Math.Max(Math.Clamp(live, 1, 16), Math.Clamp(configured, 1, 16));
         public static long GroundWarmupBytes(long liveBytes, int configuredMiB) =>
             Math.Max(liveBytes, Math.Clamp(configuredMiB, 4, 64) * 1048576L);
+        // RP91: a cold visible chunk can arrive several seconds after reveal.
+        public static bool GroundRecoveryWindow(bool shown, long now, long revealedAt) =>
+            shown && revealedAt != 0 && now >= revealedAt && now - revealedAt < 12000;
+        public static bool CanReplayGround(bool eligible, bool prepared, bool textureRejected,
+            uint glError, int requiredUploaded, bool requiredPending, double elapsedMs) =>
+            eligible && prepared && textureRejected && glError == 0 && requiredUploaded > 0 &&
+            !requiredPending && double.IsFinite(elapsedMs) && elapsedMs >= 0 && elapsedMs <= 8.0;
         public static int GroundRevealWaitMs(int configured) => Math.Clamp(configured, 0, 8000);
         public static bool WaitForGpuGround(bool eligible, bool ready, long now, long deadline) =>
             eligible && !ready && now < deadline;
@@ -139,7 +146,7 @@ namespace GameViewer.Core.Logic
             (ulong)now - (ulong)displayed < (ulong)Math.Clamp(maxAge, 1, 250);
 
         public static double NextFrameDeadline(double prior, double now, double period) =>
-            Math.Max(prior + period, now + period * .85);
+            now - prior >= period ? now + period : Math.Max(prior + period, now + period * .85);
 
         public static int GroundRetryMs(bool hidden, bool progressed, int stalled)
         {

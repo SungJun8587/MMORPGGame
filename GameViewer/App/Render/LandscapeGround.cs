@@ -1050,7 +1050,7 @@ namespace GameViewer.App.Render
                         (long)decoded.Width * decoded.Height * 4 <= budget ? decoded :
                         (allowPreview && small != null ? small : decoded);
                     if (image == null || (long)image.Width * image.Height * 4 > budget ||
-                        aheadGpu.PrepareOptional(image, false)) continue;
+                        aheadGpu.PrepareOptional(image, false, directional: true)) continue;
                     float dx = r.Left + r.Width * .5f - cx, dy = r.Top + r.Height * .5f - cy;
                     // Reject diagonal bounding-box corners behind the motion.
                     float forward = (r.Left + r.Width * .5f - drawView.Left - drawView.Width * .5f) * _prefetchOffsetX +

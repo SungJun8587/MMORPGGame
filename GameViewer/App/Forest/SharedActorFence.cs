@@ -162,7 +162,7 @@ namespace GameViewer.App.Forest
                 {
                     RestoreConsumerAndFinish();
                 }
-                makeProducerCurrent();
+                if (!producerContext.IsCurrent) makeProducerCurrent();
                 if (!producerContext.IsCurrent || producerContext.ContextGeneration != producerGeneration)
                     throw new InvalidOperationException("Producer GL context changed during fence transfer");
                 if (consumer != IntPtr.Zero)
@@ -184,7 +184,7 @@ namespace GameViewer.App.Forest
             {
                 try
                 {
-                    makeProducerCurrent();
+                    if (!producerContext.IsCurrent) makeProducerCurrent();
                     if (producerContext.IsCurrent && producerContext.ContextGeneration == producerGeneration)
                     {
                         if (consumer != IntPtr.Zero) producerDelete(consumer);

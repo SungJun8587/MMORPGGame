@@ -35,6 +35,9 @@ namespace GameViewer.App.Render
         private readonly Dictionary<ulong, (float X, float Y)> _framePositions = new();
         private readonly List<Drawable> _sorted = new List<Drawable>(512);
         private readonly List<int> _mapVisible = new List<int>(256);
+        private readonly PointF[] _bossStar = new PointF[5];
+        private readonly PointF[] _bossCrack = new PointF[3];
+        private readonly PointF[] _nicknameDiamond = new PointF[4];
         // Visible NPC indices are reused for the figure and overhead passes.
         private readonly List<int> _visibleNpcs = new List<int>(64);
         /// <summary>이 존의 맵 파일 장면. 있으면 기존 절차적 바위/나무/장식 대신 맵의 오브젝트를 그린다(SceneRenderer 가 정한다).</summary>
@@ -86,7 +89,7 @@ namespace GameViewer.App.Render
             _pools = new BiomePools(res);
         }
 
-        public void Dispose() { _sprites.Dispose(); _fx.Dispose(); Props.Dispose(); Biome.Dispose(); _decor.Dispose(); }
+        public void Dispose() { _sprites.Dispose(); _fx.Dispose(); Props.Dispose(); Biome.Dispose(); _decor.Dispose(); _cpuWorld.Dispose(); }
 
         public int SpriteCacheCount { get { return _sprites.Count; } }
 
@@ -123,9 +126,11 @@ namespace GameViewer.App.Render
             DrawScene(g, s, v, now, null);
 
         private readonly List<WorldGpuSprite> _worldRun = new(64);
+        private readonly CpuWorldRunCache _cpuWorld = new();
         internal void DrawScene(IGfx g, ViewerSession s, ViewState v, long now,
             Func<GdiGfx, IReadOnlyList<WorldGpuSprite>, bool> tryWorldRun, bool hiddenActorOnly = false)
         {
+            _cpuWorld.Begin(Map);
             _subT = System.Diagnostics.Stopwatch.GetTimestamp();
 
             long dbgFrame0 = _subT;
@@ -287,6 +292,7 @@ namespace GameViewer.App.Render
             double worldRunScanMs = 0, worldRunGpuMs = 0;
             int worldRunWarmed = 0;
             int worldRunScanUntil = 0, worldRunCommittedSprites = 0, worldRunGdiObjects = 0;
+            int cpuScanUntil = 0, cpuScans = 0, cpuCandidates = 0;
             long runCostStart = 0;
             int runCostEnd = 0, runCostCount = 0;
             bool runCostGpu = false;
@@ -353,6 +359,34 @@ namespace GameViewer.App.Render
                     _worldRun.Clear();
                 }
 
+                if (!hiddenActorOnly && tryWorldRun == null && g is GdiGfx cpuGdi && Map != null &&
+                    dr.Kind == 4 && i >= cpuScanUntil && cpuScans < 16 && cpuCandidates < 4)
+                {
+                    ++cpuScans;
+                    _worldRun.Clear();
+                    for (int j = i; j < _sorted.Count && _worldRun.Count < 16; ++j)
+                    {
+                        if (_sorted[j].Kind != 4 || !Map.TryStaticWorldSprite(v, _sorted[j].Index, out var sprite)) break;
+                        _worldRun.Add(sprite);
+                    }
+                    int count = _worldRun.Count;
+                    cpuScanUntil = i + Math.Max(1, count);
+                    long cpuStart = profileObjects ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
+                    if (count >= 3) ++cpuCandidates;
+                    bool cached = _cpuWorld.TryDraw(cpuGdi, _worldRun, v.Width, v.Height);
+                    _worldRun.Clear();
+                    if (cached)
+                    {
+                        if (profileObjects)
+                        {
+                            _sampleKindCount[4] += count;
+                            _sampleKindMs[4] += DbgMs(System.Diagnostics.Stopwatch.GetTimestamp() - cpuStart);
+                        }
+                        i += count - 1;
+                        Sub(3);
+                        continue;
+                    }
+                }
                 if (dr.Kind == 4) ++worldRunGdiObjects;
                 long dbgD0 = profileObjects ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
 
@@ -425,7 +459,7 @@ namespace GameViewer.App.Render
             // Reuse existing phase counters; do not introduce per-object timers.
             if (profileObjects)
                 LandscapeDiagnostics.Write(FormattableString.Invariant(
-                    $"RP43 WORLD-BATCH enabled={tryWorldRun != null} candidates={worldRunCandidates} warmOnly={worldRunWarmed} attempts={worldRunAttempts} sprites={worldRunSprites} committed={committedWorldRun} committedSprites={worldRunCommittedSprites} gdiObjects={worldRunGdiObjects} scanMs={worldRunScanMs:F2} gpuMs={worldRunGpuMs:F2}"));
+                    $"RP43 WORLD-BATCH enabled={tryWorldRun != null} candidates={worldRunCandidates} warmOnly={worldRunWarmed} attempts={worldRunAttempts} sprites={worldRunSprites} committed={committedWorldRun} committedSprites={worldRunCommittedSprites} gdiObjects={worldRunGdiObjects} scanMs={worldRunScanMs:F2} gpuMs={worldRunGpuMs:F2} cpuRunHits={_cpuWorld.Hits} cpuRunBuilds={_cpuWorld.Builds} cpuRunSprites={_cpuWorld.Sprites}"));
             if ((_worldProfileFrame & 127u) == 0)
                 LandscapeDiagnostics.Write(FormattableString.Invariant(
                     $"UC08CD19 WORLD-PROFILE totalMs={dbgTotal:F2} collectSortMs={SubMs[2] - _dbgSubBefore[2]:F2} mapObjects={_mapVisible.Count} sorted={_sorted.Count} visibleNpcs={_visibleNpcs.Count} blocksMs={SubMs[0] - _dbgSubBefore[0]:F2} groundFxMs={SubMs[1] - _dbgSubBefore[1]:F2} propsMs={SubMs[3] - _dbgSubBefore[3]:F2} decorMs={SubMs[4] - _dbgSubBefore[4]:F2} entitiesMs={SubMs[5] - _dbgSubBefore[5]:F2} airFxMs={SubMs[6] - _dbgSubBefore[6]:F2} overheadsMs={SubMs[7] - _dbgSubBefore[7]:F2} objMs={_sampleKindMs[4]:F2} objCount={_sampleKindCount[4]} entityDrawMs={_sampleKindMs[1]:F2} entityCount={_sampleKindCount[1]} foregroundMs={_sampleKindMs[8]:F2} foregroundCount={_sampleKindCount[8]} worstMs={_dbgWorstMs:F2} worstKind={_dbgWorstKind} worst={_dbgWorstWhat}"));
@@ -868,7 +902,7 @@ namespace GameViewer.App.Render
             }
             // 안쪽 오각 별(마법진 문양): 반대 방향으로 천천히 돈다
             float r3 = r2 * 0.62f; double sa = -now / 3400.0;
-            PointF[] star = new PointF[5];
+            PointF[] star = _bossStar;
             for (int k = 0; k < 5; ++k) { double an = sa + k * Math.PI * 4 / 5; star[k] = new PointF(sx + (float)Math.Cos(an) * r3, sy + (float)Math.Sin(an) * r3 * 0.36f); }
             g.DrawPolygon(_res.Pen(Math.Min(255, a), c.R, c.G, c.B, 1.6f), star);
             // 안쪽 다섯 점(마법진 표식): 천천히 돈다
@@ -894,8 +928,9 @@ namespace GameViewer.App.Render
                 float x0 = sx + (float)Math.Cos(an) * R * 0.25f, y0 = sy + (float)Math.Sin(an) * R * 0.25f * 0.4f;
                 float mx = sx + (float)Math.Cos(an + 0.18) * len * 0.6f, my = sy + (float)Math.Sin(an + 0.18) * len * 0.6f * 0.4f;
                 float x1 = sx + (float)Math.Cos(an - 0.1) * len, y1 = sy + (float)Math.Sin(an - 0.1) * len * 0.4f;
-                g.DrawLines(_res.Pen((int)(210 * fade), 20, 14, 10, 3f), new PointF[] { new PointF(x0, y0), new PointF(mx, my), new PointF(x1, y1) });
-                g.DrawLines(_res.Pen((int)(170 * fade), c.R, c.G, c.B, 1.4f), new PointF[] { new PointF(x0, y0), new PointF(mx, my), new PointF(x1, y1) });
+                _bossCrack[0] = new PointF(x0, y0); _bossCrack[1] = new PointF(mx, my); _bossCrack[2] = new PointF(x1, y1);
+                g.DrawLines(_res.Pen((int)(210 * fade), 20, 14, 10, 3f), _bossCrack);
+                g.DrawLines(_res.Pen((int)(170 * fade), c.R, c.G, c.B, 1.4f), _bossCrack);
             }
             _fx.Glow(g, c, sx, sy, R * 0.9f, R * 0.35f, 0.35f * fade);
         }
@@ -1222,6 +1257,12 @@ namespace GameViewer.App.Render
         }
         private readonly List<Plate> _plates = new List<Plate>(128);
         private readonly List<int> _plateOrder = new List<int>(128);
+        private Comparison<int> _plateComparison;
+        private int ComparePlateIndices(int a, int b)
+        {
+            int c = _plates[b].Prio.CompareTo(_plates[a].Prio);
+            return c != 0 ? c : _plates[b].Sy.CompareTo(_plates[a].Sy);
+        }
         private readonly List<RectangleF> _npcPlateBounds = new List<RectangleF>(32);
         private float AvoidNpcPlate(RectangleF rect)
         {
@@ -1256,11 +1297,7 @@ namespace GameViewer.App.Render
             _plateOrder.Clear();
             for (int i = 0; i < n; ++i) _plateOrder.Add(i);
             List<Plate> pl = _plates;
-            _plateOrder.Sort(delegate (int a, int b)
-            {
-                int c = pl[b].Prio.CompareTo(pl[a].Prio);
-                return c != 0 ? c : pl[b].Sy.CompareTo(pl[a].Sy);       // 같으면 화면 아래(가까운 것)부터
-            });
+            _plateOrder.Sort(_plateComparison ??= ComparePlateIndices);
             for (int oi = 0; oi < n; ++oi)
             {
                 int i = _plateOrder[oi];
@@ -1311,11 +1348,18 @@ namespace GameViewer.App.Render
                 }
                 g.FillRectangle(_res.Brush(40, 255, 255, 255), x + h / 2f, y + 1.5f, w - h, 2f);                                  // 윗면 광택
                 float dy = cy, dl = x + 7f, dr = x + w - 7f;
-                g.FillPolygon(_res.Brush(235, 248, 220, 140), new PointF[] { new PointF(dl - 4, dy), new PointF(dl, dy - 4), new PointF(dl + 4, dy), new PointF(dl, dy + 4) });
-                g.FillPolygon(_res.Brush(235, 248, 220, 140), new PointF[] { new PointF(dr - 4, dy), new PointF(dr, dy - 4), new PointF(dr + 4, dy), new PointF(dr, dy + 4) });
+                DrawNicknameDiamond(g, dl, dy);
+                DrawNicknameDiamond(g, dr, dy);
             }
             _res.OutlinedText(g, nick, font, c, cx + ic / 2f, cy, _res.Center);
             if (rank >= 0 && !dead) RankIcon.Draw(g, _res, rank, cx + ic / 2f - tw / 2f - rs / 2f - 1f, cy, rs);
+        }
+
+        private void DrawNicknameDiamond(IGfx g, float x, float y)
+        {
+            _nicknameDiamond[0] = new PointF(x - 4, y); _nicknameDiamond[1] = new PointF(x, y - 4);
+            _nicknameDiamond[2] = new PointF(x + 4, y); _nicknameDiamond[3] = new PointF(x, y + 4);
+            g.FillPolygon(_res.Brush(235, 248, 220, 140), _nicknameDiamond);
         }
 
         private void DrawOverheads(IGfx g, ViewerSession s, ViewState v, long now)

@@ -22,6 +22,9 @@ namespace GameViewer.App.Render
         private readonly StringFormat _right = new StringFormat { Alignment = StringAlignment.Far };
         private readonly StringFormat _center = new StringFormat { Alignment = StringAlignment.Center };
         private readonly MapLabelLayout _labels = new MapLabelLayout();
+        private readonly Dictionary<(string Text, float Width, Font Font, GdiMetricState State), (string Text, float Width)> _chipLayouts = new();
+        private readonly PointF[] _destinationTip = new PointF[3];
+        private readonly PointF[] _selfArrow = new PointF[4];
         private Bitmap _base;
         private GraphicsPath _drawClip;
         private RectangleF _drawClipRect;
@@ -81,6 +84,7 @@ namespace GameViewer.App.Render
         {
             if (_base != null) _base.Dispose();
             _base = null;
+            _chipLayouts.Clear();
             _drawClip?.Dispose(); _drawClip = null;
             _left.Dispose();
             _right.Dispose();
@@ -259,9 +263,10 @@ namespace GameViewer.App.Render
                     {
                         fx /= len; fy /= len;
                         float ax = cx + fx * (w * .5f - 19f), ay = cy + fy * (h * .5f - 19f);
-                        PointF[] tip = { new PointF(ax + fx * 8f, ay + fy * 8f),
-                            new PointF(ax - fx * 5f - fy * 5f, ay - fy * 5f + fx * 5f),
-                            new PointF(ax - fx * 5f + fy * 5f, ay - fy * 5f - fx * 5f) };
+                        PointF[] tip = _destinationTip;
+                        tip[0] = new PointF(ax + fx * 8f, ay + fy * 8f);
+                        tip[1] = new PointF(ax - fx * 5f - fy * 5f, ay - fy * 5f + fx * 5f);
+                        tip[2] = new PointF(ax - fx * 5f + fy * 5f, ay - fy * 5f - fx * 5f);
                         g.FillPolygon(_res.Brush(255, 255, 214, 90), tip);
                         g.DrawPolygon(_res.Pen(255, 40, 28, 12, 1.5f), tip);
                     }
@@ -288,13 +293,11 @@ namespace GameViewer.App.Render
                 float px = -fy, py = fx;
                 float glow = 8.5f + 1.4f * (float)Math.Sin(now / 300.0);
                 g.FillEllipse(_res.Brush(70, 255, 232, 90), cx - glow, cy - glow, glow * 2, glow * 2);
-                PointF[] arrow = new PointF[]
-                {
-                    new PointF(cx + fx * 8f, cy + fy * 8f),
-                    new PointF(cx - fx * 4.2f + px * 4.4f, cy - fy * 4.2f + py * 4.4f),
-                    new PointF(cx - fx * 1.8f, cy - fy * 1.8f),
-                    new PointF(cx - fx * 4.2f - px * 4.4f, cy - fy * 4.2f - py * 4.4f),
-                };
+                PointF[] arrow = _selfArrow;
+                arrow[0] = new PointF(cx + fx * 8f, cy + fy * 8f);
+                arrow[1] = new PointF(cx - fx * 4.2f + px * 4.4f, cy - fy * 4.2f + py * 4.4f);
+                arrow[2] = new PointF(cx - fx * 1.8f, cy - fy * 1.8f);
+                arrow[3] = new PointF(cx - fx * 4.2f - px * 4.4f, cy - fy * 4.2f - py * 4.4f);
                 using (Pen o = new Pen(Color.FromArgb(235, 40, 26, 0), 2.6f) { LineJoin = LineJoin.Round }) g.DrawPolygon(o, arrow);
                 g.FillPolygon(_res.Brush(255, 255, 240, 170), arrow);
                 using (Pen hi = new Pen(Color.FromArgb(230, 255, 255, 220), 1f) { LineJoin = LineJoin.Round }) g.DrawPolygon(hi, arrow);
@@ -453,17 +456,33 @@ namespace GameViewer.App.Render
         private void Chip(IGfx g, string text, float x, float y, bool right, Color textColor, float maxWidth, float ch)
         {
             if (string.IsNullOrEmpty(text) || maxWidth < 20f) return;
-            float available = maxWidth - 12f;
-            if (_res.MeasureStableText(g, text, _res.Small).Width > available)
+            GdiMetricState state = default;
+            bool cacheable = _res.TextCacheOn && text.Length <= 160 && g is GdiGfx gdi && gdi.TryGetMetricState(out state);
+            var key = (text, maxWidth, _res.Small, state);
+            float cw;
+            if (cacheable && _chipLayouts.TryGetValue(key, out var layout))
             {
-                string suffix = "…";
-                if (_res.MeasureStableText(g, suffix, _res.Small).Width > available) return;
-                int length = text.Length;
-                while (length > 0 && _res.MeasureStableText(g, text.Substring(0, length) + suffix, _res.Small).Width > available) --length;
-                if (length > 0 && char.IsHighSurrogate(text[length - 1])) --length;
-                text = text.Substring(0, length) + suffix;
+                text = layout.Text; cw = layout.Width;
             }
-            float cw = Math.Min(maxWidth, _res.MeasureStableText(g, text, _res.Small).Width + 12f);
+            else
+            {
+                float available = maxWidth - 12f;
+                if (_res.MeasureStableText(g, text, _res.Small).Width > available)
+                {
+                    string suffix = "…";
+                    if (_res.MeasureStableText(g, suffix, _res.Small).Width > available) return;
+                    int length = text.Length;
+                    while (length > 0 && _res.MeasureStableText(g, text.Substring(0, length) + suffix, _res.Small).Width > available) --length;
+                    if (length > 0 && char.IsHighSurrogate(text[length - 1])) --length;
+                    text = text.Substring(0, length) + suffix;
+                }
+                cw = Math.Min(maxWidth, _res.MeasureStableText(g, text, _res.Small).Width + 12f);
+                if (cacheable)
+                {
+                    if (_chipLayouts.Count >= 128) _chipLayouts.Clear();
+                    _chipLayouts[key] = (text, cw);
+                }
+            }
             float cx = right ? x - cw : x;
             g.DrawString(text, _res.Small, _res.Brush(textColor), new RectangleF(cx, y, cw, ch), _res.Center);
         }

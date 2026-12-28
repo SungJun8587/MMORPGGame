@@ -5,67 +5,131 @@ using System.Windows.Forms;
 
 namespace Game.Tool;
 
-/// <summary>Groups existing diagnostic actions without replacing their implementation.</summary>
+/// <summary>Diagnostic tools hosted in one window, without intermediate launcher dialogs.</summary>
 internal sealed class DiagnosticCenterDialog : Form
 {
-    internal sealed record TaskEntry(string Title, Action Execute, bool RequiresGameData);
+    internal sealed record TaskEntry(string Title, Func<Form> CreateView, bool RequiresGameData);
+    private readonly Dictionary<TaskEntry, Form> opened = new();
+    private readonly Func<bool> hasGameData;
+    private readonly TabControl categories = new() { Dock = DockStyle.Fill, DrawMode = TabDrawMode.OwnerDrawFixed, SizeMode = TabSizeMode.Fixed, ItemSize = new Size(184, 34) };
 
     internal DiagnosticCenterDialog(IReadOnlyList<TaskEntry> tasks, Func<bool> hasGameData)
     {
+        this.hasGameData = hasGameData;
         Text = "통합 진단 센터";
         StartPosition = FormStartPosition.CenterParent;
-        MinimumSize = new Size(690, 480);
-        Size = new Size(840, 650);
         AutoScaleMode = AutoScaleMode.Dpi;
+        MinimumSize = new Size(960, 640);
+        Size = new Size(1320, 830);
+        Font = new Font("맑은 고딕", 9F);
 
-        var title = new Label
-        {
-            Dock = DockStyle.Top, Height = 54, Padding = new Padding(16, 12, 12, 5),
-            Text = "통합 진단 센터 — 기존 검증 도구를 선택해 실행합니다.",
-            Font = new Font((SystemFonts.MessageBoxFont ?? Control.DefaultFont).FontFamily, 11, FontStyle.Bold)
-        };
-        var tabs = new TabControl { Dock = DockStyle.Fill };
-        var world = CreateTab(tabs, "월드·데이터");
-        var system = CreateTab(tabs, "환경·스크립트");
+        var header = new Panel { Dock = DockStyle.Top, Height = 70, BackColor = Color.FromArgb(247, 249, 252) };
+        header.Controls.Add(new Label { Dock = DockStyle.Bottom, Height = 23, Text = "상단 탭에서 분류를 선택한 후 진단 도구를 선택하세요. 도구는 같은 창에서 열립니다.", ForeColor = Color.FromArgb(104, 116, 132), Padding = new Padding(18, 0, 0, 0) });
+        header.Controls.Add(new Label { Dock = DockStyle.Top, Height = 41, Text = "통합 진단 센터", ForeColor = Color.FromArgb(34, 49, 68), Font = new Font("맑은 고딕", 14F, FontStyle.Bold), Padding = new Padding(17, 8, 0, 0) });
+        categories.DrawItem += (_, e) => DrawTab(categories, e);
+        var world = AddCategory("월드·데이터");
+        var system = AddCategory("환경·스크립트");
         foreach (var task in tasks)
         {
-            var page = IsSystemTask(task.Title) ? system : world;
-            var button = new Button
-            {
-                Dock = DockStyle.Top, Height = 48, Margin = new Padding(6),
-                Text = task.Title, TextAlign = ContentAlignment.MiddleLeft,
-                AutoEllipsis = true, UseVisualStyleBackColor = true
-            };
-            button.Click += (_, _) =>
-            {
-                if (task.RequiresGameData && !hasGameData())
-                {
-                    MessageBox.Show(this, "GameData 경로를 먼저 적용하세요.", "진단 실행",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
-                }
-                try { task.Execute(); }
-                catch (Exception ex)
-                {
-                    MessageBox.Show(this, ex.Message, "진단 실행 오류",
-                        MessageBoxButtons.OK, MessageBoxIcon.Error);
-                }
-            };
-            // Reverse docking order to preserve original menu order.
-            page.Controls.Add(button);
-            page.Controls.SetChildIndex(button, 0);
+            var category = IsSystemTask(task.Title) ? system : world;
+            var tab = new TabPage(task.Title) { BackColor = Color.White };
+            tab.Tag = task;
+            category.TabPages.Add(tab);
+            tab.Enter += (_, _) => OpenTask(task, tab);
         }
-        Controls.Add(tabs);
-        Controls.Add(title);
+        categories.SelectedIndexChanged += (_, _) => ActivateCurrent();
+        Controls.Add(categories);
+        Controls.Add(header);
+        Shown += (_, _) => ActivateCurrent();
+        FormClosing += (_, e) =>
+        {
+            foreach (var form in opened.Values)
+            {
+                if (form.IsDisposed) continue;
+                form.Close();
+                if (!form.IsDisposed && form.Visible) { e.Cancel = true; return; }
+            }
+        };
     }
 
-    private static Panel CreateTab(TabControl tabs, string label)
+    private TabControl AddCategory(string title)
     {
-        var page = new TabPage(label);
-        var panel = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12) };
-        page.Controls.Add(panel);
-        tabs.TabPages.Add(page);
-        return panel;
+        var page = new TabPage(title) { BackColor = Color.White };
+        var inner = new TabControl { Dock = DockStyle.Fill, Multiline = true, DrawMode = TabDrawMode.OwnerDrawFixed, ItemSize = new Size(174, 32), SizeMode = TabSizeMode.Fixed };
+        inner.DrawItem += (_, e) => DrawTab(inner, e);
+        inner.SelectedIndexChanged += (_, _) => Activate(inner);
+        page.Controls.Add(inner);
+        categories.TabPages.Add(page);
+        return inner;
+    }
+
+    private static void DrawTab(TabControl control, DrawItemEventArgs e)
+    {
+        bool active = control.SelectedIndex == e.Index;
+        var r = control.GetTabRect(e.Index);
+        using var brush = new SolidBrush(active ? Color.White : Color.FromArgb(241, 244, 248));
+        e.Graphics.FillRectangle(brush, r);
+        if (active)
+        {
+            using var accent = new SolidBrush(Color.FromArgb(39, 111, 192));
+            e.Graphics.FillRectangle(accent, r.Left + 3, r.Bottom - 4, r.Width - 6, 4);
+        }
+        TextRenderer.DrawText(e.Graphics, control.TabPages[e.Index].Text, new Font("맑은 고딕", 9F, FontStyle.Bold), r,
+            active ? Color.FromArgb(28, 92, 166) : Color.FromArgb(75, 88, 104),
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+    }
+
+    private void ActivateCurrent()
+    {
+        if (categories.SelectedTab?.Controls.Count > 0 && categories.SelectedTab.Controls[0] is TabControl inner)
+            Activate(inner);
+    }
+
+    private void Activate(TabControl inner)
+    {
+        if (inner.SelectedTab == null) return;
+        // Do not rely on TabPage.Enter: selecting a tab does not reliably focus it.
+        foreach (var task in opened.Keys)
+        {
+            if (inner.SelectedTab.Tag is TaskEntry selected && ReferenceEquals(selected, task))
+            {
+                var existing = opened[task];
+                if (!existing.IsDisposed && !existing.Visible) existing.Show();
+                return;
+            }
+        }
+        if (inner.SelectedTab.Tag is TaskEntry entry) OpenTask(entry, inner.SelectedTab);
+    }
+
+    private void OpenTask(TaskEntry task, TabPage page)
+    {
+        if (opened.TryGetValue(task, out var previous))
+        {
+            if (!previous.IsDisposed) { if (!previous.Visible) previous.Show(); return; }
+            opened.Remove(task);
+        }
+        if (task.RequiresGameData && !hasGameData())
+        {
+            page.Controls.Clear();
+            page.Controls.Add(new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
+                Text = "GameData 경로를 먼저 적용한 후 이 탭을 다시 선택하세요.", ForeColor = Color.FromArgb(140, 65, 20) });
+            return;
+        }
+        try
+        {
+            var view = task.CreateView();
+            view.TopLevel = false;
+            view.FormBorderStyle = FormBorderStyle.None;
+            view.Dock = DockStyle.Fill;
+            page.Controls.Clear();
+            page.Controls.Add(view);
+            opened.Add(task, view);
+            view.Show();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "진단 도구 초기화 오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private static bool IsSystemTask(string title) =>

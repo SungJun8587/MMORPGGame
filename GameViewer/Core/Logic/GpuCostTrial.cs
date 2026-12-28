@@ -6,7 +6,7 @@ namespace GameViewer.Core.Logic
     // Compare only comparable operations; a cold/failed GPU attempt is a cost too.
     public sealed class GpuCostTrial
     {
-        private int cpuSamples, gpuSamples;
+        private int cpuSamples, gpuSamples, severeGpuSamples;
         private double cpuSum, gpuSum;
         private long retryAt;
         private bool preferred;
@@ -27,10 +27,15 @@ namespace GameViewer.Core.Logic
             if (gpu)
             {
                 gpuSum += ms; ++gpuSamples;
-                if (gpuSamples >= GpuMin)
+                // RP92: abandon only an unambiguous losing trial early.
+                // A cold outlier on its own cannot trigger this shortcut.
+                if (cpuSamples >= CpuMin && ms >= 3 * Math.Max(.01, cpuSum / cpuSamples))
+                    ++severeGpuSamples;
+                bool earlyLoss = gpuSamples == 3 && severeGpuSamples == 3;
+                if (gpuSamples >= GpuMin || earlyLoss)
                 {
                     // The prefix is a synchronous transaction; require a margin.
-                    preferred = gpuSum / gpuSamples + .12 < cpuSum / Math.Max(1, cpuSamples) * .85;
+                    preferred = !earlyLoss && gpuSum / gpuSamples + .12 < cpuSum / Math.Max(1, cpuSamples) * .85;
                     if (!preferred)
                     {
                         losses = Math.Min(5, losses + 1);
@@ -45,7 +50,7 @@ namespace GameViewer.Core.Logic
             else if (cpuSamples < CpuMin && now >= retryAt) { cpuSum += ms; ++cpuSamples; }
         }
         public void Reset() { losses = 0; ResetSamples(); }
-        private void ResetSamples() { cpuSamples = gpuSamples = 0; cpuSum = gpuSum = 0; preferred = false; retryAt = 0; }
+        private void ResetSamples() { cpuSamples = gpuSamples = severeGpuSamples = 0; cpuSum = gpuSum = 0; preferred = false; retryAt = 0; }
         public string Report(long now) => FormattableString.Invariant(
             $"cpuN={cpuSamples},cpuMs={cpuSum/Math.Max(1,cpuSamples):F3},gpuN={gpuSamples},gpuMs={gpuSum/Math.Max(1,gpuSamples):F3},preferred={preferred},losses={losses},retryMs={Math.Max(0,retryAt-now)}");
     }

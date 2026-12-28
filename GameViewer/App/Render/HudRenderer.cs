@@ -59,7 +59,7 @@ namespace GameViewer.App.Render
             if (now < _hudProfileNextReport) return;
             double n = Math.Max(1, _hudProfileSamples);
             LandscapeDiagnostics.Write(FormattableString.Invariant(
-                $"UC08CD10 HUD-PROFILE samples={_hudProfileSamples} infoMs={_hudProfileMs[0]/n:F2} miniMapMs={_hudProfileMs[1]/n:F2} combatBarMs={_hudProfileMs[2]/n:F2} topBarMs={_hudProfileMs[3]/n:F2} logEffectsMs={_hudProfileMs[4]/n:F2} overlaysMs={_hudProfileMs[5]/n:F2} topFrameMs={_topBarProfileMs[0]/n:F2} expMs={_topBarProfileMs[1]/n:F2} petMs={_topBarProfileMs[2]/n:F2} coinSpawnMs={_topBarProfileMs[3]/n:F2} walletMs={_topBarProfileMs[4]/n:F2} powerMs={_topBarProfileMs[5]/n:F2} coinDrawMs={_topBarProfileMs[6]/n:F2} bottomHudMs={(_bottomHudProfileMs[0]+_bottomHudProfileMs[1]+_bottomHudProfileMs[2]+_bottomHudProfileMs[3]+_bottomHudProfileMs[4]+_bottomHudProfileMs[5])/n:F2} bottomFrameMs={_bottomHudProfileMs[0]/n:F2} selfBarMs={_bottomHudProfileMs[1]/n:F2} skillBarMs={_bottomHudProfileMs[2]/n:F2} potionsMs={_bottomHudProfileMs[3]/n:F2} autoButtonMs={_bottomHudProfileMs[4]/n:F2} slotDragMs={_bottomHudProfileMs[5]/n:F2}"));
+                $"UC08CD10 HUD-PROFILE samples={_hudProfileSamples} infoMs={_hudProfileMs[0]/n:F2} miniMapMs={_hudProfileMs[1]/n:F2} combatBarMs={_hudProfileMs[2]/n:F2} topBarMs={_hudProfileMs[3]/n:F2} logEffectsMs={_hudProfileMs[4]/n:F2} overlaysMs={_hudProfileMs[5]/n:F2} topFrameMs={_topBarProfileMs[0]/n:F2} expMs={_topBarProfileMs[1]/n:F2} petMs={_topBarProfileMs[2]/n:F2} coinSpawnMs={_topBarProfileMs[3]/n:F2} walletMs={_topBarProfileMs[4]/n:F2} powerMs={_topBarProfileMs[5]/n:F2} coinDrawMs={_topBarProfileMs[6]/n:F2} bottomHudMs={(_bottomHudProfileMs[0]+_bottomHudProfileMs[1]+_bottomHudProfileMs[2]+_bottomHudProfileMs[3]+_bottomHudProfileMs[4]+_bottomHudProfileMs[5])/n:F2} bottomFrameMs={_bottomHudProfileMs[0]/n:F2} selfBarMs={_bottomHudProfileMs[1]/n:F2} skillBarMs={_bottomHudProfileMs[2]/n:F2} potionsMs={_bottomHudProfileMs[3]/n:F2} autoButtonMs={_bottomHudProfileMs[4]/n:F2} slotDragMs={_bottomHudProfileMs[5]/n:F2} slotRectHits={_slotRectHits} slotRectChanges={_slotRectChanges}"));
             Array.Clear(_hudProfileMs, 0, _hudProfileMs.Length);
             Array.Clear(_topBarProfileMs, 0, _topBarProfileMs.Length);
             Array.Clear(_bottomHudProfileMs, 0, _bottomHudProfileMs.Length);
@@ -558,6 +558,7 @@ namespace GameViewer.App.Render
             return sg;
         }
 
+        private readonly PointF[] _orbWave = new PointF[13];
         private void DrawOrb(IGfx g, float cx, float cy, float r, float ratio, float ghost, Color top, Color bot, string tag, string value, bool danger, long now, float pending = 0f, float surge = 0f, float gainFrom = -1f)
         {
             if (surge > 0f && gainFrom < 0f) gainFrom = _orbBase[tag == "HP" ? 0 : 1];
@@ -595,13 +596,13 @@ namespace GameViewer.App.Render
                 RectangleF lr = new RectangleF(cx - ri, ly - 3f, ri * 2, bottom - ly + 3f);
                 using (LinearGradientBrush lb = GfxBrush.Linear(new RectangleF(lr.X, lr.Y, lr.Width, lr.Height + 1f), top, bot, 90f))
                     g.FillRectangle(lb, lr);
-                PointF[] wave = new PointF[13];
+                PointF[] wave = _orbWave;
                 float amp = 2.2f + 5.5f * surge;                                              // 마신 직후엔 물결이 크게 출렁인다
-                for (int i = 0; i < wave.Length; ++i)
-                    wave[i] = new PointF(cx - ri + ri * 2f * i / (wave.Length - 1), ly + (float)Math.Sin(now / (260.0 - 120.0 * surge) + i * 0.9) * amp);
                 // A restrained second reflection gives the liquid depth without changing its level.
                 if (ratio < 0.995f)
                 {
+                    for (int i = 0; i < wave.Length; ++i)
+                        wave[i] = new PointF(cx - ri + ri * 2f * i / (wave.Length - 1), ly + (float)Math.Sin(now / (260.0 - 120.0 * surge) + i * 0.9) * amp);
                     g.DrawLines(_res.Pen(65, 8, 20, 25, 3f), wave);
                     g.DrawLines(_res.Pen(165, 230, 255, 250, 1.2f), wave);
                 }
@@ -1715,15 +1716,32 @@ namespace GameViewer.App.Render
             return ia;
         }
         private const int SlotPad = 6;
-        private readonly Dictionary<string, Bitmap> _slotCache = new Dictionary<string, Bitmap>();
+        private readonly record struct SlotKey(int Index, uint Skill, string Name, string Sub, int Variant, float Size, bool HasFx, SkillFxStyle Style, int Color1, int Color2);
+        private readonly Dictionary<SlotKey, Bitmap> _slotCache = new();
+        private readonly Dictionary<int, (SlotKey Key, Bitmap Surface)> _activeSlotRects = new();
+        private long _slotRectHits, _slotRectChanges;
+        internal void ReleaseRenderCaches()
+        {
+            _activeSlotRects.Clear();
+            foreach (var image in _slotCache.Values) image.Dispose();
+            _slotCache.Clear();
+            _dock?.Dispose(); _dock = null;
+            _mini.Dispose();
+        }
 
         /// <summary>스킬 칸의 바뀌지 않는 층(배경 그라데이션, 아이콘, 이름 띠, 이름, 사거리 글자, 쿨다운 어둡게/사거리 밖 붉게)을 그린 비트맵.
         /// variant: 1 = 쿨다운 중, 2 = 사거리 밖. 칸 밖으로 나가는 글자를 위해 사방에 SlotPad 만큼 여백을 둔다.</summary>
         private Bitmap SlotLayer(int idx, SkillRow sk, SkillFxInfo fx, string name, string sub, int variant, float size)
         {
-            string key = idx + "|" + (sk != null ? sk.Id : 0u) + "|" + name + "|" + sub + "|" + variant + "|" + size;
+            var key = new SlotKey(idx, sk != null ? sk.Id : 0u, name, sub, variant, size, fx != null, fx?.Style ?? SkillFxStyle.Default, fx?.Color1 ?? 0, fx?.Color2 ?? 0);
+            // Each padded slot is a retained local dirty rectangle. Dynamic cooldown,
+            // flash and highlight remain in the normal painter after the static layer.
+            if (_activeSlotRects.TryGetValue(idx, out var active) && active.Key == key)
+            { ++_slotRectHits; return active.Surface; }
+            ++_slotRectChanges;
             Bitmap bmp;
-            if (_slotCache.TryGetValue(key, out bmp)) return bmp;
+            if (_slotCache.TryGetValue(key, out bmp))
+            { _activeSlotRects[idx] = (key, bmp); return bmp; }
             bool cooling = (variant & 1) != 0, outOfRange = (variant & 2) != 0;
             int n = (int)Math.Ceiling(size) + SlotPad * 2;
             bmp = new Bitmap(n, n, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
@@ -1764,8 +1782,9 @@ namespace GameViewer.App.Render
                 if (outOfRange) g.FillPath(_res.Brush(60, 230, 40, 30), p);
                 }
             }
-            if (_slotCache.Count > 160) { foreach (Bitmap old in _slotCache.Values) old.Dispose(); _slotCache.Clear(); }
+            if (_slotCache.Count >= 160) { _activeSlotRects.Clear(); foreach (Bitmap old in _slotCache.Values) old.Dispose(); _slotCache.Clear(); }
             _slotCache[key] = bmp;
+            _activeSlotRects[idx] = (key, bmp);
             return bmp;
         }
 

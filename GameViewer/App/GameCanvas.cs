@@ -238,7 +238,7 @@ namespace GameViewer.App
             string monsterSummary = $"Monster 3D {(Forest.MonsterGl.MonsterRenderMilliseconds-_perfMonsterRenderMs)/n:0.00} ms | refresh {(Forest.MonsterGl.MonsterRefreshes-_perfMonsterRefreshes)/(double)n:0.0}/frame | interval {Forest.MonsterGl.AdaptiveRefreshMilliseconds:0} ms";
             string monsterCacheSummary = $"Monster LOD hits {Forest.MonsterGl.IdleLodCacheHits-_perfMonsterIdleHits} | deferred {Forest.MonsterGl.BudgetDeferrals-_perfMonsterDeferrals} | idle reserve {Forest.MonsterGl.IdleReserveDeferrals-_perfMonsterReserve}";
             string bitmapPoolSummary = $"Bitmap pool {Forest.MonsterGl.BitmapPoolBytes/1048576.0:0.0} MiB | hits {Forest.MonsterGl.BitmapPoolHits} | misses {Forest.MonsterGl.BitmapPoolMisses} | drops {Forest.MonsterGl.BitmapPoolDrops}";
-            string asyncSummary = $"Async PBO submit {Forest.MonsterGl.AsyncReadbackSubmits-_perfAsyncSubmits} | complete {Forest.MonsterGl.AsyncReadbackCompletes-_perfAsyncCompletes} | fallback {Forest.MonsterGl.AsyncReadbackFallbacks-_perfAsyncFallbacks} | busy {Forest.MonsterGl.AsyncPboBusy-_perfAsyncBusy} | abandonedTotal {Forest.MonsterGl.AsyncReadbackAbandoned}";
+            string asyncSummary = $"Async PBO submit {Forest.MonsterGl.AsyncReadbackSubmits-_perfAsyncSubmits} | complete {Forest.MonsterGl.AsyncReadbackCompletes-_perfAsyncCompletes} | fallback {Forest.MonsterGl.AsyncReadbackFallbacks-_perfAsyncFallbacks} | busy {Forest.MonsterGl.AsyncPboBusy-_perfAsyncBusy} | abandonedTotal {Forest.MonsterGl.AsyncReadbackAbandoned} | contextChecksAvoidedTotal {Forest.MonsterGl.AsyncContextChecksAvoided}";
             string pboSummary = $"PBO {Forest.MonsterGl.AsyncPboBytes/1048576.0:0.0} MiB | alloc {Forest.MonsterGl.AsyncPboReallocations-_perfAsyncReallocs} | copy {(Forest.MonsterGl.AsyncCopyMilliseconds-_perfAsyncCopy)/n:0.00} ms/frame";
             if (_performanceHud)
             {
@@ -1239,8 +1239,7 @@ namespace GameViewer.App
             }
             // The zero-percent loader has already been presented. Open the world
             // presenter before the first expensive ground pass, not after it.
-            if (map != null && _session.State == SessionState.InZone && _session.World.Self != null &&
-                GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableGpuGroundRendering)
+            if (_session?.State == SessionState.InZone && _session.World.Self != null)
                 TryEnableGl();
             _gpuGroundFrame = null;
             long perfStart = Stopwatch.GetTimestamp();
@@ -1412,6 +1411,7 @@ namespace GameViewer.App
         private long _gpuRevealDeadline, _groundRevealAt;
         private int _gpuReadyStreak;
         private long _postRevealBoosts;
+        private long _groundRecoveryReplays, _groundRecoveryAccepted;
         private bool GameplayReady => _session != null && _session.State == SessionState.InZone && _session.World.Self != null && _worldFramePresented && (!MapZone || !GameViewer.Core.Config.EngineConfig.Current.Graphics.WaitForInitialGround || _groundShown);
         private Game.MapCore.MapFile _preparedMap;
         private long _groundWaitStarted;
@@ -1514,7 +1514,7 @@ namespace GameViewer.App
             if (!PerfLog || now - _gpuGroundReportAt < 5000) return;
             _gpuGroundReportAt = now;
             WritePerformanceLog(FormattableString.Invariant(
-                $"RQ04E4 GPU attempts={_gpuGroundAttempts} accepted={_gpuGroundAccepted} cooldown={_gpuGroundCooldown} errors={_gpuGroundErrors} warming={InitialGroundWarmup} exactPoseBitmapHits={Forest.MonsterGl.ExactPoseBitmapHits} directActor={Forest.MonsterGl.DirectActorComposites} actorGatePasses={_actorGatePasses} actorPixelRejected={_actorPixelRejected} actorCandidates={_actorCandidateCount} actorPoseRejected={_actorPolicyRejected} actorCallbacks={_actorCallbackCount} actorResolveRequests={Forest.MonsterGl.DirectActorResolveRequests} actorResolveRejected={Forest.MonsterGl.DirectActorResolveRejected} uiUnifiedGdi={_uiUnifiedDraws} directAvoidedBytes={Forest.MonsterGl.DirectActorReadbackBytesAvoided} actor3DEnabled={Forest.MonsterGl.Enabled} actor3DState={Forest.MonsterGl.RenderState} actor3DReady={Forest.MonsterGl.IsReady} pet3DReady={Forest.MonsterGl.PetReady} actorDirectUnavailable={!Forest.MonsterGl.DirectActorPresentationAvailable} directSnapshotCopies={Forest.MonsterGl.DirectSnapshotCopies} directSnapshotFaults={Forest.MonsterGl.DirectSnapshotFaults} postRevealBoosts={_postRevealBoosts} wglSwitches={GlContext.Switches} wglNoops={GlContext.NoopActivations} fenceSubmitted={Forest.SharedActorFence.Submitted} fenceCompleted={Forest.SharedActorFence.Completed} fenceAcquired={Forest.SharedActorFence.Acquired} fenceUnconsumed={Forest.SharedActorFence.Unconsumed} fenceRecovery={Forest.SharedActorFence.RecoveryFinishes} fenceUnavailable={Forest.SharedActorFence.Unavailable} fenceAcquireFailures={Forest.SharedActorFence.AcquireFailures} actorShared={Forest.MonsterGl.SharesZone(Forest.ZoneGl.ShareSource)} miniMapAttempts={_gpuMiniMapAttempts} miniMapAccepted={_gpuMiniMapAccepted} hudAttempts={_gpuHudAttempts} hudAccepted={_gpuHudAccepted} prefixAvoided={_gpuPrefixAvoided} composeCooldowns={_gpuCompositionCooldowns} avgAttemptMs={_gpuGroundAttemptMs / Math.Max(1L, _gpuGroundAttempts):F2} retryRemainingMs={Math.Max(0L, _gpuGroundRetryAt - now)} wait={_gpuGroundWaitReason} stalled={_gpuGroundStalledAttempts} last={_gpuGroundLastReport}"));
+                $"RQ04E4 GPU attempts={_gpuGroundAttempts} accepted={_gpuGroundAccepted} cooldown={_gpuGroundCooldown} errors={_gpuGroundErrors} warming={InitialGroundWarmup} exactPoseBitmapHits={Forest.MonsterGl.ExactPoseBitmapHits} directActor={Forest.MonsterGl.DirectActorComposites} actorGatePasses={_actorGatePasses} actorPixelRejected={_actorPixelRejected} actorCandidates={_actorCandidateCount} actorPoseRejected={_actorPolicyRejected} actorCallbacks={_actorCallbackCount} actorResolveRequests={Forest.MonsterGl.DirectActorResolveRequests} actorResolveRejected={Forest.MonsterGl.DirectActorResolveRejected} uiUnifiedGdi={_uiUnifiedDraws} directAvoidedBytes={Forest.MonsterGl.DirectActorReadbackBytesAvoided} actor3DEnabled={Forest.MonsterGl.Enabled} actor3DState={Forest.MonsterGl.RenderState} actor3DReady={Forest.MonsterGl.IsReady} pet3DReady={Forest.MonsterGl.PetReady} actorDirectUnavailable={!Forest.MonsterGl.DirectActorPresentationAvailable} directSnapshotCopies={Forest.MonsterGl.DirectSnapshotCopies} directSnapshotFaults={Forest.MonsterGl.DirectSnapshotFaults} postRevealBoosts={_postRevealBoosts} groundRecoveryReplays={_groundRecoveryReplays} groundRecoveryAccepted={_groundRecoveryAccepted} wglSwitches={GlContext.Switches} wglNoops={GlContext.NoopActivations} fenceSubmitted={Forest.SharedActorFence.Submitted} fenceCompleted={Forest.SharedActorFence.Completed} fenceAcquired={Forest.SharedActorFence.Acquired} fenceUnconsumed={Forest.SharedActorFence.Unconsumed} fenceRecovery={Forest.SharedActorFence.RecoveryFinishes} fenceUnavailable={Forest.SharedActorFence.Unavailable} fenceAcquireFailures={Forest.SharedActorFence.AcquireFailures} actorShared={Forest.MonsterGl.SharesZone(Forest.ZoneGl.ShareSource)} miniMapAttempts={_gpuMiniMapAttempts} miniMapAccepted={_gpuMiniMapAccepted} hudAttempts={_gpuHudAttempts} hudAccepted={_gpuHudAccepted} prefixAvoided={_gpuPrefixAvoided} composeCooldowns={_gpuCompositionCooldowns} avgAttemptMs={_gpuGroundAttemptMs / Math.Max(1L, _gpuGroundAttempts):F2} retryRemainingMs={Math.Max(0L, _gpuGroundRetryAt - now)} wait={_gpuGroundWaitReason} stalled={_gpuGroundStalledAttempts} last={_gpuGroundLastReport}"));
         }
 
         private bool TryLiveGround(MapScene map, ViewState view, bool first, Color clear, float dx, float dy)
@@ -1548,12 +1548,14 @@ namespace GameViewer.App
                 }
                 // The first interactive seconds may discover new mandatory chunks.
                 // Boost only the existing uploader, not the CPU hybrid raster budget.
-                bool boostUploads = _groundShown && _groundRevealAt != 0 && now - _groundRevealAt < 2000 &&
-                    _gpuGroundWaitReason == "textures-pending" && !_gpuGroundNeedsReset;
-                if (boostUploads) ++_postRevealBoosts;
+                bool boostUploads = GameViewer.Core.Logic.RenderWorkPolicy.GroundRecoveryWindow(
+                    _groundShown, now, _groundRevealAt);
                 bool ok = _gl.TryGround(map, view, first, dx, dy, out _gpuGroundFrame, out string report,
                     warming: InitialGroundWarmup, boostUploads: boostUploads);
-                 _gpuGroundLastReport = report;
+                if (ReadGpuGroundCounter(report, "recoveryBoostApplied") == 1) ++_postRevealBoosts;
+                if (ReadGpuGroundCounter(report, "recoveryReplay") == 1) ++_groundRecoveryReplays;
+                if (ReadGpuGroundCounter(report, "recoveryReplayAccepted") == 1) ++_groundRecoveryAccepted;
+                _gpuGroundLastReport = report;
                 if (ok)
                 {
                     _gpuGroundLastUploads = ReadGpuGroundCounter(report, "uploads");
@@ -3362,7 +3364,7 @@ namespace GameViewer.App
         {
             if (_gl != null || _glFailed || !Forest.ZoneGl.Enabled || _cfg.Renderer == "skia" || !IsHandleCreated) return;
             long glStart = Stopwatch.GetTimestamp();
-            if (PerfLog) WritePerformanceLog("UC08CD3 GL-INIT attempting");
+            if (PerfLog) WritePerformanceLog(FormattableString.Invariant($"UC08CD3 GL-INIT attempting phase={_phase} session={_session?.State} mapZone={MapZone} worldPresented={_worldFramePresented} groundShown={_groundShown} worldLoadElapsedMs={(_groundWaitStarted > 0 ? Math.Max(0L, Now - _groundWaitStarted) : 0L)}"));
             string err;
             Forest.ZoneGl z;
             try { z = Forest.ZoneGl.TryCreate(Handle, out err); }

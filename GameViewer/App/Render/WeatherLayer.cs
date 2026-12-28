@@ -53,7 +53,7 @@ namespace GameViewer.App.Render
         // IGfx backends, so keep using that factory on cache misses.
         private const int GradientSlots = 12;
         private readonly GradientEntry[] _gradients = new GradientEntry[GradientSlots];
-        private int _gradientNext;
+        private uint _gradientNext;
         private int _gradientHits, _gradientMisses;
 
         private sealed class GradientEntry
@@ -78,7 +78,7 @@ namespace GameViewer.App.Render
                 }
             }
             _gradientMisses++;
-            int slot = _gradientNext++ % GradientSlots;
+            int slot = (int)(_gradientNext++ % GradientSlots);
             _gradients[slot]?.Brush.Dispose();
             var brush = GfxBrush.Linear(bounds, first, second, horizontal ? 0f : 90f);
             _gradients[slot] = new GradientEntry
@@ -170,7 +170,7 @@ namespace GameViewer.App.Render
         private readonly OverlayCache _edgeOverlay = new OverlayCache();
         private long _overlayHits, _overlayBuilds;
 
-        private bool DrawCached(IGfx g, int w, int h, OverlayCache cache, object key, Action<IGfx> draw)
+        private bool DrawCached(IGfx g, int w, int h, OverlayCache cache, object key, Action<IGfx> draw, bool edgeOnly = false)
         {
             if (!(g is GdiGfx native) || g.CompositingMode != CompositingMode.SourceOver ||
                 (long)w * h * 4 > 16L * 1024 * 1024) return false;
@@ -196,7 +196,26 @@ namespace GameViewer.App.Render
                 { cache.Dispose(); return false; }
             }
             else ++_overlayHits;
-            native.Native.DrawImageUnscaled(cache.Image, 0, 0);
+            var graphics = native.Native;
+            if (edgeOnly)
+            {
+                // The center is completely transparent; preserve the original gradient
+                // geometry and include a two-pixel antialiasing guard.
+                int top = Math.Min(h, (int)Math.Ceiling(h * .2f) + 2);
+                int side = Math.Min(w, (int)Math.Ceiling(w * .14f) + 2);
+                var saved = graphics.Save();
+                try
+                {
+                    using var edges = new Region(new Rectangle(0, 0, w, top));
+                    edges.Union(new Rectangle(0, h - top, w, top));
+                    edges.Union(new Rectangle(0, 0, side, h));
+                    edges.Union(new Rectangle(w - side, 0, side, h));
+                    graphics.SetClip(edges, CombineMode.Intersect);
+                    graphics.DrawImageUnscaled(cache.Image, 0, 0);
+                }
+                finally { graphics.Restore(saved); }
+            }
+            else graphics.DrawImageUnscaled(cache.Image, 0, 0);
             return true;
         }
 
@@ -215,6 +234,12 @@ namespace GameViewer.App.Render
                 EveningBottom: evening > .01f ? A(36 * evening) : 0,
                 g.SmoothingMode, g.PixelOffsetMode);
             if ((key.NightTop | key.NightBottom | key.Moon | key.DawnTop | key.DawnBottom | key.MorningTop | key.MorningBottom | key.EveningTop | key.EveningBottom) == 0) return;
+            // RP98: one gradient is already a single native draw. Avoid a full-screen
+            // bitmap build and alpha composite for this common daytime case.
+            int layers = (state.Night > .01f ? 2 : 0) +
+                (spring && state.Dawn > .01f ? 1 : 0) +
+                (spring && state.Morning > .01f ? 1 : 0) + (evening > .01f ? 1 : 0);
+            if (layers == 1) { DrawTimeOfDay(g, w, h, state, spring); return; }
             if (!DrawCached(g, w, h, _timeOverlay, key, target => DrawTimeOfDay(target, w, h, state, spring)))
                 DrawTimeOfDay(g, w, h, state, spring);
         }
@@ -222,7 +247,7 @@ namespace GameViewer.App.Render
         private void DrawCachedEdge(IGfx g, int w, int h, Color tint, float alpha)
         {
             var key = (tint.ToArgb(), A(alpha), g.SmoothingMode, g.PixelOffsetMode);
-            if (!DrawCached(g, w, h, _edgeOverlay, key, target => DrawVignette(target, w, h, tint, alpha)))
+            if (!DrawCached(g, w, h, _edgeOverlay, key, target => DrawVignette(target, w, h, tint, alpha), edgeOnly: true))
                 DrawVignette(g, w, h, tint, alpha);
         }
 

@@ -73,12 +73,66 @@ internal sealed class ServerFleetDialog : Form
         Text = "JSON 서버 원격 배포·실행·상태"; Width = 1150; Height = 700;
         MinimumSize = new Size(850, 510); StartPosition = FormStartPosition.CenterParent;
         configPath.Text = Path.Combine(root, "GameTool", "Config", "ServerFleet.json");
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 92, AutoScroll = true,
-            Padding = new Padding(8), WrapContents = true };
-        bar.Controls.Add(new Label { Text = "서버 설정 JSON", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
-        bar.Controls.Add(configPath);
-        bar.Controls.Add(reload); bar.Controls.Add(redisMonitor); bar.Controls.Add(deploy); bar.Controls.Add(start); bar.Controls.Add(stop);
-        bar.Controls.Add(status); bar.Controls.Add(allStatus); bar.Controls.Add(startAll); bar.Controls.Add(stopAll); bar.Controls.Add(addServer); bar.Controls.Add(editServer); bar.Controls.Add(deleteServer); bar.Controls.Add(cancel);
+        // A compact, full-width command bar: one labeled row per operation family.
+        // Avoid GroupBox clipping and nested horizontal scrollbars.
+        var toolbar = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top, Height = 166, ColumnCount = 2, RowCount = 4,
+            BackColor = Color.FromArgb(247, 249, 252),
+            Padding = new Padding(12, 5, 12, 5),
+            Margin = Padding.Empty
+        };
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 144F));
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        for (int i = 0; i < 4; i++)
+            toolbar.RowStyles.Add(new RowStyle(SizeType.Percent, 25F));
+
+        void AddCommandRow(int index, string heading, params Button[] buttons)
+        {
+            var headingLabel = new Label
+            {
+                Text = heading, Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("맑은 고딕", 9F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(58, 74, 95),
+                Padding = new Padding(6, 0, 0, 0)
+            };
+            var commands = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false, AutoScroll = true,
+                Padding = new Padding(0, 3, 0, 2), Margin = Padding.Empty
+            };
+            foreach (var button in buttons)
+            {
+                button.AutoSize = true;
+                button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+                button.MinimumSize = new Size(0, 27);
+                button.Font = new Font("맑은 고딕", 9F);
+                button.Margin = new Padding(0, 0, 8, 0);
+                commands.Controls.Add(button);
+            }
+            toolbar.Controls.Add(headingLabel, 0, index);
+            toolbar.Controls.Add(commands, 1, index);
+        }
+
+        AddCommandRow(0, "설정 관리", reload, addServer, editServer, deleteServer);
+        AddCommandRow(1, "상태 및 모니터링", status, allStatus, redisMonitor);
+        AddCommandRow(2, "선택 서버 작업", deploy, start, stop);
+        AddCommandRow(3, "전체 서버 작업", startAll, stopAll, cancel);
+
+        var configRow = new Panel { Dock = DockStyle.Top, Height = 36,
+            BackColor = Color.FromArgb(247, 249, 252), Padding = new Padding(12, 4, 12, 4) };
+        // Match the command toolbar label column (144 px) and its text inset (6 px).
+        // The JSON path starts at the same x-coordinate as the command buttons.
+        var configLabel = new Label { Text = "서버 설정 JSON", Dock = DockStyle.Left,
+            Width = 144, TextAlign = ContentAlignment.MiddleLeft,
+            Font = new Font("맑은 고딕", 9F, FontStyle.Bold),
+            ForeColor = Color.FromArgb(58, 74, 95),
+            Padding = new Padding(6, 0, 0, 0) };
+        configPath.Dock = DockStyle.Fill;
+        configRow.Controls.Add(configPath);
+        configRow.Controls.Add(configLabel);
         var notice = new Label { Dock = DockStyle.Top, Height = 50, Padding = new Padding(10, 5, 10, 0),
             Text = "SSH 공개키 인증 필요. Windows는 관리자 권한, Linux는 systemd 사용자 서비스가 필요합니다. " +
                    "상태는 원격 예약 작업/프로세스 기준이며 서비스 준비 완료를 보장하지 않습니다." };
@@ -87,7 +141,7 @@ internal sealed class ServerFleetDialog : Form
         grid.Columns.Add("name", "서버"); grid.Columns.Add("os", "OS"); grid.Columns.Add("host", "호스트");
         grid.Columns.Add("exe", "실행 파일"); grid.Columns.Add("state", "상태");
         split.Panel1.Controls.Add(grid); split.Panel2.Controls.Add(log);
-        Controls.Add(split); Controls.Add(notice); Controls.Add(bar);
+        Controls.Add(split); Controls.Add(notice); Controls.Add(toolbar); Controls.Add(configRow);
         redisMonitor.Click += (_, _) => { using var dialog = new RedisHeartbeatMonitorDialog(root); dialog.ShowDialog(this); };
         reload.Click += (_, _) => LoadConfig();
         deploy.Click += async (_, _) => await RunSelectedAsync("deploy");

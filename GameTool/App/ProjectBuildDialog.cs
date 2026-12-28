@@ -5,6 +5,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -80,6 +81,10 @@ internal sealed class ProjectBuildDialog : Form
     {
         targets.Items.Clear();
         var directory = Path.Combine(root, area);
+        // Accept either the repository root or the selected project directory.
+        if (!Directory.Exists(directory) &&
+            string.Equals(Path.GetFileName(Path.TrimEndingDirectorySeparator(root)), area, StringComparison.OrdinalIgnoreCase))
+            directory = root;
         if (!Directory.Exists(directory))
         {
             status.Text = "대상 폴더가 없습니다: " + directory;
@@ -89,7 +94,9 @@ internal sealed class ProjectBuildDialog : Form
         try
         {
             // Only project and solution files within the selected area are listed.
-            var paths = Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+            // Check the root solution first. Recursive discovery may fail on inaccessible
+            // child directories, but the root solution must still be available.
+            var paths = EnumerateBuildTargets(directory)
                 .Where(p => p.EndsWith(".sln", StringComparison.OrdinalIgnoreCase)
                     || p.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase)
                     || p.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
@@ -100,14 +107,53 @@ internal sealed class ProjectBuildDialog : Form
                 .OrderBy(p => p.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
                 .ThenBy(p => p, StringComparer.OrdinalIgnoreCase).ToArray();
             foreach (var path in paths) targets.Items.Add(new Target(path));
+            if (targets.Items.Count == 0)
+            {
+                var expected = Path.Combine(directory, area + ".sln");
+                status.Text = File.Exists(expected)
+                    ? "솔루션이 존재하지만 검색 목록에 추가하지 못했습니다: " + expected
+                    : "빌드 대상 없음 (검색 경로: " + directory + ")";
+            }
             if (targets.Items.Count > 0) targets.SelectedIndex = 0;
             run.Enabled = targets.Items.Count > 0;
-            status.Text = "빌드 대상 " + targets.Items.Count + "개 발견";
+            if (targets.Items.Count > 0)
+                status.Text = "빌드 대상 " + targets.Items.Count + "개 발견 (" + directory + ")";
         }
         catch (Exception ex)
         {
             status.Text = "대상 검색 실패: " + ex.Message;
             run.Enabled = false;
+        }
+    }
+
+    private static IEnumerable<string> EnumerateBuildTargets(string directory)
+    {
+        var pending = new Stack<string>();
+        pending.Push(directory);
+        while (pending.Count > 0)
+        {
+            var current = pending.Pop();
+            string[] files;
+            try { files = Directory.GetFiles(current); }
+            catch (IOException) { continue; }
+            catch (UnauthorizedAccessException) { continue; }
+            foreach (var file in files)
+                if (file.EndsWith(".sln", StringComparison.OrdinalIgnoreCase) ||
+                    file.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase) ||
+                    file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+                    yield return file;
+            string[] children;
+            try { children = Directory.GetDirectories(current); }
+            catch (IOException) { continue; }
+            catch (UnauthorizedAccessException) { continue; }
+            foreach (var child in children)
+            {
+                var name = Path.GetFileName(child);
+                if (name.Equals("bin", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("obj", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals(".vs", StringComparison.OrdinalIgnoreCase)) continue;
+                pending.Push(child);
+            }
         }
     }
 
@@ -133,8 +179,13 @@ internal sealed class ProjectBuildDialog : Form
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
-                CreateNoWindow = true
+                CreateNoWindow = true,
+                StandardOutputEncoding = new UTF8Encoding(false),
+                StandardErrorEncoding = new UTF8Encoding(false)
             };
+            // Force the .NET CLI to emit UTF-8 rather than a legacy Windows code page.
+            info.Environment["DOTNET_CLI_UI_LANGUAGE"] = "ko-KR";
+            info.Environment["DOTNET_CLI_FORCE_UTF8_ENCODING"] = "1";
             info.ArgumentList.Add(command);
             info.ArgumentList.Add(path);
             info.ArgumentList.Add("--configuration");

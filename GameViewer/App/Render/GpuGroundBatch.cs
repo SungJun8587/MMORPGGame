@@ -43,7 +43,7 @@ namespace GameViewer.App.Render
         internal long Drawn { get; private set; }
         internal long Deferred { get; private set; }
 
-        internal string CacheReport => $"cacheBytes={cache.Bytes} hits={cache.Hits} misses={cache.Misses} uploads={cache.Uploads} evictions={cache.Evictions} deferrals={cache.Deferrals} pending={cache.Pending} cacheLimit={cache.Limit} protectedDeferrals={cache.ProtectedDeferrals} unsupportedDeferrals={cache.UnsupportedDeferrals} budgetDeferrals={cache.BudgetDeferrals} uploadFailures={cache.UploadFailures} drainMs={cache.LastUploadMs:F2} drainInspected={cache.LastDrainInspected} drainAttempted={cache.LastDrainAttempted} drainUploaded={cache.LastDrainUploaded} adaptiveUploads={cache.AdaptiveUploads} optionalRequests={cache.OptionalRequests} optionalResident={cache.OptionalResidentHits} optionalCold={cache.OptionalColdQueries} hybridDraws={recovery.Draws} hybridCacheHits={recovery.CacheHits} hybridFullHits={recovery.FullCacheHits} hybridUploadAvoided={recovery.UploadBytesAvoided} hybridBytes={recovery.Bytes} hybridRejects={recovery.Rejects} hybridMs={recovery.Milliseconds:F2} hybridFrameAttempts={recovery.FrameDraws} hybridCacheGpuBytes={recovery.AllocatedBytes} hybridHealth=[{recovery.HealthReport}] optionalUploads={cache.OptionalUploads} directionalRequests={cache.DirectionalRequests} directionalUploads={cache.DirectionalUploads} directionalPressureSkips={cache.DirectionalPressureSkips} supersededEvictions={cache.SupersededEvictions}";
+        internal string CacheReport => $"cacheBytes={cache.Bytes} hits={cache.Hits} misses={cache.Misses} uploads={cache.Uploads} evictions={cache.Evictions} deferrals={cache.Deferrals} pending={cache.Pending} cacheLimit={cache.Limit} protectedDeferrals={cache.ProtectedDeferrals} unsupportedDeferrals={cache.UnsupportedDeferrals} budgetDeferrals={cache.BudgetDeferrals} uploadFailures={cache.UploadFailures} drainMs={cache.LastUploadMs:F2} drainInspected={cache.LastDrainInspected} drainAttempted={cache.LastDrainAttempted} drainUploaded={cache.LastDrainUploaded} adaptiveUploads={cache.AdaptiveUploads} optionalRequests={cache.OptionalRequests} optionalResident={cache.OptionalResidentHits} optionalCold={cache.OptionalColdQueries} hybridDraws={recovery.Draws} hybridCacheHits={recovery.CacheHits} hybridFullHits={recovery.FullCacheHits} hybridUploadAvoided={recovery.UploadBytesAvoided} hybridBytes={recovery.Bytes} hybridRejects={recovery.Rejects} hybridMs={recovery.Milliseconds:F2} hybridFrameAttempts={recovery.FrameDraws} hybridCacheGpuBytes={recovery.AllocatedBytes} hybridHealth=[{recovery.HealthReport}] optionalUploads={cache.OptionalUploads} directionalRequests={cache.DirectionalRequests} directionalUploads={cache.DirectionalUploads} directionalPressureSkips={cache.DirectionalPressureSkips} supersededEvictions={cache.SupersededEvictions} speculativeEvictions={cache.SpeculativeEvictions}";
         internal GpuGroundBatch(long limitBytes = 256L * 1024 * 1024, long uploadBytes = 8L * 1024 * 1024, int maxUploads = 2, bool trackVersions = false)
         {
             domain = GpuTextureDomain.CaptureCurrent()
@@ -214,7 +214,11 @@ namespace GameViewer.App.Render
             cache.Remove(source);
         }
 
-        internal void End(bool warming = false)
+        internal int LastRequiredUploaded => cache.LastRequiredUploaded;
+        internal bool LastRequiredPending => cache.LastRequiredPending;
+        internal bool LastRequiredBoost => cache.LastRequiredBoost;
+
+        internal void End(bool warming = false, bool boostRequired = false, bool drainUploads = true)
         {
             Check();
             if (!active) return;
@@ -222,7 +226,7 @@ namespace GameViewer.App.Render
             {
                 batch.End();
                 Gl.BindTexture(Gl.TEXTURE_2D, 0);
-                cache.DrainUploads(warming);
+                if (drainUploads) cache.DrainUploads(warming, boostRequired);
             }
             finally { active = false; }
         }

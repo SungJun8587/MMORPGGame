@@ -227,7 +227,7 @@ namespace GameViewer.App.Render
         public long TextMetricMisses { get; private set; }
         public SizeF MeasureStableText(IGfx g, string text, Font font)
         {
-            if (!(g is GdiGfx gdi) || string.IsNullOrEmpty(text) || font == null ||
+            if (!TextCacheOn || !(g is GdiGfx gdi) || string.IsNullOrEmpty(text) || font == null ||
                 text.Length > 160 || !gdi.TryGetMetricState(out var state))
                 return g.MeasureString(text, font);
             var key = (font, text, state);

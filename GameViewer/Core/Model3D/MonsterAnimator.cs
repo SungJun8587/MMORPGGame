@@ -185,7 +185,8 @@ namespace GameViewer.Core.Model3D
             bool blending = since >= 0 && since < blend;
             // Reuse exact poses, including frozen walking phases during packet gaps.
             // Never reuse a blended pose or quantize animation time.
-            bool cacheable = !blending && (role == AnimRole.Death || role == AnimRole.Walk || role == AnimRole.Run || _clips[(int)role] == null);
+            // Every exact, unblended clip sample is deterministic, including idle and attack.
+            bool cacheable = !blending;
             RepeatedExactPose = false;
             if (cacheable && _cachedPalette != null && _cachedPalette.Length == palette.Length && _cachedRole == role && _cachedTime == t)
             {

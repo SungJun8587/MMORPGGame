@@ -27,6 +27,9 @@ namespace GameViewer.App.Forest
             public readonly int[] ULimb = new int[4]; public int UArm, ULift, ULiftZ; public bool Limbs;
             public Bitmap Bmp; public long Stamp = long.MinValue; public int Tier; public bool Hurt;
             public readonly float[] Inst = new float[32];
+            public readonly float[] Angles = new float[13];
+            public PetLook RenderedLook;
+            public PetLook MatrixLook; public bool MatrixValid;
         }
         private static readonly PetGpu Pet = new PetGpu();
         private static readonly object PetLoadGate = new object();
@@ -60,7 +63,9 @@ namespace GameViewer.App.Forest
                 int cell = (int)Math.Ceiling(MonsterCamera.CellWorld(PetView.Height) * ppu);
                 cell = Math.Max(MinCell, Math.Min(MaxCell, (cell + 15) & ~15));
                 if (Pet.Bmp != null && Pet.Bmp.Width == cell && Pet.Tier == tier && Pet.Hurt == hurt && now >= Pet.Stamp && now - Pet.Stamp < 16 && !look.Moving && !look.Rolling) return Pet.Bmp;
-                if (Pet.Bmp != null && Pet.Bmp.Width == cell && now == Pet.Stamp) return Pet.Bmp;      // 같은 프레임에 두 번 불리면 한 번만 그린다
+                if (Pet.Bmp != null && Pet.Bmp.Width == cell && Pet.Tier == tier && Pet.Hurt == hurt &&
+                    now >= Pet.Stamp && SamePetPose(look, Pet.RenderedLook))
+                { Pet.Stamp = now; return Pet.Bmp; }
 
                 if (Pet.Bmp != null && Pet.Bmp.Width != cell) { Release(Pet.Bmp); Pet.Bmp = null; }
                 if (tryDirect == null && Pet.Bmp == null) Pet.Bmp = Take(cell);
@@ -72,11 +77,17 @@ namespace GameViewer.App.Forest
                     DirectActorReadbackBytesAvoided += (long)cell * cell * 4;
                     return null;
                 }
-                Pet.Stamp = now; Pet.Tier = tier; Pet.Hurt = hurt;
+                Pet.Stamp = now; Pet.Tier = tier; Pet.Hurt = hurt; Pet.RenderedLook = look;
                 return Pet.Bmp;
             }
             catch (Exception ex) { Pet.State = PState.Failed; Fail("펫 그리기 실패", ex); return null; }
         }
+
+        // Exact render inputs only: world position and attack FX are drawn separately.
+        private static bool SamePetPose(PetLook a, PetLook b) =>
+            a.Yaw == b.Yaw && a.Pitch == b.Pitch && a.Roll == b.Roll && a.Squash == b.Squash && a.Hop == b.Hop &&
+            a.Nod == b.Nod && a.HeadYaw == b.HeadYaw && a.HeadTilt == b.HeadTilt &&
+            a.Quad == b.Quad && a.Waddle == b.Waddle && a.Gait == b.Gait;
 
         private static void LoadPetAsync()
         {
@@ -173,8 +184,13 @@ namespace GameViewer.App.Forest
             PandaTroop.Pose q = new PandaTroop.Pose();
             q.X = 0f; q.Z = 0f; q.Yaw = look.Yaw; q.Pitch = look.Pitch; q.Roll = look.Roll; q.Squash = look.Squash; q.Hop = look.Hop;
             q.Nod = look.Nod; q.HeadYaw = look.HeadYaw; q.HeadTilt = look.HeadTilt;
-            float[] ang = new float[13]; PetLimbs.Angles(look.Pitch, look.Quad, look.Waddle, look.Gait, ang); q.Limb = ang;
-            PandaTroop.Compose(Pet.Mesh, PetView.Height, q, 0f, Pet.Inst, 0);        // 몸 높이 = PetView.Height(월드 m). 숲 판다 크기(PlayHeight)와 따로 정한다
+            float[] ang = Pet.Angles;
+            if (!Pet.MatrixValid || !SamePetPose(look, Pet.MatrixLook))
+            {
+                PetLimbs.Angles(look.Pitch, look.Quad, look.Waddle, look.Gait, ang); q.Limb = ang;
+                PandaTroop.Compose(Pet.Mesh, PetView.Height, q, 0f, Pet.Inst, 0);
+                Pet.MatrixLook = look; Pet.MatrixValid = true;
+            }        // 몸 높이 = PetView.Height(월드 m). 숲 판다 크기(PlayHeight)와 따로 정한다
 
             MonsterCamera.Build(0f, PetView.Height, _petMvp, _petRot);
             float tr, tg, tb; PetView.TintOf(tier, out tr, out tg, out tb);
@@ -205,7 +221,7 @@ namespace GameViewer.App.Forest
                 ++_petGeneration;
             { try { Gl.DeleteVao(Pet.Vao); Gl.DeleteBuf(Pet.Vbo); Gl.DeleteBuf(Pet.LimbVbo); Gl.DeleteBuf(Pet.Ibo); Gl.DeleteTex(Pet.Tex); Gl.DeleteProgram(Pet.Prog); } catch { } }
             Pet.Vao = Pet.Vbo = Pet.LimbVbo = Pet.Ibo = Pet.Tex = Pet.Prog = 0;
-            Pet.Mesh = null; Pet.UploadStep = 0; Pet.Stamp = long.MinValue;
+            Pet.MatrixValid = false; Pet.Mesh = null; Pet.UploadStep = 0; Pet.Stamp = long.MinValue;
             Pet.Bmp = null; Pet.State = PState.Idle;
             }
         }
