@@ -26,6 +26,7 @@ internal class AssetManagerDialog : Form
     List<Asset> rows = new();
     int skipped;
     bool busy;
+    string? lastOutputFolder;
     public AssetManagerDialog(string gameData, bool imagesOnly=false, bool dashboard=false)
     {
         this.imagesOnly=imagesOnly;
@@ -36,7 +37,7 @@ internal class AssetManagerDialog : Form
         var bar=new FlowLayoutPanel { Dock=DockStyle.Top, Height=76 };
         var atlas=new Button { Text="Atlas 검사 / 등록", AutoSize=true };
         kind.Items.AddRange(new object[]{"전체","Image","Sprite","AtlasError","MissingImageCandidate","Duplicate","ImageError"}); kind.SelectedIndex=0;
-        bar.Controls.AddRange(new Control[]{scan,filter,kind,candidates,large,export,rehearsal,atlas});
+        bar.Controls.AddRange(new Control[]{scan,filter,kind,candidates,large,export,rehearsal,atlas,OutputFolderButton.Create(() => lastOutputFolder)});
         var split=new SplitContainer { Dock=DockStyle.Fill, Width=1100, SplitterDistance=780 };
         split.Panel1.Controls.Add(grid); split.Panel2.Controls.Add(imagePreview); split.Panel2.Controls.Add(imageInfo);
         Controls.Add(split);
@@ -129,7 +130,7 @@ internal class AssetManagerDialog : Form
     {
         using var d=new SaveFileDialog { Filter="JSON|*.json", FileName="asset.review.json" };
         if(d.ShowDialog(this)!=DialogResult.OK) return;
-        try { File.WriteAllText(d.FileName,JsonSerializer.Serialize(new { Root=root,Skipped=skipped,DeletionApproved=false,DynamicReferencesVerified=false, RgbaEstimateIncludesMipmaps=false,Rows=rows },new JsonSerializerOptions { WriteIndented=true })); }
+        try { File.WriteAllText(d.FileName,JsonSerializer.Serialize(new { Root=root,Skipped=skipped,DeletionApproved=false,DynamicReferencesVerified=false, RgbaEstimateIncludesMipmaps=false,Rows=rows },new JsonSerializerOptions { WriteIndented=true })); lastOutputFolder=Path.GetDirectoryName(Path.GetFullPath(d.FileName)); }
         catch(Exception ex) { status.Text=ex.Message; }
     }
     async Task Rehearse()
@@ -166,6 +167,7 @@ internal class AssetManagerDialog : Form
                 File.WriteAllText(Path.Combine(folder,"rehearsal.json"),JsonSerializer.Serialize(new { Assets=selected.Select(r=>new { Asset=r.Name,Sha256=r.Hash }),BackupVerified=true,DeletionApproved=false,SourceRemoved=false,DynamicReferencesVerified=false },new JsonSerializerOptions { WriteIndented=true }));
                 return folder;
             });
+            lastOutputFolder=output;
             status.Text="백업 사전 검증 완료 (원본 삭제 없음): "+output;
         } catch(Exception ex) { status.Text=ex.Message; }
         finally { SetBusy(false); }

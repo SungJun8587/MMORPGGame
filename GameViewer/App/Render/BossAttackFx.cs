@@ -9,6 +9,7 @@ using System;
 using System.Drawing;
 using GameViewer.Core;
 using GameViewer.Core.Logic;
+using GameViewer.Core.Data;
 using GameViewer.Core.World;
 using Core.Gfx;
 
@@ -21,6 +22,14 @@ namespace GameViewer.App.Render
         public BossAttackFx(Resources res, EffectRenderer fx) { _res = res; _fx = fx; }
 
         private static float H01(int a, int b) { return Noise.Hash01(a, b, 0x6Du); }
+        private readonly PointF[] _rock = new PointF[4];
+        private readonly PointF[] _tri = new PointF[3];
+        private static Color SkillColor(SkillFxInfo info, bool bright)
+        {
+            int rgb=info==null || info.Style==SkillFxStyle.Default ? (bright?0xFFE2AA:0xC78A56) : (bright?info.Color2:info.Color1);
+            return Color.FromArgb((rgb>>16)&255,(rgb>>8)&255,rgb&255);
+        }
+        private Pen Edge(Color c,float a,float width) => _res.Pen(Resources.Clamp((int)a)&~15,c.R,c.G,c.B,Math.Clamp(MathF.Round(width*2f)*0.5f,1f,8f));
 
         // ------------------------------------------------------------------ 기 모으기
 
@@ -34,7 +43,8 @@ namespace GameViewer.App.Render
             float hw = v.Px(look.HalfW), bh = v.Px(look.H), cy = sy - bh * 0.42f;
             float rr = hw * (2.6f - 1.5f * lv);                                   // 조여 드는 바닥 고리
             g.DrawEllipse(_res.Pen((int)(60 + 150 * lv), accent.R, accent.G, accent.B, 2f + 2f * lv), bx - rr, sy - rr * 0.36f, rr * 2f, rr * 0.72f);
-            int n = 14;
+            int n = v.Settings.Quality == GfxQuality.Low ? 8 : 14;
+            int phaseMarks=CombatVisualPolicy.PhaseAccents(CombatVisualPolicy.BossPhase(e.BossPhase));
             for (int i = 0; i < n; ++i)                                           // 몸으로 빨려 드는 빛줄기
             {
                 float ph = (p * 2.2f + H01(i, 1) + i / (float)n) % 1f;            // 0 바깥 -> 1 몸
@@ -46,6 +56,12 @@ namespace GameViewer.App.Render
                 g.FillEllipse(_res.Brush(Resources.Clamp(al), accent.R, accent.G, accent.B), x1 - 2f, y1 - 2f, 4f, 4f);
             }
             _fx.Glow(g, accent, bx, cy, hw * (1.1f + 0.7f * lv), bh * 0.55f, 0.15f + 0.55f * lv);
+            if (phaseMarks>0 && v.Settings.Quality!=GfxQuality.Low)
+            {
+                float pr=hw*(0.8f+0.35f*lv);
+                for(int i=0;i<phaseMarks;++i)
+                    g.DrawArc(Edge(accent,150f*lv,2f),bx-pr,cy-pr*0.55f,pr*2f,pr*1.1f,i*120f-p*220f,36f);
+            }
             float fl = BossFx.ChargeFlash(p);
             if (fl > 0f) _fx.Glow(g, Color.FromArgb(255, 255, 240, 220), bx, cy, hw * (1.6f + 0.6f * fl), bh * 0.7f, 0.25f + 0.6f * fl);
         }
@@ -64,8 +80,16 @@ namespace GameViewer.App.Render
                 float c = (float)Math.Cos(ang), sn = (float)Math.Sin(ang);
                 float cx = sx + c * r * k, cy = sy + sn * ry * k;
                 float dx = -c, dy = -sn * 0.8f, nx = -dy, ny = dx, s = Math.Max(5f, r * 0.045f);
-                PointF[] tri = { new PointF(cx + dx * s, cy + dy * s), new PointF(cx - dx * s * 0.2f + nx * s * 0.8f, cy - dy * s * 0.2f + ny * s * 0.8f), new PointF(cx - dx * s * 0.2f - nx * s * 0.8f, cy - dy * s * 0.2f - ny * s * 0.8f) };
-                g.FillPolygon(_res.Brush((int)(120 + 90 * p), 255, 120, 70), tri);
+                _tri[0]=new PointF(cx+dx*s,cy+dy*s);
+                _tri[1]=new PointF(cx-dx*s*0.2f+nx*s*0.8f,cy-dy*s*0.2f+ny*s*0.8f);
+                _tri[2]=new PointF(cx-dx*s*0.2f-nx*s*0.8f,cy-dy*s*0.2f-ny*s*0.8f);
+                g.FillPolygon(_res.Brush((int)(120 + 90 * p), 255, 120, 70), _tri);
+            }
+            // Inward countdown marks are inside the original area, never a new hazard boundary.
+            if (p>0.05f && v.Settings.Quality!=GfxQuality.Low && r>=24f)
+            {
+                float ir=r*0.9f;
+                g.DrawArc(Edge(Color.FromArgb(255,220,150),210f,2f),sx-ir,sy-ir*0.8f,ir*2f,ir*1.6f,-90f,Math.Min(359.5f,360f*p));
             }
             if (selfIn)                                                           // 내가 범위 안: 영웅 둘레 경고
             {
@@ -82,40 +106,53 @@ namespace GameViewer.App.Render
         // ------------------------------------------------------------------ 착탄
 
         /// <summary>바닥: 겹 충격파와 바깥으로 달리는 방사 줄무늬.</summary>
-        public void ImpactGround(IGfx g, ViewEffect fx, ViewState v, long now, float sx, float sy)
+        public void ImpactGround(IGfx g, ViewEffect fx, ViewState v, long now, float sx, float sy, SkillFxInfo info = null)
         {
             float p = fx.Progress(now), R = v.Px(fx.Radius);
+            if (!float.IsFinite(R) || R<=0f || sx+R*1.5f<0 || sx-R*1.5f>v.Width || sy+R*1.5f<0 || sy-R*1.5f>v.Height) return;
+            Color core=SkillColor(info,true), edge=SkillColor(info,false);
+            // Phase marks stay INSIDE the real radius. They are not additional hazard boundaries.
+            int phaseMarks=CombatVisualPolicy.PhaseAccents(fx.BossPhaseAtRelease);
+            if(phaseMarks>0 && v.Settings.Quality!=GfxQuality.Low && p<0.65f)
+            {
+                float rr=R*(0.55f+0.22f*AttackPose.EaseOut(p/0.65f));
+                for(int i=0;i<phaseMarks;++i)
+                    g.DrawArc(Edge(edge,165f*(1f-p/0.65f),1.5f),sx-rr,sy-rr*0.8f,rr*2f,rr*1.6f,i*120f+p*180f,30f);
+            }
             for (int i = 0; i < 2; ++i)
             {
                 float pp = Math.Max(0f, Math.Min(1f, p * 1.7f - i * 0.2f));
                 if (pp <= 0f || pp >= 1f) continue;
                 float e = 1f - (1f - pp) * (1f - pp), rr = R * (0.12f + 1.0f * e);
-                g.DrawEllipse(_res.Pen((int)(230 * (1f - pp)), 255, 226, 170, 6f * (1f - pp) + 1.5f), sx - rr, sy - rr * 0.8f, rr * 2f, rr * 1.6f);
+                g.DrawEllipse(Edge(i==0?core:edge,230*(1f-pp),6f*(1f-pp)+1.5f), sx - rr, sy - rr * 0.8f, rr * 2f, rr * 1.6f);
             }
             if (p < 0.55f)
             {
                 float q = p / 0.55f, e = 1f - (1f - q) * (1f - q);
-                int n = 18;
+                int n = v.Settings.Quality == GfxQuality.Low ? 9 : 18;
                 for (int i = 0; i < n; ++i)
                 {
                     double ang = i * Math.PI * 2 / n + H01(i, (int)(fx.StartMs & 0x3FF)) * 0.3;
                     float r0 = R * (0.15f + 0.8f * e), r1 = r0 + R * (0.25f * (1f - q) + 0.06f);
                     float c = (float)Math.Cos(ang), s = (float)Math.Sin(ang) * 0.8f;
-                    g.DrawLine(_res.Pen((int)(200 * (1f - q)), 255, 236, 200, 2.2f * (1f - q) + 1f), sx + c * r0, sy + s * r0, sx + c * r1, sy + s * r1);
+                    g.DrawLine(Edge(core,200*(1f-q),2.2f*(1f-q)+1f), sx + c * r0, sy + s * r0, sx + c * r1, sy + s * r1);
                 }
             }
         }
 
         /// <summary>공중: 중심 섬광과 위로 튀었다 떨어지는 파편.</summary>
-        public void ImpactAir(IGfx g, ViewEffect fx, ViewState v, float p, float sx, float sy)
+        public void ImpactAir(IGfx g, ViewEffect fx, ViewState v, float p, float sx, float sy, SkillFxInfo info = null)
         {
             float R = v.Px(fx.Radius);
+            if (!float.IsFinite(R) || R<=0f || sx+R*1.6f<0 || sx-R*1.6f>v.Width || sy+R*2f<0 || sy-R*2f>v.Height+200) return;
+            Color core=SkillColor(info,true), edge=SkillColor(info,false);
+            SkillFxStyle style=info?.Style ?? SkillFxStyle.Default;
             if (p < 0.14f)
             {
                 float k = 1f - p / 0.14f;
-                _fx.Glow(g, Color.FromArgb(255, 255, 244, 220), sx, sy - R * 0.1f, R * (0.45f + 0.5f * (1f - k)), R * 0.4f, 0.4f + 0.6f * k);
+                _fx.Glow(g, core, sx, sy - R * 0.1f, R * (0.45f + 0.5f * (1f - k)), R * 0.4f, 0.4f + 0.6f * k);
             }
-            int n = 12;
+            int n = v.Settings.Quality == GfxQuality.Low ? 6 : 12+CombatVisualPolicy.PhaseAccents(fx.BossPhaseAtRelease);
             for (int i = 0; i < n; ++i)
             {
                 float ang = H01(i, 5 + (int)(fx.StartMs & 0xFF)) * 6.2832f, sp = 0.45f + 0.55f * H01(i, 9), big = 0.6f + 0.8f * H01(i, 13);
@@ -124,9 +161,29 @@ namespace GameViewer.App.Render
                 float y = by - (float)Math.Sin(Math.PI * Math.Min(1f, p * 1.15f)) * v.Px(2.6f) * sp;      // 포물선으로 솟았다 떨어진다
                 float sz = Math.Max(2f, v.Px(0.16f) * big);
                 int al = Resources.Clamp((int)(235 * (1f - p * p)));
-                PointF[] rock = { new PointF(x - sz, y), new PointF(x - sz * 0.2f, y - sz), new PointF(x + sz, y - sz * 0.3f), new PointF(x + sz * 0.4f, y + sz * 0.8f) };
-                g.FillPolygon(_res.Brush(al, 92, 76, 62), rock);
-                g.DrawPolygon(_res.Pen(al, 30, 24, 20, 1f), rock);
+                if (style==SkillFxStyle.Poison)
+                {
+                    // Venom droplets rise and shrink, rather than stone fragments.
+                    float rr=sz*(1.3f-0.55f*p), yy=y-v.Px(p*0.65f);
+                    g.FillEllipse(_res.Brush(al/2,edge.R,edge.G,edge.B),x-rr,yy-rr,rr*2,rr*2);
+                    g.DrawEllipse(Edge(core,al*0.75f,1.5f),x-rr,yy-rr,rr*2,rr*2);
+                }
+                else if (style==SkillFxStyle.Roar || style==SkillFxStyle.Nova)
+                {
+                    // Sonic/arcane pressure folds: narrow tangential wavelets.
+                    float nx=-MathF.Sin(ang),ny=MathF.Cos(ang)*0.65f;
+                    g.DrawLine(Edge(core,al,2f),x-nx*sz*2,y-ny*sz*2,x+nx*sz*2,y+ny*sz*2);
+                    g.DrawLine(Edge(edge,al*0.6f,3f),x-nx*sz,y-ny*sz,x+nx*sz,y+ny*sz);
+                }
+                else
+                {
+                    // Keep rock silhouette for quake; hot skills use luminous molten shards.
+                    _rock[0]=new PointF(x-sz,y); _rock[1]=new PointF(x-sz*0.2f,y-sz);
+                    _rock[2]=new PointF(x+sz,y-sz*0.3f); _rock[3]=new PointF(x+sz*0.4f,y+sz*0.8f);
+                    Color fill=style==SkillFxStyle.Blast || style==SkillFxStyle.Fireball ? edge : Color.FromArgb(92,76,62);
+                    g.FillPolygon(_res.Brush(al,fill.R,fill.G,fill.B),_rock);
+                    g.DrawPolygon(Edge(style==SkillFxStyle.Quake ? Color.FromArgb(30,24,20) : core,al,1f),_rock);
+                }
             }
         }
     }

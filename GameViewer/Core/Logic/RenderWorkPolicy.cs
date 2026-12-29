@@ -37,6 +37,11 @@ namespace GameViewer.Core.Logic
             enabled && compatible && sameCell && now >= submitted && submitted >= displayed &&
             now >= displayed && (ulong)now - (ulong)displayed < (ulong)Math.Clamp(maximumAgeMs, 1, 250);
 
+        public static bool AcceptCompletedIdleReadback(bool compatible, bool sameCell, long now,
+            long submitted, long displayed, bool enabled, int maximumAgeMs = 250) =>
+            enabled && compatible && sameCell && now >= submitted && submitted >= displayed &&
+            (ulong)now - (ulong)submitted < (ulong)Math.Clamp(maximumAgeMs, 1, 250);
+
         public static int ReadbackRowOffset(int cell, int y) =>
             checked((cell - 1 - y) * cell * 4);
 
@@ -146,7 +151,8 @@ namespace GameViewer.Core.Logic
             (ulong)now - (ulong)displayed < (ulong)Math.Clamp(maxAge, 1, 250);
 
         public static double NextFrameDeadline(double prior, double now, double period) =>
-            now - prior >= period ? now + period : Math.Max(prior + period, now + period * .85);
+            !double.IsFinite(prior) || now - prior >= period ? now + period :
+            Math.Max(prior + period, now + period * .95);
 
         public static int GroundRetryMs(bool hidden, bool progressed, int stalled)
         {

@@ -16,7 +16,7 @@ internal sealed class ViewerLaunchDialog : Form
     string baseline = "";
     Process? client;
     readonly Button launch = new() { Text = "Release 실행", AutoSize = true };
-    public ViewerLaunchDialog(string data, string? selectedMap)
+    public ViewerLaunchDialog(string data, string? selectedMap, string? repositoryRoot = null)
     {
         map = selectedMap;
         Text = "GameViewer Release / 변경 감지"; Width = 850; Height = 350;
@@ -40,7 +40,16 @@ internal sealed class ViewerLaunchDialog : Form
         timer.Tick += (_, _) => RefreshState();
         try
         {
-            if (Directory.Exists(data))
+            if (repositoryRoot != null)
+            {
+                var settings = ProjectHealthSettingsLoader.Load(repositoryRoot);
+                string project = settings.GetTargetDirectory(settings.GetTarget("GameViewer"));
+                string[] candidates = { Path.Combine(project, "App", "bin", "Release"), Path.Combine(project, "bin", "Release") };
+                executable.Text = candidates.Where(Directory.Exists)
+                    .SelectMany(folder => Directory.EnumerateFiles(folder, "GameViewer.App.exe", SearchOption.AllDirectories))
+                    .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault() ?? "";
+            }
+            else if (Directory.Exists(data))
                 for (DirectoryInfo? d = new DirectoryInfo(data); d != null; d = d.Parent)
                 {
                     var release = Path.Combine(d.FullName, "GameViewer", "App", "bin", "Release");

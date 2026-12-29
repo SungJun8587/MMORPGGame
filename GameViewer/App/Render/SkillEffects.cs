@@ -19,6 +19,7 @@ namespace GameViewer.App.Render
         private readonly Resources _res;
         private readonly EffectRenderer _fx;
         private const float TwoPi = 6.2831853f;
+        private readonly PointF[] _triangle=new PointF[3], _quad=new PointF[4], _fan=new PointF[18];
 
         public SkillEffects(Resources res, EffectRenderer fx) { _res = res; _fx = fx; }
 
@@ -39,6 +40,17 @@ namespace GameViewer.App.Render
             if (r >= 18f && k >= 0.35f)
                 _fx.Glow(g, c, cx, cy, r * 1.25f, r * 1.25f, k * 0.28f);
             _fx.Glow(g, c, cx, cy, r, r, k * 0.85f);
+        }
+
+        // Match the existing Glow() alpha quantization. Keep its broad halo on CPU;
+        // only the bounded decorative core is eligible for the optional air batch.
+        private void AirMote(IGfx g,int rgb,float cx,float cy,float r,float k)
+        {
+            if(r<1f || k<=0f) return;
+            Color c=Color.FromArgb(255,(rgb>>16)&255,(rgb>>8)&255,rgb&255);
+            if(r>=18f && k>=0.35f)
+            { Glow(g,rgb,cx,cy,r,k); return; }
+            _fx.AirGlow(g,c,cx,cy,r,r,k*0.85f);
         }
 
         /// <summary>네 갈래 반짝이.</summary>
@@ -232,7 +244,9 @@ namespace GameViewer.App.Render
                             float a = (k - 3) * 0.32f + (Rn(fx, k) - 0.5f) * 0.2f;
                             float len = v.Px(1.4f + 2.2f * Rn(fx, k + 20)) * (float)Math.Sin(Math.PI * Clamp01(q));
                             float bx = sx + (float)Math.Sin(a) * R * 0.55f, by = sy - v.Px(0.2f);
-                            g.FillPolygon(Br(Mix(c1, c2, Rn(fx, k + 40) * 0.6f), (int)(200 * (1f - q))), new PointF[] { new PointF(bx - v.Px(0.35f), by), new PointF(bx + v.Px(0.35f), by), new PointF(bx + (float)Math.Sin(a) * v.Px(0.3f), by - len) });
+                            _triangle[0]=new PointF(bx-v.Px(0.35f),by); _triangle[1]=new PointF(bx+v.Px(0.35f),by);
+                            _triangle[2]=new PointF(bx+(float)Math.Sin(a)*v.Px(0.3f),by-len);
+                            g.FillPolygon(Br(Mix(c1,c2,Rn(fx,k+40)*0.6f),(int)(200*(1f-q))),_triangle);
                         }
                     }
                     for (int k = 0; k < 6; ++k)
@@ -248,7 +262,7 @@ namespace GameViewer.App.Render
                         float a = Rn(fx, k + 100) * TwoPi, spd = (0.5f + Rn(fx, k + 130)) * R * 1.1f, up = v.Px(2.6f + 3.2f * Rn(fx, k + 160));
                         float t = p;
                         float px = sx + (float)Math.Cos(a) * spd * t, py = sy + (float)Math.Sin(a) * spd * t * 0.5f - up * t + v.Px(5f) * t * t;
-                        Glow(g, Mix(c1, c2, Rn(fx, k + 190)), px, py, v.Px(0.16f) * (1.2f - p), 0.95f * fade);
+                        AirMote(g, Mix(c1, c2, Rn(fx, k + 190)), px, py, v.Px(0.16f) * (1.2f - p), 0.95f * fade);
                     }
                     return true;
                 }
@@ -262,7 +276,10 @@ namespace GameViewer.App.Render
                         float t = p, up = v.Px(2.2f + 2.6f * Rn(fx, k + 40));
                         float px = sx + (float)Math.Cos(a) * d, py = sy + (float)Math.Sin(a) * d * 0.7f - 4f * up * t * (1f - t);
                         float s = v.Px(0.18f + 0.18f * Rn(fx, k + 60)), rot = p * 8f + k;
-                        PointF[] poly = { new PointF(px + (float)Math.Cos(rot) * s, py + (float)Math.Sin(rot) * s), new PointF(px + (float)Math.Cos(rot + 2.1f) * s, py + (float)Math.Sin(rot + 2.1f) * s), new PointF(px + (float)Math.Cos(rot + 4.2f) * s * 0.8f, py + (float)Math.Sin(rot + 4.2f) * s * 0.8f) };
+                        PointF[] poly=_triangle;
+                        poly[0]=new PointF(px+(float)Math.Cos(rot)*s,py+(float)Math.Sin(rot)*s);
+                        poly[1]=new PointF(px+(float)Math.Cos(rot+2.1f)*s,py+(float)Math.Sin(rot+2.1f)*s);
+                        poly[2]=new PointF(px+(float)Math.Cos(rot+4.2f)*s*0.8f,py+(float)Math.Sin(rot+4.2f)*s*0.8f);
                         Bitmap sh = FxSprites.Shard(k);
                         if (sh != null) FxSprites.DrawA(g, sh, px, py, s * 3.2f, rot * 57.29578f, p < 0.8f ? 1f : (1f - p) / 0.2f);
                         else
@@ -377,7 +394,8 @@ namespace GameViewer.App.Render
             float p = fx.Progress(now);
             Entity c = w.Find(fx.EntityId);
             float cx = fx.X, cy = fx.Y;
-            if (c != null) c.PosAt(now, out cx, out cy);
+            if (fx.HasAttackOrigin) { cx = fx.AttackOriginX; cy = fx.AttackOriginY; }
+            else if (c != null) c.PosAt(now, out cx, out cy);
             float tx = fx.X, ty = fx.Y;
             if (fx.Value > 0 && fx.X2 > 0f) { DrawFan(g, info, fx, v, p, cx, cy, tx, ty); return true; }        // 부채꼴
             if (fx.Value > 0) { DrawBeam(g, info, fx, v, p, cx, cy, tx, ty); return true; }                  // 직선
@@ -400,7 +418,8 @@ namespace GameViewer.App.Render
             if (fx.Radius <= 0f) return false;
             Entity c = w.Find(fx.EntityId);
             float cx = fx.X, cy = fx.Y;
-            if (c != null) c.PosAt(now, out cx, out cy);
+            if (fx.HasAttackOrigin) { cx = fx.AttackOriginX; cy = fx.AttackOriginY; }
+            else if (c != null) c.PosAt(now, out cx, out cy);
             switch (info.Style)
             {
                 case SkillFxStyle.Whirl: case SkillFxStyle.Roar: case SkillFxStyle.Nova:
@@ -429,7 +448,7 @@ namespace GameViewer.App.Render
             for (int k = 0; k < 4; ++k)
             {
                 float rr = R * grow * (1f - k * 0.16f);
-                PointF[] pts = new PointF[N + 2];
+                PointF[] pts = _fan;
                 pts[0] = Polar(v, cx, cy, ang, 0f, lift);
                 for (int i = 0; i <= N; ++i) pts[i + 1] = Polar(v, cx, cy, ang - half + 2f * half * i / N, rr, lift);
                 g.FillPolygon(Br(Mix(c1, c2, k / 3f), (int)((50 + 34 * k) * fade)), pts);
@@ -479,7 +498,7 @@ namespace GameViewer.App.Render
                 float d = R * reach * Rn(fx, k);
                 float off = (Rn(fx, k + 20) - 0.5f) * W * 1.6f;
                 float px = v.ToScreenX(cx + (float)Math.Cos(ang) * d - (float)Math.Sin(ang) * off), py = v.ToScreenY(cy + (float)Math.Sin(ang) * d + (float)Math.Cos(ang) * off) - lift - v.Px(0.6f * p * Rn(fx, k + 40));
-                Glow(g, Mix(c1, c2, Rn(fx, k + 60)), px, py, v.Px(0.16f), 0.9f * fade);
+                AirMote(g, Mix(c1, c2, Rn(fx, k + 60)), px, py, v.Px(0.16f), 0.9f * fade);
             }
             Star(g, 0xFFFFFF, (int)(240 * fade), b.X, b.Y, v.Px(0.9f) * (0.4f + 0.6f * reach), p * 5f, 2f);
             if (info.Style == SkillFxStyle.Lance)
@@ -490,7 +509,9 @@ namespace GameViewer.App.Render
                 {
                     ux /= ul; uy /= ul;
                     float nx = -uy, ny = ux, hw = Math.Max(5f, wpx * 0.5f), hl = v.Px(1.3f);
-                    g.FillPolygon(Br(c2, (int)(235 * fade)), new PointF[] { new PointF(b.X + ux * hl, b.Y + uy * hl), new PointF(b.X + nx * hw, b.Y + ny * hw), new PointF(b.X - ux * hl * 0.5f, b.Y - uy * hl * 0.5f), new PointF(b.X - nx * hw, b.Y - ny * hw) });
+                    _quad[0]=new PointF(b.X+ux*hl,b.Y+uy*hl); _quad[1]=new PointF(b.X+nx*hw,b.Y+ny*hw);
+                    _quad[2]=new PointF(b.X-ux*hl*0.5f,b.Y-uy*hl*0.5f); _quad[3]=new PointF(b.X-nx*hw,b.Y-ny*hw);
+                    g.FillPolygon(Br(c2,(int)(235*fade)),_quad);
                     // 사거리를 따라 달리는 충격 고리 세 개
                     for (int k = 0; k < 3; ++k)
                     {
@@ -612,12 +633,18 @@ namespace GameViewer.App.Render
                     float tk = Math.Max(0f, t - k * 0.035f);
                     float kx = v.ToScreenX(fx.X + (ex - fx.X) * tk) + (Noise.Hash01(k, (int)(now / 40), 7) - 0.5f) * v.Px(0.35f);
                     float ky = v.ToScreenY(fx.Y + (ey - fx.Y) * tk) - h + (Noise.Hash01(k, (int)(now / 40), 8) - 0.5f) * v.Px(0.35f);
-                    Glow(g, c1, kx, ky, v.Px(0.17f), 0.8f * (1f - k * 0.16f));
+                    AirMote(g, c1, kx, ky, v.Px(0.17f), 0.8f * (1f - k * 0.16f));
                 }
                 Glow(g, c2, px, py, v.Px(0.8f), 0.95f);
                 Bitmap ab = FxSprites.Arrow();
                 if (ab != null) FxSprites.Draw(g, ab, px - ux * v.Px(0.45f), py - uy * v.Px(0.45f), v.Px(2.0f), (float)(Math.Atan2(uy, ux) * 180.0 / Math.PI));
-                else g.FillPolygon(Br(0xFFFFFF, 255), new PointF[] { new PointF(px + ux * 7, py + uy * 7), new PointF(px - uy * 3.5f - ux * 3, py + ux * 3.5f - uy * 3), new PointF(px + uy * 3.5f - ux * 3, py - ux * 3.5f - uy * 3) });
+                else
+                {
+                    _triangle[0]=new PointF(px+ux*7,py+uy*7);
+                    _triangle[1]=new PointF(px-uy*3.5f-ux*3,py+ux*3.5f-uy*3);
+                    _triangle[2]=new PointF(px+uy*3.5f-ux*3,py-ux*3.5f-uy*3);
+                    g.FillPolygon(Br(0xFFFFFF,255),_triangle);
+                }
                 return true;
             }
             float r = v.Px(0.55f) * (0.92f + 0.12f * (float)Math.Sin(now / 55.0));
@@ -627,7 +654,7 @@ namespace GameViewer.App.Render
                 float kx = v.ToScreenX(fx.X + (ex - fx.X) * tk) + (Noise.Hash01(k, (int)(now / 45), 5) - 0.5f) * r * 0.9f;
                 float ky = v.ToScreenY(fx.Y + (ey - fx.Y) * tk) - h + (Noise.Hash01(k, (int)(now / 45), 6) - 0.5f) * r * 0.9f - k * 0.5f;
                 float rk = r * (1f - k * 0.085f);
-                Glow(g, k > 5 ? 0x7A2A10 : (k > 2 ? c1 : Mix(c1, c2, 0.4f)), kx, ky, rk * 2.4f, 0.8f * (1f - k * 0.09f));
+                AirMote(g, k > 5 ? 0x7A2A10 : (k > 2 ? c1 : Mix(c1, c2, 0.4f)), kx, ky, rk * 2.4f, 0.8f * (1f - k * 0.09f));
             }
             Glow(g, c1, px, py, r * 3.8f, 0.9f);
             Glow(g, c2, px, py, r * 2.1f, 1f);
@@ -642,7 +669,7 @@ namespace GameViewer.App.Render
             {
                 double a = now / 85.0 + k * 1.047;
                 float orb = r * (1.15f + 0.3f * (float)Math.Sin(now / 130.0 + k));
-                Glow(g, c2, px + (float)Math.Cos(a) * orb, py + (float)Math.Sin(a) * orb * 0.8f, r * 0.45f, 0.95f);
+                AirMote(g, c2, px + (float)Math.Cos(a) * orb, py + (float)Math.Sin(a) * orb * 0.8f, r * 0.45f, 0.95f);
             }
             return true;
         }
@@ -670,7 +697,7 @@ namespace GameViewer.App.Render
             {
                 float a = Rn(fx, k) * TwoPi, spd = v.Px(1.2f + 3.2f * Rn(fx, k + 20));
                 float px = sx + (float)Math.Cos(a) * spd * p, py = cy + (float)Math.Sin(a) * spd * p * 0.8f - v.Px(1.8f) * p + v.Px(3.2f) * p * p;
-                Glow(g, Mix(c1, c2, Rn(fx, k + 40)), px, py, v.Px(0.17f) * (1.2f - p), 0.95f * fade);
+                AirMote(g, Mix(c1, c2, Rn(fx, k + 40)), px, py, v.Px(0.17f) * (1.2f - p), 0.95f * fade);
             }
             for (int k = 0; k < 5; ++k)
             {

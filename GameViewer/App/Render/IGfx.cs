@@ -196,6 +196,11 @@ namespace GameViewer.App.Render
         internal Action<bool, double, int> WorldCostSample { get; set; }
         internal bool WorldGpuTrial { get; set; }
         internal Action<bool> ActorCandidate { get; set; }
+        internal Func<System.Collections.Generic.IReadOnlyList<CombatParticle>, bool> CombatParticleConsumer { get; set; }
+        internal Action<double,int,int> CombatParticleCpuCost { get; set; }
+        internal Func<bool> CombatParticleLayerAllowed { get; set; }
+        internal Func<bool,bool> CombatParticleLaneAllowed { get; set; }
+        internal Action<int,int,bool> CombatParticleBatchReport { get; set; }
         internal Func<Bitmap, RectangleF, bool> StaticLayerConsumer { get; set; }
         internal Func<Bitmap, RectangleF, bool, bool> HudStaticLayerConsumer { get; set; }
         internal bool CanConsumePrefix => _saveDepth == 0 && _owns && _image is Bitmap;
@@ -238,6 +243,19 @@ namespace GameViewer.App.Render
         public void ScaleTransform(float sx, float sy) { _g.ScaleTransform(sx, sy); _metricState = null; }
         public void SetClip(RectangleF rect, CombineMode mode) { _g.SetClip(rect, mode); }
         public void SetClip(GraphicsPath path, CombineMode mode) { _g.SetClip(path, mode); }
+
+        internal bool TryGetCpuRasterOffset(out float dx, out float dy)
+        {
+            dx = dy = 0;
+            if (!_owns || _g.CompositingMode != CompositingMode.SourceOver ||
+                _g.PageScale != 1f || (_g.PageUnit != GraphicsUnit.Display && _g.PageUnit != GraphicsUnit.Pixel))
+                return false;
+            var el = GetTransformElements();
+            if (el[0] != 1f || el[1] != 0f || el[2] != 0f || el[3] != 1f ||
+                !float.IsFinite(el[4]) || !float.IsFinite(el[5]) ||
+                el[4] != MathF.Truncate(el[4]) || el[5] != MathF.Truncate(el[5])) return false;
+            dx = el[4]; dy = el[5]; return true;
+        }
 
         // Cheap preflight: never close Graphics to discover a cold texture or
         // an unsupported transform. The actual transaction revalidates the state.

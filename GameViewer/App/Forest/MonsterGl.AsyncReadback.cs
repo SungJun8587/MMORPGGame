@@ -28,6 +28,10 @@ namespace GameViewer.App.Forest
         public static long AsyncReadbackSubmits { get; private set; }
         public static long AsyncReadbackCompletes { get; private set; }
         public static long AsyncReadbackAbandoned { get; private set; }
+        public static long AsyncExpired { get; private set; }
+        public static long AsyncIncompatible { get; private set; }
+        public static long AsyncOwnerRemoved { get; private set; }
+        public static long AsyncLateCompleted { get; private set; }
         public static long AsyncReadbackFallbacks { get; private set; }
         public static long AsyncPboReallocations { get; private set; }
         public static long AsyncPboBytes { get { long n = 0; foreach (var s in AsyncSlots) n += s.Capacity; return n; } }
@@ -101,7 +105,7 @@ namespace GameViewer.App.Forest
                 {
                     if (s.Fence == IntPtr.Zero) continue;
                     if (s.Owner != null && (now < s.Stamp || now - s.Stamp >= 250))
-                        { s.Owner = null; ++AsyncReadbackAbandoned; }
+                        { s.Owner = null; ++AsyncReadbackAbandoned; ++AsyncExpired; }
                     if (s.Owner != null) continue;
                     if (s.TimeoutFrame == _frameNow) { ++AsyncContextChecksAvoided; continue; }
                     if (!current) { _ctx.EnsureCurrent(); current = true; }
@@ -197,12 +201,30 @@ namespace GameViewer.App.Forest
             try {
                 foreach (var s in AsyncSlots) {
                     if (s.Owner != owner) continue;
-                    if (!GameViewer.Core.Logic.RenderWorkPolicy.AcceptIdleReadback(compatible, s.Cell == cell, now, s.Stamp, owner.Stamp, GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableAsyncMonsterReadback, maximumAgeMs)) { s.Owner = null; ++AsyncReadbackAbandoned; return false; }
+                    bool enabled = GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableAsyncMonsterReadback;
+                    bool mayDisplayOld = GameViewer.Core.Logic.RenderWorkPolicy.AcceptIdleReadback(
+                        compatible, s.Cell == cell, now, s.Stamp, owner.Stamp, enabled, maximumAgeMs);
+                    if (!GameViewer.Core.Logic.RenderWorkPolicy.AcceptCompletedIdleReadback(
+                        compatible, s.Cell == cell, now, s.Stamp, owner.Stamp, enabled, maximumAgeMs))
+                    {
+                        s.Owner = null; ++AsyncReadbackAbandoned;
+                        if (!compatible || s.Cell != cell || !enabled) ++AsyncIncompatible; else ++AsyncExpired;
+                        return false;
+                    }
                     // Same-frame timeout is already known; avoid a WGL context switch too.
-                    if (s.TimeoutFrame == _frameNow) { ++AsyncContextChecksAvoided; return true; }
+                    if (s.TimeoutFrame == _frameNow)
+                    {
+                        ++AsyncContextChecksAvoided;
+                        if (mayDisplayOld) return true;
+                        s.Owner = null; ++AsyncReadbackAbandoned; ++AsyncExpired; return false;
+                    }
                     _ctx.EnsureCurrent();
                     uint r = PollFence(s);
-                    if (r == 0x911B) return true;
+                    if (r == 0x911B)
+                    {
+                        if (mayDisplayOld) return true;
+                        s.Owner = null; ++AsyncReadbackAbandoned; ++AsyncExpired; return false;
+                    }
                     if (r != 0x911A && r != 0x911C) throw new InvalidOperationException("Fence wait failed");
                     long copyStart = System.Diagnostics.Stopwatch.GetTimestamp();
                     _bind(PackBuffer, s.Buffer);
@@ -230,7 +252,12 @@ namespace GameViewer.App.Forest
                     catch { owner.Stamp = now - 10000; owner.SynchronousPose = false; throw; }
                     finally { _bind(PackBuffer, 0); }
                     AsyncCopyMilliseconds += (System.Diagnostics.Stopwatch.GetTimestamp() - copyStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-                    owner.Stamp = s.Stamp; ClearSlot(s); ++AsyncReadbackCompletes; return true;
+                    owner.Stamp = s.Stamp;
+                    // The last sampled animation output belongs to this completed bitmap;
+                    // no newer sample can have been submitted while the owner was pending.
+                    owner.SynchronousPose = true;
+                    if (!mayDisplayOld) ++AsyncLateCompleted;
+                    ClearSlot(s); ++AsyncReadbackCompletes; return true;
                 }
             } catch (Exception ex) { DisableAsync(ex); }
             return false;
@@ -256,7 +283,7 @@ namespace GameViewer.App.Forest
             }
             finally { dst.UnlockBits(bd); GameViewer.App.Render.GfxImages.Touch(dst); }
         }
-        private static void ForgetAsync(Inst owner) { foreach (var s in AsyncSlots) if (s.Owner == owner) { s.Owner = null; ++AsyncReadbackAbandoned; } }
+        private static void ForgetAsync(Inst owner) { foreach (var s in AsyncSlots) if (s.Owner == owner) { s.Owner = null; ++AsyncReadbackAbandoned; ++AsyncOwnerRemoved; } }
         private static void ReleaseAsync()
         {
             foreach (var s in AsyncSlots) { ClearSlot(s); if (s.Buffer != 0) { _delete(1, ref s.Buffer); s.Buffer = 0; } s.Capacity = 0; }

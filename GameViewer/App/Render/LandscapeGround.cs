@@ -1049,13 +1049,12 @@ namespace GameViewer.App.Render
                     Bitmap image = !preferPreview && decoded != null &&
                         (long)decoded.Width * decoded.Height * 4 <= budget ? decoded :
                         (allowPreview && small != null ? small : decoded);
-                    if (image == null || (long)image.Width * image.Height * 4 > budget ||
-                        aheadGpu.PrepareOptional(image, false, directional: true)) continue;
+                    if (image == null || (long)image.Width * image.Height * 4 > budget) continue;
                     float dx = r.Left + r.Width * .5f - cx, dy = r.Top + r.Height * .5f - cy;
                     // Reject diagonal bounding-box corners behind the motion.
                     float forward = (r.Left + r.Width * .5f - drawView.Left - drawView.Width * .5f) * _prefetchOffsetX +
                         (r.Top + r.Height * .5f - drawView.Top - drawView.Height * .5f) * _prefetchOffsetY;
-                    if (forward <= 0) continue;
+                    if (forward <= 0 || aheadGpu.PrepareOptional(image, false, directional: true)) continue;
                     float distance = dx * dx + dy * dy;
                     bool inAhead = ahead.IntersectsWith(r);
                     if ((inAhead && !bestInAhead) || (inAhead == bestInAhead && distance < bestDistance))

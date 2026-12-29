@@ -1,0 +1,44 @@
+﻿2026-12-29 17:31:57.769 [stdout] [2026-12-29 17:31:57] # --------------- [Zone Server Setting] ---------------
+2026-12-29 17:31:57.770 [stdout] [2026-12-29 17:31:57] # ServerName : ZoneServer
+2026-12-29 17:31:57.770 [stdout] [2026-12-29 17:31:57] # ZoneId : 1, ZoneKind : 1, Capacity : 500, TickIntervalMs : 50
+2026-12-29 17:31:57.770 [stdout] [2026-12-29 17:31:57] # MaxInboxSize : 65536, MaxJobsPerTick : 2048, MaxInboxWorkUs : 0
+2026-12-29 17:31:57.770 [stdout] [2026-12-29 17:31:57] # Bounds : (0, 0) - (1000, 1000), CellSize : 50, Spawn : (100, 100)
+2026-12-29 17:31:57.770 [stdout] [2026-12-29 17:31:57] # RespawnDelayMs : 5000, RespawnInvulnMs : 3000, AllowPvp : False, AllowDuel : True (기본값. 존 규칙이 있으면 그것을 쓴다)
+2026-12-29 17:31:57.770 [stdout] [2026-12-29 17:31:57] # GameDataDir : ../GameData, MonsterThinkIntervalMs : 100, MaxMonsterCount : 20000
+2026-12-29 17:31:57.770 [stdout] [2026-12-29 17:31:57] # MetricsIntervalMs : 30000, RequestGuardEnabled : True, AdminCommands : True
+2026-12-29 17:31:58.208 [stdout] [2026-12-29 17:31:58] # [GameData] loaded. heroes=4, skills=58, statuses=19
+2026-12-29 17:31:58.324 [stdout] [2026-12-29 17:31:58] # [GameData] spawn source=K:\GitHub\MMORPGGame\GameData\Spawn.json
+2026-12-29 17:31:58.324 [stdout] [2026-12-29 17:31:58] # [GameData] spawn row. zoneId=1, monsterId=1, count=1, x=215, y=125, radius=2
+2026-12-29 17:31:58.324 [stdout] [2026-12-29 17:31:58] # [GameData] spawn row. zoneId=1, monsterId=1, count=1, x=191, y=125, radius=2
+2026-12-29 17:31:58.324 [stdout] [2026-12-29 17:31:58] # [GameData] spawn row. zoneId=1, monsterId=1, count=1, x=215, y=101, radius=2
+2026-12-29 17:31:58.325 [stdout] [2026-12-29 17:31:58] # [GameData] spawn row. zoneId=1, monsterId=1, count=1, x=215, y=149, radius=2
+2026-12-29 17:31:58.325 [stdout] [2026-12-29 17:31:58] # [GameData] spawn row. zoneId=1, monsterId=1, count=1, x=239, y=125, radius=2
+2026-12-29 17:31:58.325 [stdout] [2026-12-29 17:31:58] # [GameData] spawn row. zoneId=1, monsterId=1, count=1, x=199, y=109, radius=2
+2026-12-29 17:31:58.325 [stdout] [2026-12-29 17:31:58] # [GameData] spawn row. zoneId=1, monsterId=1, count=1, x=199, y=141, radius=2
+2026-12-29 17:31:58.325 [stdout] [2026-12-29 17:31:58] # [GameData] spawn row. zoneId=1, monsterId=1, count=1, x=231, y=109, radius=2
+2026-12-29 17:31:58.325 [stdout] [2026-12-29 17:31:58] # [GameData] spawn row. zoneId=1, monsterId=1, count=1, x=231, y=141, radius=2
+2026-12-29 17:31:58.325 [stdout] [2026-12-29 17:31:58] # [GameData] loaded. monsters=54, spawns=9
+2026-12-29 17:31:58.361 [stdout] [2026-12-29 17:31:58] # [GameData] loaded. bosses=5
+2026-12-29 17:31:58.382 [stdout] [2026-12-29 17:31:58] # [GameData] loaded. drops=265
+2026-12-29 17:31:58.389 [stdout] [2026-12-29 17:31:58] # [GameData] loaded. levels=100, monsterExp=54
+2026-12-29 17:31:58.395 [stdout] [2026-12-29 17:31:58] # [GameData] loaded. currencies=3, monsterRewards=54
+2026-12-29 17:31:58.399 [stdout] [2026-12-29 17:31:58] # [GameData] loaded. consumables=12
+2026-12-29 17:31:58.408 [stdout] [2026-12-29 17:31:58] # [GameData] loaded. petTiers=5, petLevels=70, petFood=2
+2026-12-29 17:31:58.417 [stdout] [2026-12-29 17:31:58] # [GameData] loaded. shopProducts=6, shopPackages=3
+2026-12-29 17:31:58.427 [stdout] [2026-12-29 17:31:58] # [GameData] loaded. attendanceEvents=5
+2026-12-29 17:31:58.429 [stdout] [2026-12-29 17:31:58] # [GameData] Growth.json not found. treated as empty. dir=K:\GitHub\MMORPGGame\GameData
+2026-12-29 17:31:58.429 [stdout] [2026-12-29 17:31:58] # [GameData] GrowthReward.json not found. treated as empty. dir=K:\GitHub\MMORPGGame\GameData
+2026-12-29 17:31:58.432 [stdout] [2026-12-29 17:31:58] # [GameData] loaded. growthEvents=0
+2026-12-29 17:31:58.433 [stdout] [2026-12-29 17:31:58] # [GameData] Enhance.json not found. treated as empty. dir=K:\GitHub\MMORPGGame\GameData
+2026-12-29 17:31:58.433 [stdout] [2026-12-29 17:31:58] # [GameData] EquipUpgrade.json not found. treated as empty. dir=K:\GitHub\MMORPGGame\GameData
+2026-12-29 17:31:58.434 [stdout] [2026-12-29 17:31:58] # [GameData] loaded. enhanceLevels=0, equipUpgrades=0
+2026-12-29 17:31:58.450 [stdout] [2026-12-29 17:31:58] # [GameData] loaded. npcs=3
+2026-12-29 17:31:58.455 [stdout] [2026-12-29 17:31:58] # [GameData] loaded. ranks=20
+2026-12-29 17:31:58.461 [stdout] [2026-12-29 17:31:58] # [GameData] loaded. equips=30
+2026-12-29 17:31:58.466 [stdout] [2026-12-29 17:31:58] # [GameData] loaded. equipDrops=82
+2026-12-29 17:31:58.471 [stdout] [2026-12-29 17:31:58] # [GameData] loaded. accessories=36
+2026-12-29 17:31:58.473 [stdout] [2026-12-29 17:31:58] # [GameData] loaded. accessoryDrops=82
+2026-12-29 17:31:58.498 [stdout] [2026-12-29 17:31:58] # [GameData] quest validation failed. quest 10 objective 1: unknown npc 4
+2026-12-29 17:31:58.498 [stdout] [2026-12-29 17:31:58] # [ZoneServerMain] quest data load failed. dir=K:\GitHub\MMORPGGame\GameData
+2026-12-29 17:31:58.498 [stdout] [2026-12-29 17:31:58] # ZoneServerMain.Start failed. zoneId=1
+Process exit code: -1

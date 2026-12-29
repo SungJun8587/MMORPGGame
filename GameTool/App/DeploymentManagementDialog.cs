@@ -54,9 +54,9 @@ internal sealed class DeploymentManagementDialog : Form
         switch (section)
         {
             case DeploymentManagementSection.Server:
+                heading.Text = Text + Environment.NewLine + "원격 서버 배포·실행은 서버 관리 > 원격 서버 관리 (ServerFleet)에서 수행합니다.";
                 Add("서버 패키지 생성·검증", "서버 배포 패키지 구성 및 구조 검사", () => new ServerPackageManagerDialog(repositoryRoot));
                 Add("서버 배포 스크립트", "기존 전체 서버 배포 스크립트 실행", () => new ScriptOperationsDialog(repositoryRoot, true));
-                Add("원격 서버 관리 (ServerFleet)", "등록된 원격 서버 배포·실행·상태 확인", () => new ServerFleetDialog(repositoryRoot));
                 break;
             case DeploymentManagementSection.Client:
                 Add("클라이언트 런처 배포", "GameViewer 런처 배포 패키지 생성", () => new LauncherPublishDialog(repositoryRoot));

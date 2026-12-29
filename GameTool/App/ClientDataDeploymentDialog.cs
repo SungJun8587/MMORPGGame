@@ -20,6 +20,7 @@ internal sealed class ClientDataDeploymentDialog : Form
     private readonly Button sync = new() { Text = "캐시 → 클라이언트 동기화", AutoSize = true };
     private readonly Button cancel = new() { Text = "취소", Enabled = false, AutoSize = true };
     private CancellationTokenSource? cancellation;
+    private string? lastOutputFolder;
 
     public ClientDataDeploymentDialog(string serverData, string clientData)
     {
@@ -36,7 +37,7 @@ internal sealed class ClientDataDeploymentDialog : Form
         Add(fields, 1, "클라이언트 GameData", destination);
         Add(fields, 2, "캐시 폴더", cache);
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 46, Padding = new Padding(6) };
-        bar.Controls.AddRange(new Control[] { export, prepare, sync, cancel });
+        bar.Controls.AddRange(new Control[] { export, prepare, sync, cancel, OutputFolderButton.Create(() => lastOutputFolder, "결과 폴더 열기") });
         var note = new Label { Dock = DockStyle.Top, Height = 48, Text = "서버 데이터를 직접 복사하지 않습니다. 공개 필드 정책을 적용한 결과만 배포합니다. 동기화 시 이전에 관리하던 JSON은 삭제될 수 있습니다.", Padding = new Padding(8) };
         Controls.Add(output); Controls.Add(note); Controls.Add(bar); Controls.Add(fields);
         export.Click += async (_, _) => await ExecuteAsync("export");
@@ -50,7 +51,7 @@ internal sealed class ClientDataDeploymentDialog : Form
     {
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
         panel.Controls.Add(new Label { Text = label, Anchor = AnchorStyles.Left, AutoSize = true }, 0, row);
-        panel.Controls.Add(field, 1, row);
+        panel.Controls.Add(row == 0 ? field : OutputFolderButton.WithPath(field), 1, row);
     }
 
     private void SetBusy(bool busy)
@@ -105,12 +106,14 @@ internal sealed class ClientDataDeploymentDialog : Form
                 script = Path.Combine(data, "Export", "Export-ClientData.py");
                 var exportPath = Path.Combine(cachePath, "exports", "export-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff"));
                 args.AddRange(new[] { "--source", server, "--output", exportPath });
+                lastOutputFolder = exportPath;
                 output.AppendText("출력 폴더: " + exportPath + Environment.NewLine);
             }
             else
             {
                 script = Path.Combine(data, "Cache", "Cache-ClientData.py");
                 args.AddRange(new[] { "--source", server, "--cache", cachePath });
+                lastOutputFolder = mode == "sync" ? client : cachePath;
                 if (mode == "sync") args.AddRange(new[] { "--destination", client });
                 else args.AddRange(new[] { "--pointer", Path.Combine(cachePath, "latest.txt") });
             }

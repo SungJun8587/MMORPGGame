@@ -17,6 +17,7 @@ internal static class StudioTheme
 
     internal static void Apply(Control control)
     {
+        InteractionCursor.Apply(control);
         // A single palette owner for secondary forms: no dark/light double pass.
         if (control is Form dialog && dialog is not ToolHome)
         {
@@ -45,7 +46,6 @@ internal static class StudioTheme
         }
         if (control is Button button)
         {
-            button.Cursor = Cursors.Hand;
             button.UseVisualStyleBackColor = false;
             button.FlatStyle = FlatStyle.Flat;
             button.FlatAppearance.BorderColor = Border;

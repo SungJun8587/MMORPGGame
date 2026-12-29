@@ -22,6 +22,9 @@ namespace GameViewer.App.Render
         private readonly EffectRenderer _fx;
         private readonly MaterialFx _mat;
         private const float TwoPi = 6.2831853f;
+        // Draw calls consume these immediately; the renderer owns the scratch arrays.
+        private readonly PointF[] _ribbon = new PointF[22];
+        private readonly PointF[] _wedge = new PointF[4];
 
         public AttackEffects(Resources res, EffectRenderer fx) { _res = res; _fx = fx; _mat = new MaterialFx(res, fx); }
 
@@ -89,12 +92,13 @@ namespace GameViewer.App.Render
             if (wp == Weapon.Generic) return false;
             float p = fx.Progress(now);
             float cx = fx.X, cy = fx.Y;
-            if (c != null) c.PosAt(now, out cx, out cy);
+            if (fx.HasAttackOrigin) { cx = fx.AttackOriginX; cy = fx.AttackOriginY; }
+            else if (c != null) c.PosAt(now, out cx, out cy);
             int c1, c2; Palette(wp, out c1, out c2);
             switch (wp)
             {
                 case Weapon.Lance: Thrust(g, fx, v, p, cx, cy, c1, c2, 1f); return true;
-                case Weapon.Claw: DrawClaw(g, fx, v, p, c1, c2); return true;
+                case Weapon.Claw: DrawMonsterContact(g, c, fx, v, p, cx, cy, c1, c2); return true;
                 default: DrawSword(g, fx, v, p, cx, cy, c1, c2); return true;
             }
         }
@@ -102,28 +106,37 @@ namespace GameViewer.App.Render
         /// <summary>검: 시전자 앞을 가르는 겹친 초승달 궤적과 끝에 맺히는 빛.</summary>
         private void DrawSword(IGfx g, ViewEffect fx, ViewState v, float p, float cx, float cy, int c1, int c2)
         {
-            float ang = (float)Math.Atan2(fx.Y - cy, fx.X - cx);
+            float sx = v.ToScreenX(cx), sy = v.ToScreenY(cy);
+            float dx = v.ToScreenX(fx.X) - sx, dy = v.ToScreenY(fx.Y) - sy;
+            float ang = (float)Math.Atan2(dy, dx);
             float deg = ang * 57.29578f;
-            float rr = v.Px(1.9f);
-            float ox = v.ToScreenX(cx) + (float)Math.Cos(ang) * v.Px(0.55f);
-            float oy = v.ToScreenY(cy) - v.Px(1.25f) + (float)Math.Sin(ang) * v.Px(0.3f);
-            float sweep = Clamp01(p / 0.5f), fade = 1f - Clamp01((p - 0.25f) / 0.75f);
-            float head = deg - 80f + 160f * Ease(sweep);
-            for (int k = 0; k < 5; ++k)
-            {
-                float tail = head - (92f - k * 14f);
-                float rk = rr * (1f - k * 0.045f);
-                g.DrawArc(Pn(Mix(c1, c2, k * 0.25f), (int)(235 * fade * (1f - k * 0.14f)), 10f - k * 1.8f), ox - rk, oy - rk * 0.9f, rk * 2, rk * 1.8f, tail, head - tail);
-            }
-            g.DrawArc(Pn(0xFFFFFF, (int)(250 * fade), 2.5f), ox - rr, oy - rr * 0.9f, rr * 2, rr * 1.8f, head - 46f, 46f);
+            float rr = Math.Min(150f, v.Px(2.25f));
+            if (rr < 2f) return;
+            float ox = sx + (float)Math.Cos(ang) * v.Px(0.55f);
+            float oy = sy - v.Px(1.25f) + (float)Math.Sin(ang) * v.Px(0.3f);
+            float sweep = Ease(Clamp01(p / 0.44f));
+            float fade = 1f - Ease(Clamp01((p - 0.15f) / 0.85f));
+            float sign = fx.AlternateBasicAttack ? -1f : 1f;
+            float head = deg + sign * (-86f + 172f * sweep);
+            float extent = Math.Max(12f, Math.Min(108f, 172f * sweep + 16f));
+            float tail = head - sign * extent;
+            // Filled, tapered ribbon with a luminous edge, rather than parallel thick strokes.
+            Ribbon(g, ox, oy, rr, tail, head, 0.31f, c1, (int)(115f * fade));
+            Ribbon(g, ox, oy, rr, tail + (head - tail) * 0.18f, head, 0.125f, c2, (int)(230f * fade));
+            float edgeStart = Math.Min(head, head - sign * Math.Min(extent, 55f));
+            g.DrawArc(Pn(0xFFFFFF, (int)(245f * fade), Math.Clamp(rr * 0.035f, 1f, 3f)),
+                ox - rr, oy - rr * 0.82f, rr * 2f, rr * 1.64f, edgeStart, Math.Min(extent, 55f));
             double ha = head * Math.PI / 180.0;
-            float hx = ox + (float)Math.Cos(ha) * rr, hy = oy + (float)Math.Sin(ha) * rr * 0.9f;
-            Glow(g, c2, hx, hy, v.Px(0.9f), 0.9f * fade);
-            for (int k = 0; k < 7; ++k)
+            float hx = ox + (float)Math.Cos(ha) * rr, hy = oy + (float)Math.Sin(ha) * rr * 0.82f;
+            Glow(g, c2, hx, hy, Math.Min(42f, rr * 0.42f), 0.85f * fade);
+            int n = v.Settings.Quality == GfxQuality.Low ? 2 : 4+CombatVisualPolicy.ExtraAccents(fx.SkillChainDepth);
+            for (int k = 0; k < n; ++k)
             {
-                double a = (head - 8f - k * 11f) * Math.PI / 180.0;
-                float d = rr * (1.0f + (Rn(fx, k) - 0.3f) * 0.22f);
-                Glow(g, Mix(c1, c2, Rn(fx, k + 9)), ox + (float)Math.Cos(a) * d, oy + (float)Math.Sin(a) * d * 0.9f, v.Px(0.13f), 0.9f * fade * (1f - k * 0.1f));
+                double a = (head - sign * (10f + k * 17f)) * Math.PI / 180.0;
+                float d = rr * (1f + 0.20f * p + 0.12f * Rn(fx, k));
+                float tx = ox + (float)Math.Cos(a) * d, ty = oy + (float)Math.Sin(a) * d * 0.82f;
+                g.DrawLine(Pn(c2, (int)(180f * fade), 1.5f), tx, ty,
+                    tx + (float)Math.Cos(a) * rr * 0.12f, ty + (float)Math.Sin(a) * rr * 0.10f);
             }
         }
 
@@ -188,20 +201,83 @@ namespace GameViewer.App.Render
             }
         }
 
-        /// <summary>발톱: 대상 위에 비스듬한 세 줄이 차례로 그어진다.</summary>
-        private void DrawClaw(IGfx g, ViewEffect fx, ViewState v, float p, int c1, int c2)
+        private void Ribbon(IGfx g, float x, float y, float r, float tail, float head, float thickness, int color, int alpha)
         {
+            if (alpha < 16) return;
+            for (int i = 0; i <= 10; ++i)
+            {
+                float u = i / 10f;
+                double a = (tail + (head - tail) * u) * Math.PI / 180.0;
+                float cs = (float)Math.Cos(a), sn = (float)Math.Sin(a);
+                float w = r * thickness * (float)Math.Sin(Math.PI * u) * (0.35f + 0.65f * u);
+                _ribbon[i] = new PointF(x + cs * r, y + sn * r * 0.82f);
+                _ribbon[21 - i] = new PointF(x + cs * (r - w), y + sn * (r - w) * 0.82f);
+            }
+            g.FillPolygon(Br(color, alpha), _ribbon);
+        }
+
+        /// <summary>Monster contact uses its attack style. Species-specific actor FX remain in MonsterFx.</summary>
+        private void DrawMonsterContact(IGfx g, Entity c, ViewEffect fx, ViewState v, float p, float cx, float cy, int c1, int c2)
+        {
+            if (c != null && MonsterFx.Has(c)) return; // confirmed Hit still renders at the victim
             float hx = v.ToScreenX(fx.X), hy = v.ToScreenY(fx.Y) - v.Px(1.0f);
-            float len = v.Px(1.5f), fade = 1f - Clamp01((p - 0.35f) / 0.65f);
+            float len = Math.Min(110f, v.Px(1.7f)), fade = 1f - Ease(Clamp01((p - 0.15f) / 0.85f));
+            if (len < 2f) return;
+            AttackStyle style = c == null ? AttackStyle.Lunge : AttackPose.StyleOf(c);
+            if (style != AttackStyle.Lunge)
+            {
+                int col = style == AttackStyle.Hop ? 0xB5E995 : 0xFFB46B;
+                float r = len * (0.35f + 0.95f * Ease(p));
+                g.DrawEllipse(Pn(col, (int)(195f * fade), 2.5f), hx - r, hy - r * 0.44f, r * 2f, r * 0.88f);
+                Glow(g, col, hx, hy, r * 0.85f, 0.7f * fade);
+                return;
+            }
+            float direction = (float)Math.Atan2(hy + v.Px(1f) - v.ToScreenY(cy), hx - v.ToScreenX(cx));
+            float a = direction + 0.65f, ux = (float)Math.Cos(a), uy = (float)Math.Sin(a);
+            float nx = -uy, ny = ux;
             for (int k = 0; k < 3; ++k)
             {
-                float q = Clamp01((p - k * 0.07f) / 0.3f);
+                float q = Ease(Clamp01((p + 0.12f - k * 0.045f) / 0.27f));
                 if (q <= 0f) continue;
-                float off = (k - 1) * v.Px(0.34f);
-                float x0 = hx - len * 0.5f + off, y0 = hy - len * 0.55f, x1 = x0 + len * 0.55f * Ease(q), y1 = y0 + len * 1.1f * Ease(q);
-                g.DrawLine(Pn(c1, (int)(130 * fade), 7f), x0, y0, x1, y1);
-                g.DrawLine(Pn(c2, (int)(245 * fade), 2.5f), x0, y0, x1, y1);
-                Glow(g, c2, x1, y1, v.Px(0.3f), 0.9f * fade);
+                float off = (k - 1) * len * 0.23f;
+                float x0 = hx - ux * len * 0.55f + nx * off, y0 = hy - uy * len * 0.55f + ny * off;
+                float x1 = x0 + ux * len * q, y1 = y0 + uy * len * q;
+                float ww = Math.Max(1f, len * 0.105f) * fade;
+                _wedge[0] = new PointF(x0, y0);
+                _wedge[1] = new PointF(x0 + ux * len * q * 0.58f + nx * ww, y0 + uy * len * q * 0.58f + ny * ww);
+                _wedge[2] = new PointF(x1, y1);
+                _wedge[3] = new PointF(x0 + ux * len * q * 0.58f - nx * ww, y0 + uy * len * q * 0.58f - ny * ww);
+                g.FillPolygon(Br(c1, (int)(155f * fade)), _wedge);
+                g.DrawLine(Pn(c2, (int)(235f * fade), 2f), x0, y0, x1, y1);
+            }
+        }
+
+        // Compact, non-AOE attack tell for actual server basic windups, not a predicted hit zone.
+        public void MonsterWindup(IGfx g, Entity e, ViewState v, Look look, float x, float y, long now)
+        {
+            if (!e.IsMonster || e.IsBoss || e.Dead || !e.Casting || e.CastSkillId < WorldModel.BasicAttackSkillIdBase ||
+                e.CastTimeMs == 0 || now < e.CastStartMs || now - e.CastStartMs >= e.CastTimeMs) return;
+            float p = AttackPose.CastProgress(e, now);
+            if (p < 0f) return;
+            float dx = e.FaceX, dy = e.FaceY * v.Ky;
+            float ang = (float)(Math.Atan2(dy, dx) * 180.0 / Math.PI);
+            float r = Math.Clamp(v.Px(look.HalfW * 0.8f + 0.25f), 4f, 50f);
+            float fade = Ease(Clamp01(p * 2f));
+            int col = AttackPose.StyleOf(e) == AttackStyle.Hop ? 0xD8C96F : 0xFF7050;
+            g.DrawArc(Pn(col, (int)(185f * fade), 2f), x - r, y - r * 0.42f, r * 2f, r * 0.84f, ang - 55f, 110f);
+            g.DrawArc(Pn(0xFFE7B6, (int)(235f * fade), 1.5f), x - r, y - r * 0.42f, r * 2f, r * 0.84f, ang - 55f, Math.Max(1f, 110f * p));
+            if (v.Settings.Quality != GfxQuality.Low && p > 0.65f)
+            {
+                float ready=Ease((p-0.65f)/0.35f);
+                Glow(g,col,x,y-v.Px(look.H*0.43f),r*0.76f,0.45f*ready);
+                // Two inward ticks at the actual caster's feet, not an extra danger zone.
+                for (int i=-1;i<=1;i+=2)
+                {
+                    float a=(ang+i*38f)*0.0174532925f;
+                    float ux=MathF.Cos(a),uy=MathF.Sin(a)*0.42f;
+                    float outer=r*(0.96f-0.18f*ready);
+                    g.DrawLine(Pn(col,(int)(180f*ready),2f),x+ux*outer,y+uy*outer,x+ux*outer*0.72f,y+uy*outer*0.72f);
+                }
             }
         }
 
@@ -212,13 +288,21 @@ namespace GameViewer.App.Render
         {
             Entity c = w.Find(fx.EntityId);
             Weapon wp = WeaponOf(c);
+            if (c != null && c.IsMonster)
+            {
+                MonsterTracer(g, c, fx, v, now);
+                return true;
+            }
             if (wp != Weapon.Bow && wp != Weapon.Staff) return false;
             float p = fx.Progress(now);
-            float cx, cy; c.PosAt(now, out cx, out cy);
+            float cx, cy;
+            if (fx.HasAttackOrigin) { cx = fx.AttackOriginX; cy = fx.AttackOriginY; }
+            else c.PosAt(now, out cx, out cy);
             float x0 = v.ToScreenX(cx), y0 = v.ToScreenY(cy) - v.Px(1.5f);
             float x1 = v.ToScreenX(fx.X), y1 = v.ToScreenY(fx.Y) - v.Px(1.1f);
             int c1, c2; Palette(wp, out c1, out c2);
-            float t = Ease(Clamp01(p / 0.72f)), fade = 1f - Clamp01((p - 0.6f) / 0.4f);
+            float t = 1f - (1f - Clamp01(p / 0.68f)) * (1f - Clamp01(p / 0.68f));
+            float fade = 1f - Ease(Clamp01((p - 0.55f) / 0.45f));
             float hx = x0 + (x1 - x0) * t, hy = y0 + (y1 - y0) * t;
             // 발사 순간 시전자 손에서 번쩍
             if (p < 0.4f)
@@ -247,8 +331,8 @@ namespace GameViewer.App.Render
             for (int k = 6; k >= 1; --k)
             {
                 float tk = Math.Max(0f, t - k * 0.05f);
-                float kx = x0 + (x1 - x0) * tk + (Noise.Hash01(k, (int)(now / 45), 11) - 0.5f) * r * 1.2f;
-                float ky = y0 + (y1 - y0) * tk + (Noise.Hash01(k, (int)(now / 45), 12) - 0.5f) * r * 1.2f;
+                float kx = x0 + (x1 - x0) * tk + (Rn(fx, k + 200) - 0.5f) * r * 1.2f;
+                float ky = y0 + (y1 - y0) * tk + (Rn(fx, k + 210) - 0.5f) * r * 1.2f;
                 Glow(g, Mix(c1, 0x3A1C7A, k / 7f), kx, ky, r * (2.4f - k * 0.2f), 0.8f * fade * (1f - k * 0.1f));
             }
             Glow(g, c1, hx, hy, r * 3.2f, 0.95f * fade);
@@ -262,16 +346,123 @@ namespace GameViewer.App.Render
             return true;
         }
 
+        // Enemy ranged basic attacks have a readable, species-influenced pulse
+        // rather than the old generic golden line. Skill projectiles are unchanged.
+        private void MonsterTracer(IGfx g, Entity c, ViewEffect fx, ViewState v, long now)
+        {
+            float cx, cy;
+            if (fx.HasAttackOrigin) { cx = fx.AttackOriginX; cy = fx.AttackOriginY; }
+            else c.PosAt(now, out cx, out cy);
+            float x0 = v.ToScreenX(cx), y0 = v.ToScreenY(cy) - v.Px(1.1f);
+            float x1 = v.ToScreenX(fx.X), y1 = v.ToScreenY(fx.Y) - v.Px(1.1f);
+            float p = fx.Progress(now), t = Ease(Clamp01(p / 0.76f));
+            float fade = 1f - Ease(Clamp01((p - 0.55f) / 0.45f));
+            float hx = x0 + (x1 - x0) * t, hy = y0 + (y1 - y0) * t;
+            float tx = x0 + (x1 - x0) * Math.Max(0f, t - 0.28f);
+            float ty = y0 + (y1 - y0) * Math.Max(0f, t - 0.28f);
+            string kind = MonsterFx.FxOf(c);
+            int col = kind == "sonic" || kind == "bossbat" ? 0xC298FF :
+                kind == "spores" || kind == "bossvenom" ? 0xB6E573 : 0xFF8C65;
+            float r = Math.Clamp(v.Px(0.30f), 2f, 18f);
+            g.DrawLine(Pn(col, (int)(90f * fade), Math.Min(7f, r)), tx, ty, hx, hy);
+            g.DrawLine(Pn(Mix(col, 0xFFFFFF, 0.65f), (int)(220f * fade), 1.5f), tx, ty, hx, hy);
+            Glow(g, col, hx, hy, r * 2.2f, 0.85f * fade);
+            g.FillEllipse(Br(0xFFF3DF, (int)(220f * fade)), hx - r * 0.5f, hy - r * 0.5f, r, r);
+        }
+
         // ------------------------------------------------------------------ 타격 충격
 
         /// <summary>타격 충격. 모든 피해에 붙는다. Value = 피해량, Variant 1 = 큰 피해, TargetId = 공격자.</summary>
+        private readonly System.Collections.Generic.List<CombatParticle> _impactParticles = new(40);
+        private readonly System.Collections.Generic.List<CombatParticle> _frameParticles = new(GameViewer.App.Forest.CombatParticleBatch.MaxParticles);
+        private bool _frameParticleLayer, _frameDiscLayer, _frameGlowLayer;
+        private float _frameDx,_frameDy;
+        private int _frameWidth,_frameHeight;
+
+        // Only the existing optional GPU path opts into an air-particle layer.
+        // CPU-only configurations keep their original interleaved painter order.
+        internal void BeginImpactFrame(IGfx g,int width,int height)
+        {
+            _frameParticles.Clear(); _impactParticles.Clear();
+            _frameWidth=width; _frameHeight=height; _frameDx=_frameDy=0;
+            _frameParticleLayer=g is GdiGfx gd && gd.CombatParticleConsumer!=null &&
+                gd.CombatParticleLayerAllowed?.Invoke()==true && gd.TryGetWorldPrefixOffset(out _frameDx,out _frameDy);
+            _frameDiscLayer=_frameParticleLayer && (g as GdiGfx)?.CombatParticleLaneAllowed?.Invoke(false)==true;
+            _frameGlowLayer=_frameParticleLayer && (g as GdiGfx)?.CombatParticleLaneAllowed?.Invoke(true)==true;
+        }
+
+        private bool Outside(RectangleF b) =>
+            CombatVisualPolicy.OutsideParticle(b.Left,b.Top,b.Right,b.Bottom,_frameDx,_frameDy,_frameWidth,_frameHeight);
+
+        internal bool TryQueueAirGlow(IGfx g,CombatParticle p)
+        {
+            if(!_frameGlowLayer || !GameViewer.App.Forest.CombatParticleBatch.GeometryEligible(p,_frameDx,_frameDy)) return false;
+            if(Outside(p.Bounds)) return true; // entire quad outside viewport
+            if(_frameParticles.Count>=GameViewer.App.Forest.CombatParticleBatch.MaxParticles)
+                SubmitParticles(g,_frameParticles);
+            _frameParticles.Add(p);
+            return true;
+        }
+        internal void EndImpactFrame(IGfx g)
+        {
+            try { SubmitParticles(g,_frameParticles); }
+            finally { _frameParticleLayer=_frameDiscLayer=_frameGlowLayer=false; _frameParticles.Clear(); _impactParticles.Clear(); }
+        }
+        internal void AbortImpactFrame() { _frameParticleLayer=_frameDiscLayer=_frameGlowLayer=false; _frameParticles.Clear(); _impactParticles.Clear(); }
+        private void Particle(IGfx g, bool collect, int rgb, int alpha, float x, float y, float radius)
+        {
+            if (radius <= 0f || alpha <= 0) return;
+            var brush = Br(rgb, alpha);
+            var bounds = new RectangleF(x-radius,y-radius,radius*2f,radius*2f);
+            if (collect)
+            {
+                if (!_frameDiscLayer || !Outside(bounds)) _impactParticles.Add(new CombatParticle(bounds,brush.Color));
+            }
+            else g.FillEllipse(brush,bounds.X,bounds.Y,bounds.Width,bounds.Height);
+        }
+        private void FlushParticles(IGfx g)
+        {
+            if (_impactParticles.Count == 0) return;
+            if (_frameDiscLayer && GameViewer.App.Forest.CombatParticleBatch.GeometryEligible(_impactParticles,0f,0f))
+            {
+                // Never drop overflow: submit the bounded previous group in order, then append.
+                if (_frameParticles.Count+_impactParticles.Count>GameViewer.App.Forest.CombatParticleBatch.MaxParticles)
+                    SubmitParticles(g,_frameParticles);
+                _frameParticles.AddRange(_impactParticles); _impactParticles.Clear();
+            }
+            else SubmitParticles(g,_impactParticles);
+        }
+        private void SubmitParticles(IGfx g,System.Collections.Generic.List<CombatParticle> particles)
+        {
+            if (particles.Count==0) return;
+            try
+            {
+                bool eligible=GameViewer.App.Forest.CombatParticleBatch.Eligible(particles,0f,0f);
+                int glows=GameViewer.App.Forest.CombatParticleBatch.GlowCount(particles);
+                if (eligible && g is GdiGfx gd && gd.CombatParticleConsumer?.Invoke(particles)==true)
+                { gd.CombatParticleBatchReport?.Invoke(particles.Count,glows,true); return; }
+                var cost=(g as GdiGfx)?.CombatParticleCpuCost;
+                bool measure=cost!=null && eligible;
+                long start=measure?System.Diagnostics.Stopwatch.GetTimestamp():0;
+                foreach(var p in particles)
+                {
+                    if(p.Shape==CombatParticleShape.Glow) _fx.DrawCachedGlow(g,p);
+                    else g.FillEllipse(_res.Brush(p.Color),p.Bounds.X,p.Bounds.Y,p.Bounds.Width,p.Bounds.Height);
+                }
+                if (measure) cost((System.Diagnostics.Stopwatch.GetTimestamp()-start)*1000.0/System.Diagnostics.Stopwatch.Frequency,particles.Count,glows);
+                (g as GdiGfx)?.CombatParticleBatchReport?.Invoke(particles.Count,glows,false);
+            }
+            finally { particles.Clear(); }
+        }
+
         public void Hit(IGfx g, WorldModel w, ViewEffect fx, ViewState v, float p, float sx, float sy)
         {
             Entity atk = fx.TargetId != 0 ? w.Find(fx.TargetId) : null;
             Weapon wp = WeaponOf(atk);
             int c1, c2; Palette(wp, out c1, out c2);
-            bool heavy = fx.Variant == 1;
-            float scale = heavy ? 1.45f : 1f;
+            bool heavy = fx.Variant == 1 || fx.CriticalHit;
+            float scale = fx.CriticalHit ? 1.6f : (heavy ? 1.45f : 1f);
+            if (fx.CriticalHit) c2 = 0xFFF0AE;
             float cy = sy - v.Px(1.1f), fade = 1f - p, e = Ease(p);
             // 섬광
             if (p < 0.5f) Glow(g, 0xFFFFFF, sx, cy, v.Px(0.9f * scale) * (0.6f + 0.8f * p), (1f - p * 2f));
@@ -289,7 +480,9 @@ namespace GameViewer.App.Render
             // 방향성 파편 선: 맞은 방향으로 더 길게 튄다
             Entity tgt = fx.EntityId != 0 ? w.Find(fx.EntityId) : null;
             float dirA = float.NaN;
-            if (tgt != null && (tgt.HitDirX != 0f || tgt.HitDirY != 0f)) dirA = (float)Math.Atan2(tgt.HitDirY * 0.8f, tgt.HitDirX);
+            if (fx.ImpactDirX != 0f || fx.ImpactDirY != 0f)
+                dirA = (float)Math.Atan2(fx.ImpactDirY * v.Ky, fx.ImpactDirX);
+            // Confirmed hit direction belongs to this event, not the victim's latest hit.
             int n = heavy ? 12 : 8;
             if (v.Settings.Quality == GfxQuality.Low) n = heavy ? 6 : 4;
             for (int k = 0; k < n; ++k)
@@ -300,10 +493,29 @@ namespace GameViewer.App.Render
                 float len0 = v.Px((0.35f + 0.4f * Rn(fx, k)) * scale) * (0.3f + e), len1 = v.Px((1.1f + 1.3f * Rn(fx, k + 20)) * scale) * e;
                 g.DrawLine(Pn(k % 2 == 0 ? c2 : c1, (int)(235 * fade), 2f), sx + (float)Math.Cos(a) * len0, cy + (float)Math.Sin(a) * len0 * 0.8f, sx + (float)Math.Cos(a) * (len0 + len1), cy + (float)Math.Sin(a) * (len0 + len1) * 0.8f);
             }
+            // Short tapered impact blades, only for a confirmed critical event.
+            if (fx.CriticalHit && p < 0.48f)
+            {
+                float q = p / 0.48f, f = 1f - Ease(q), a0 = float.IsNaN(dirA) ? 0.4f : dirA;
+                float l = Math.Min(95f, v.Px(1.4f + 1.2f * Ease(q)));
+                int blades = v.Settings.Quality == GfxQuality.Low ? 2 : 3;
+                for (int k = 0; k < blades; ++k)
+                {
+                    float a = a0 + (k - (blades - 1) * 0.5f) * 0.85f;
+                    float ux = (float)Math.Cos(a), uy = (float)Math.Sin(a), ww = l * 0.11f * f;
+                    _wedge[0] = new PointF(sx - ux * l * 0.22f, cy - uy * l * 0.22f);
+                    _wedge[1] = new PointF(sx - uy * ww, cy + ux * ww);
+                    _wedge[2] = new PointF(sx + ux * l, cy + uy * l);
+                    _wedge[3] = new PointF(sx + uy * ww, cy - ux * ww);
+                    g.FillPolygon(Br(0xFFF0AE, (int)(225f * f)), _wedge);
+                }
+            }
             // 중력 불꽃
             int sparks = heavy ? 18 : 11;
             if (v.Settings.Quality == GfxQuality.Low) sparks = heavy ? 7 : 4;
             else if (v.Settings.Quality == GfxQuality.Medium) sparks = heavy ? 12 : 7;
+            bool collect = _frameDiscLayer || (sparks*2 >= 24 && g is GdiGfx gd && gd.CombatParticleConsumer != null && gd.CombatParticleLaneAllowed?.Invoke(false)==true);
+            _impactParticles.Clear();
             for (int k = 0; k < sparks; ++k)
             {
                 float a = float.IsNaN(dirA) ? Rn(fx, k + 40) * TwoPi : dirA + (Rn(fx, k + 40) - 0.5f) * 3.6f;
@@ -312,9 +524,10 @@ namespace GameViewer.App.Render
                 // 아주 작은 점이라 번짐 비트맵을 늘려 찍는 대신 타원 두 개로 그린다(크기 변환 DrawImage 가 느리다)
                 int sc = Mix(c1, c2, Rn(fx, k + 80));
                 float sr = v.Px(0.15f) * (1.25f - p);
-                g.FillEllipse(Br(sc, (int)(80 * fade)), px - sr * 1.6f, py - sr * 1.6f, sr * 3.2f, sr * 3.2f);
-                g.FillEllipse(Br(Mix(sc, 0xFFFFFF, 0.5f), (int)(240 * fade)), px - sr * 0.7f, py - sr * 0.7f, sr * 1.4f, sr * 1.4f);
+                Particle(g,collect,sc,(int)(80*fade),px,py,sr*1.6f);
+                Particle(g,collect,Mix(sc,0xFFFFFF,0.5f),(int)(240*fade),px,py,sr*0.7f);
             }
+            if (collect) FlushParticles(g);
             if (tgt != null && tgt.IsMonster)
                 _mat.Debris(g, GameViewer.Core.Logic.HitMaterial.Of(tgt.TemplateId, true), MaterialFx.Seed(fx), sx, cy, dirA, heavy, p, v);
             if (tgt != null && GameViewer.Core.Logic.DamageStyle.Tier(fx.Value, tgt.MaxHp) >= 3)

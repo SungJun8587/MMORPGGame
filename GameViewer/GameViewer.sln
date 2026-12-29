@@ -25,7 +25,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.ZoneCore", "..\GameSer
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.Generated", "..\GameServer\GameCommon\Generated\Game.Generated.csproj", "{C37C8706-B538-9077-13FF-F4FF13AEA185}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XlsxConverter", "..\GameServer\XlsxConverter\XlsxConverter.csproj", "{4E81CB2B-80D8-11BD-20F7-15D8C8724B6C}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XlsxConverter", "..\XlsxConverter\XlsxConverter.csproj", "{4E81CB2B-80D8-11BD-20F7-15D8C8724B6C}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Core.Graphics.Chunked", "..\Library\Core\Graphics\Chunked\Core.Graphics.Chunked.csproj", "{5786BDB3-119F-56F6-84AD-074FA6B68AB8}"
 EndProject

@@ -47,7 +47,7 @@ internal sealed class AtlasStudioDialog : Form
         var pickSource = new Button { Text = "PNG 선택", Dock = DockStyle.Fill };
         pickSource.Click += (_, _) => { using var d = new OpenFileDialog { Filter = "PNG 이미지|*.png", CheckFileExists = true }; if (d.ShowDialog(this) == DialogResult.OK) { source.Text = d.FileName; ShowPreview(d.FileName); } };
         layout.Controls.Add(pickSource, 2, 0);
-        Row(1, "출력 폴더 (원본과 분리)", destination);
+        Row(1, "출력 폴더 (원본과 분리)", OutputFolderButton.WithPath(destination));
         var pickFolder = new Button { Text = "폴더 선택", Dock = DockStyle.Fill };
         pickFolder.Click += (_, _) => { using var d = new FolderBrowserDialog { Description = "새 Atlas.json/Atlas.png를 저장할 빈 폴더 선택" }; if (d.ShowDialog(this) == DialogResult.OK) destination.Text = d.SelectedPath; };
         layout.Controls.Add(pickFolder, 2, 1);

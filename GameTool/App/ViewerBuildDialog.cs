@@ -40,10 +40,10 @@ internal sealed class ViewerBuildDialog : Form
         Text = "GameViewer 빌드/게시";
         Width = 1040; Height = 640; StartPosition = FormStartPosition.CenterParent;
         configuration.Items.AddRange(new object[] { "Debug", "Release" }); configuration.SelectedItem = "Release";
-        var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 88, Padding = new Padding(8), AutoScroll = true };
+        var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 112, Padding = new Padding(8), AutoScroll = true };
         toolbar.Controls.Add(new Label { Text = "구성", AutoSize = true, Margin = new Padding(4, 8, 4, 0) });
         toolbar.Controls.Add(configuration); toolbar.Controls.Add(publish); toolbar.Controls.Add(noRestore); toolbar.Controls.Add(binLog);
-        toolbar.Controls.Add(destination); toolbar.Controls.Add(start); toolbar.Controls.Add(cancel);
+        toolbar.Controls.Add(OutputFolderButton.WithPath(destination, fill: false)); toolbar.Controls.Add(start); toolbar.Controls.Add(cancel);
         Controls.Add(output); Controls.Add(toolbar); Controls.Add(outputMetrics);
         publish.CheckedChanged += (_, _) => destination.Enabled = publish.Checked;
         destination.Enabled = false;

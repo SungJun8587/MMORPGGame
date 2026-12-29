@@ -59,7 +59,7 @@ namespace GameViewer.App.Render
             if (now < _hudProfileNextReport) return;
             double n = Math.Max(1, _hudProfileSamples);
             LandscapeDiagnostics.Write(FormattableString.Invariant(
-                $"UC08CD10 HUD-PROFILE samples={_hudProfileSamples} infoMs={_hudProfileMs[0]/n:F2} miniMapMs={_hudProfileMs[1]/n:F2} combatBarMs={_hudProfileMs[2]/n:F2} topBarMs={_hudProfileMs[3]/n:F2} logEffectsMs={_hudProfileMs[4]/n:F2} overlaysMs={_hudProfileMs[5]/n:F2} topFrameMs={_topBarProfileMs[0]/n:F2} expMs={_topBarProfileMs[1]/n:F2} petMs={_topBarProfileMs[2]/n:F2} coinSpawnMs={_topBarProfileMs[3]/n:F2} walletMs={_topBarProfileMs[4]/n:F2} powerMs={_topBarProfileMs[5]/n:F2} coinDrawMs={_topBarProfileMs[6]/n:F2} bottomHudMs={(_bottomHudProfileMs[0]+_bottomHudProfileMs[1]+_bottomHudProfileMs[2]+_bottomHudProfileMs[3]+_bottomHudProfileMs[4]+_bottomHudProfileMs[5])/n:F2} bottomFrameMs={_bottomHudProfileMs[0]/n:F2} selfBarMs={_bottomHudProfileMs[1]/n:F2} skillBarMs={_bottomHudProfileMs[2]/n:F2} potionsMs={_bottomHudProfileMs[3]/n:F2} autoButtonMs={_bottomHudProfileMs[4]/n:F2} slotDragMs={_bottomHudProfileMs[5]/n:F2} slotRectHits={_slotRectHits} slotRectChanges={_slotRectChanges}"));
+                $"UC08CD10 HUD-PROFILE samples={_hudProfileSamples} infoMs={_hudProfileMs[0]/n:F2} miniMapMs={_hudProfileMs[1]/n:F2} combatBarMs={_hudProfileMs[2]/n:F2} topBarMs={_hudProfileMs[3]/n:F2} logEffectsMs={_hudProfileMs[4]/n:F2} overlaysMs={_hudProfileMs[5]/n:F2} topFrameMs={_topBarProfileMs[0]/n:F2} expMs={_topBarProfileMs[1]/n:F2} petMs={_topBarProfileMs[2]/n:F2} coinSpawnMs={_topBarProfileMs[3]/n:F2} walletMs={_topBarProfileMs[4]/n:F2} powerMs={_topBarProfileMs[5]/n:F2} coinDrawMs={_topBarProfileMs[6]/n:F2} bottomHudMs={(_bottomHudProfileMs[0]+_bottomHudProfileMs[1]+_bottomHudProfileMs[2]+_bottomHudProfileMs[3]+_bottomHudProfileMs[4]+_bottomHudProfileMs[5])/n:F2} bottomFrameMs={_bottomHudProfileMs[0]/n:F2} selfBarMs={_bottomHudProfileMs[1]/n:F2} skillBarMs={_bottomHudProfileMs[2]/n:F2} potionsMs={_bottomHudProfileMs[3]/n:F2} autoButtonMs={_bottomHudProfileMs[4]/n:F2} slotDragMs={_bottomHudProfileMs[5]/n:F2} slotRectHits={_slotRectHits} slotRectChanges={_slotRectChanges} keyRectHits={_keyRects.Hits} keyRectBuilds={_keyRects.Builds} miniChipHits={_mini.ChipTextHits} miniChipBuilds={_mini.ChipTextBuilds}"));
             Array.Clear(_hudProfileMs, 0, _hudProfileMs.Length);
             Array.Clear(_topBarProfileMs, 0, _topBarProfileMs.Length);
             Array.Clear(_bottomHudProfileMs, 0, _bottomHudProfileMs.Length);
@@ -1720,9 +1720,10 @@ namespace GameViewer.App.Render
         private readonly Dictionary<SlotKey, Bitmap> _slotCache = new();
         private readonly Dictionary<int, (SlotKey Key, Bitmap Surface)> _activeSlotRects = new();
         private long _slotRectHits, _slotRectChanges;
+        private readonly LocalUiLayerCache _keyRects = new();
         internal void ReleaseRenderCaches()
         {
-            _activeSlotRects.Clear();
+            _activeSlotRects.Clear(); _keyRects.Dispose();
             foreach (var image in _slotCache.Values) image.Dispose();
             _slotCache.Clear();
             _dock?.Dispose(); _dock = null;
@@ -1797,12 +1798,21 @@ namespace GameViewer.App.Render
             if (MeasureHudText(g, key, f).Width > size - 8f) return;
             float w = Math.Max(14f, MeasureHudText(g, key, f).Width + 6f);
             float h = Math.Max(12f, MeasureHudText(g, key, f).Height + 1f);
-            using (GraphicsPath plate = P.RoundPath(x + 2f, y + 2f, w, h, 3f))
+            var rect = new RectangleF(x + 2f, y + 2f, w, h);
+            // Independent dirty rectangle: only changed label/rim/size/phase rebuilds.
+            if (_res.TextCacheOn && _keyRects.TryDraw(g, (key, f, rim.ToArgb()), rect,
+                target => DrawKeyRect(target, rect, key, f, rim))) return;
+            DrawKeyRect(g, rect, key, f, rim);
+        }
+
+        private void DrawKeyRect(IGfx g, RectangleF rect, string key, Font f, Color rim)
+        {
+            using (GraphicsPath plate = P.RoundPath(rect.X, rect.Y, rect.Width, rect.Height, 3f))
             {
                 g.FillPath(_res.Brush(240, 12, 18, 26), plate);
                 g.DrawPath(_res.Pen(Color.FromArgb(200, rim), 1f), plate);
             }
-            g.DrawString(key, f, _res.Brush(Color.FromArgb(255, 239, 205, 145)), new RectangleF(x + 2f, y + 2f, w, h), _res.Center);
+            g.DrawString(key, f, _res.Brush(Color.FromArgb(255, 239, 205, 145)), rect, _res.Center);
         }
 
         private void DrawSlot(IGfx g, float x, float y, float size, int idx, string key, string name, SkillRow sk, SkillFxInfo fx, long leftMs, long cdMs, string sub, bool active, bool outOfRange, long now)

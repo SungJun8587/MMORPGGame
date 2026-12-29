@@ -25,10 +25,16 @@ internal sealed class OfficialPublishDialog : Form
         Text = "로그 수신: 0 | 화면 출력: 0 | 대기: 0 | 화면 생략: 0 | 입력/출력: 0/0줄·초 | 상태: 정상",
         TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 0, 0, 0)
     };
+    readonly string? repositoryRoot;
     CancellationTokenSource? cancellation;
+    internal bool IsWorkRunning => cancellation != null;
+    internal void RequestCancel() => cancellation?.Cancel();
 
-    public OfficialPublishDialog()
+    public OfficialPublishDialog() : this(null) { }
+
+    internal OfficialPublishDialog(string? repositoryRoot)
     {
+        this.repositoryRoot = repositoryRoot;
         batchedOutput = new BatchedExecutionOutput(log);
         batchedOutput.MetricsUpdated += metrics =>
         {
@@ -41,13 +47,13 @@ internal sealed class OfficialPublishDialog : Form
         target.Items.AddRange(new object[] { "GameViewer", "AccountServer", "GatewayServer", "ZoneServer", "PatchServer" }); target.SelectedIndex = 0;
         runtime.Items.AddRange(new object[] { "win-x64", "linux-x64", "linux-arm64" }); runtime.SelectedIndex = 0;
         var panel = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 104, Padding = new Padding(8), AutoScroll = true };
-        panel.Controls.AddRange(new Control[] { target, runtime, selfContained, destination, run, stop });
+        panel.Controls.AddRange(new Control[] { target, runtime, selfContained, OutputFolderButton.WithPath(destination, fill: false), run, stop });
         Controls.Add(log); Controls.Add(panel); Controls.Add(outputMetrics);
         target.SelectedIndexChanged += (_, _) => { runtime.Enabled = selfContained.Enabled = target.SelectedIndex != 0; };
         runtime.Enabled = selfContained.Enabled = false;
         run.Click += async (_, _) => await ExecuteAsync();
         stop.Click += (_, _) => cancellation?.Cancel();
-        FormClosing += (_, _) => cancellation?.Cancel();
+        FormClosing += (_, e) => { if (IsWorkRunning) { e.Cancel = true; RequestCancel(); } };
     }
 
     static string? FindRoot()
@@ -62,11 +68,11 @@ internal sealed class OfficialPublishDialog : Form
     async Task ExecuteAsync()
     {
         if (cancellation != null) return;
-        var root = FindRoot();
+        var root = repositoryRoot ?? FindRoot();
         if (root == null) { MessageBox.Show(this, "프로젝트 루트를 찾을 수 없습니다."); return; }
         var viewer = target.SelectedIndex == 0;
         var scriptName = viewer ? "Publish-GameViewer.ps1" : "Publish-GameServer.ps1";
-        var scriptFolder = viewer ? Path.Combine("Deployment", "Client") : "Server";
+        var scriptFolder = Path.Combine(viewer ? "Client" : "Server", "Deployment");
         var script = Path.Combine(root, "GameTool", "Scripts", scriptFolder, scriptName);
         if (!File.Exists(script)) script = Path.Combine(AppContext.BaseDirectory, "Scripts", scriptFolder, scriptName);
         if (!File.Exists(script)) { MessageBox.Show(this, "배포 스크립트가 없습니다: " + scriptName); return; }

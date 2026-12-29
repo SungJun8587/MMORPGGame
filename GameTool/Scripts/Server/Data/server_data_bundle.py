@@ -13,7 +13,7 @@ from pathlib import Path
 from manage_game_data_manifest import verify as manifest_verify
 from server_config_bundle import build, load, require
 
-TOOLS = _scripts / "Data" / "Export"
+TOOLS = _scripts / "Client" / "Data" / "Export"
 
 def no_links(path):
     for p in (path, *path.parents):

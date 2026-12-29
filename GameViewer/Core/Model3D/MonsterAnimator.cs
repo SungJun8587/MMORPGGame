@@ -25,6 +25,7 @@ namespace GameViewer.Core.Model3D
         public bool Running;                 // Player movement uses Run when the model supplies it.
         public double Walked;                 // 지금까지 걸은 거리(월드 단위)
         public long AttackStartMs, HitStartMs, DeadAtMs;
+        public float ContactClipPhase, ContactAltClipPhase; // 0 = unavailable; visual retiming only
         public int AttackMs;                 // 공격 한 번의 길이
         public bool Casting;                 // 시전 중(영웅 스킬)
         public long CastStartMs;
@@ -70,20 +71,51 @@ namespace GameViewer.Core.Model3D
         private readonly GltfModel _m;
         private readonly AnimClip[] _clips = new AnimClip[AnimRoles.Names.Length];
         private readonly Pose _a, _b;
-        private AnimRole _role = AnimRole.Idle, _prevRole = AnimRole.Idle;
-        private float _time, _prevTime;
+        private AnimRole _role = AnimRole.Idle;
+        private float _time;
         private long _changedMs = -100000;
         private bool _started;
         private long _actionStamp = long.MinValue;
         private uint _attackSequence;
         private double _gaitOffset;
         private AnimRole _gaitRole = AnimRole.Idle;
-        private bool _previousPoseSampled;
+        private bool _outputPoseMaterialized;
+        private int _blendDuration = BlendMs;
+        private long _lastUpdateMs = long.MinValue;
         private float[] _cachedPalette;
         private AnimRole _cachedRole;
         private float _cachedTime;
         private bool _lastOutputCacheable;
         public bool RepeatedExactPose { get; private set; }
+        private sealed class SharedPoseBank
+        {
+            internal sealed class Item { internal AnimClip Clip; internal float Time; internal float[] Palette; }
+            internal readonly Item[] Slots = new Item[8];
+            internal int Next;
+        }
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GltfModel, SharedPoseBank> SharedPalettes = new();
+        private static long _sharedPaletteHits;
+        public static long SharedPaletteHits => System.Threading.Interlocked.Read(ref _sharedPaletteHits);
+        private bool TrySharedPalette(AnimClip clip, float time, float[] dst)
+        {
+            var bank = SharedPalettes.GetValue(_m, _ => new SharedPoseBank());
+            lock (bank)
+                foreach (var item in bank.Slots)
+                    if (item != null && ReferenceEquals(item.Clip, clip) && item.Time == time && item.Palette.Length == dst.Length)
+                    { Array.Copy(item.Palette, dst, dst.Length); System.Threading.Interlocked.Increment(ref _sharedPaletteHits); return true; }
+            return false;
+        }
+        private void SaveSharedPalette(AnimClip clip, float time, float[] src)
+        {
+            var bank = SharedPalettes.GetValue(_m, _ => new SharedPoseBank());
+            lock (bank)
+            {
+                var item = bank.Slots[bank.Next] ??= new SharedPoseBank.Item();
+                if (item.Palette == null || item.Palette.Length != src.Length) item.Palette = new float[src.Length];
+                item.Clip = clip; item.Time = time; Array.Copy(src, item.Palette, src.Length);
+                bank.Next = (bank.Next + 1) % bank.Slots.Length;
+            }
+        }
 
         public MonsterAnimState(GltfModel m)
         {
@@ -144,13 +176,35 @@ namespace GameViewer.Core.Model3D
                 case AnimRole.AttackAlt:
                 case AnimRole.SkillAttack:
                 case AnimRole.RangedAttack:
-                case AnimRole.Attack: { float u = (s.NowMs - s.AttackStartMs) / (float)Math.Max(1, s.AttackMs); return Math.Min(1f, Math.Max(0f, u)) * d; }
+                case AnimRole.Attack:
+                {
+                    float u = Math.Clamp((s.NowMs - s.AttackStartMs) / (float)Math.Max(1, s.AttackMs), 0f, 1f);
+                    float contact = role == AnimRole.AttackAlt ? s.ContactAltClipPhase : role == AnimRole.Attack ? s.ContactClipPhase : 0f;
+                    return RetimedPhase(u, contact) * d;
+                }
                 case AnimRole.Windup:
                 case AnimRole.Cast: { float u = s.CastMs > 0 ? (s.NowMs - s.CastStartMs) / (float)s.CastMs : (s.NowMs - s.CastStartMs) / 1000f / d; return Math.Min(1f, Math.Max(0f, u)) * d; }
                 case AnimRole.Hit: return Math.Min(d, Math.Max(0f, (s.NowMs - s.HitStartMs) / 1000f));
                 case AnimRole.Death: return s.DeadAtMs <= 0 ? d : Math.Min(d, Math.Max(0, s.NowMs - s.DeadAtMs) / 1000f);
                 default: { double sec = (s.NowMs + (long)s.Seed * 137L) / 1000.0; double ph = sec / d; return (float)((ph - Math.Floor(ph)) * d); }
             }
+        }
+
+        // Weapon motion analysis is only a proxy for visual contact, not a network hit marker.
+        public static float RetimedPhase(float u, float contact)
+        {
+            return GameViewer.Core.Logic.CombatVisualTiming.ContactPhase(u, contact);
+        }
+
+        private static bool IsAttack(AnimRole role) => role == AnimRole.Attack || role == AnimRole.AttackAlt || role == AnimRole.SkillAttack || role == AnimRole.RangedAttack;
+        private static int TransitionMs(AnimRole from, AnimRole to, bool heavy)
+        {
+            if (to == AnimRole.Death) return 90;
+            if (to == AnimRole.Hit) return heavy ? 45 : 65;
+            if (IsAttack(to)) return IsAttack(from) ? 55 : (from == AnimRole.Cast || from == AnimRole.Windup ? 48 : 75);
+            if (to == AnimRole.Cast || to == AnimRole.Windup) return 75;
+            if (IsAttack(from) || from == AnimRole.Hit) return 110;
+            return BlendMs;
         }
 
         /// <summary>자세를 계산해 palette(관절 수 x 16)를 채운다. 돌려주는 값은 이번에 고른 동작.</summary>
@@ -170,17 +224,24 @@ namespace GameViewer.Core.Model3D
                 double phase = s.Walked / stride + _gaitOffset;
                 t = (float)((phase - Math.Floor(phase)) * Duration(role));
             }
-            bool attack = role == AnimRole.Attack || role == AnimRole.AttackAlt || role == AnimRole.SkillAttack || role == AnimRole.RangedAttack;
+            bool attack = IsAttack(role);
             long actionStamp = attack ? s.AttackStartMs : (role == AnimRole.Cast || role == AnimRole.Windup) ? s.CastStartMs : role == AnimRole.Hit ? s.HitStartMs : long.MinValue;
-            if (!_started) { _started = true; _role = role; _changedMs = s.NowMs - BlendMs; }
+            if (!_started || s.NowMs < _lastUpdateMs || (_role == AnimRole.Death && !s.Dead))
+            {
+                _started = true; _role = role; _changedMs = s.NowMs - BlendMs;
+                _blendDuration = BlendMs; _outputPoseMaterialized = false; _lastOutputCacheable = false;
+            }
             else if (role != _role || actionStamp != _actionStamp || (attack && s.AttackSequence != _attackSequence))
             {
-                // 이전 동작은 마지막으로 본 시각에서 멈춘 채 섞여 나간다. 공격/피격으로 들어갈 때는 더 빠르게.
-                _prevRole = _role; _prevTime = _time; _role = role; _changedMs = s.NowMs;
-                _previousPoseSampled = false;
+                // Start from the last displayed BLENDED pose, not the outgoing clip alone.
+                // For palette-only cache hits reconstruct the exact previous sample once.
+                if (_outputPoseMaterialized) _b.CopyFrom(_a);
+                else Skeleton.Sample(_m, _clips[(int)_role], _time, _b);
+                _blendDuration = TransitionMs(_role, role, s.HeavyHit);
+                _role = role; _changedMs = s.NowMs;
             }
-            _time = t; _actionStamp = actionStamp; _attackSequence = s.AttackSequence;
-            int blend = role == AnimRole.Death ? 90 : (attack || role == AnimRole.Hit || role == AnimRole.Cast || role == AnimRole.Windup) ? BlendMs / 2 : BlendMs;
+            _time = t; _actionStamp = actionStamp; _attackSequence = s.AttackSequence; _lastUpdateMs = s.NowMs;
+            int blend = _blendDuration;
             long since = s.NowMs - _changedMs;
             bool blending = since >= 0 && since < blend;
             // Reuse exact poses, including frozen walking phases during packet gaps.
@@ -192,23 +253,29 @@ namespace GameViewer.Core.Model3D
             {
                 Array.Copy(_cachedPalette, palette, palette.Length);
                 RepeatedExactPose = _lastOutputCacheable;
-                _lastOutputCacheable = true;
+                _lastOutputCacheable = true; _outputPoseMaterialized = false;
                 return role;
             }
             _lastOutputCacheable = cacheable;
+            AnimClip clip = _clips[(int)role];
+            // Only exact unblended samples; share no entity-specific state or pixels.
+            bool shareable = cacheable && (clip == null || role == AnimRole.Death || role == AnimRole.Walk || role == AnimRole.Run);
+            if (shareable && TrySharedPalette(clip, t, palette))
+            {
+                if (_cachedPalette == null || _cachedPalette.Length != palette.Length) _cachedPalette = new float[palette.Length];
+                Array.Copy(palette, _cachedPalette, palette.Length); _cachedRole = role; _cachedTime = t;
+                _outputPoseMaterialized = false;
+                return role;
+            }
             Skeleton.Sample(_m, _clips[(int)role], t, _a);
             if (blending)
             {
-                // The outgoing clip and time are frozen until the next transition.
-                if (!_previousPoseSampled)
-                {
-                    Skeleton.Sample(_m, _clips[(int)_prevRole], _prevTime, _b);
-                    _previousPoseSampled = true;
-                }
+                // The captured outgoing pose remains fixed until the next transition.
                 float u = since / (float)blend;
                 Skeleton.Blend(_b, _a, u * u * (3f - 2f * u), _a);
             }
-            Skeleton.Palette(_m, _a, palette);
+            Skeleton.Palette(_m, _a, palette); _outputPoseMaterialized = true;
+            if (shareable) SaveSharedPalette(clip, t, palette);
             if (cacheable)
             {
                 if (_cachedPalette == null || _cachedPalette.Length != palette.Length) _cachedPalette = new float[palette.Length];

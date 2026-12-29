@@ -1,0 +1,15 @@
+﻿2026-12-29 17:41:15.358 [stdout] [2026-12-29 17:41:15] # --------------- [Gateway Server Setting] ---------------
+2026-12-29 17:41:15.358 [stdout] [2026-12-29 17:41:15] # ServerName : GatewayServer
+2026-12-29 17:41:15.358 [stdout] [2026-12-29 17:41:15] # Client : 127.0.0.1:7000, MaxSessionCount : 5000
+2026-12-29 17:41:15.358 [stdout] [2026-12-29 17:41:15] # ClientMaxSessionsPerIp : 0 (0=disabled)
+2026-12-29 17:41:15.358 [stdout] [2026-12-29 17:41:15] # Zone : 127.0.0.1:7100, MaxSessionCount : 64
+2026-12-29 17:41:15.358 [stdout] [2026-12-29 17:41:15] # HeartbeatIntervalMs : 2000, HeartbeatTimeoutMs : 10000
+2026-12-29 17:41:15.358 [stdout] [2026-12-29 17:41:15] # ClientMaxReceiveBytesPerSec : 0 (0=disabled)
+2026-12-29 17:41:15.358 [stdout] [2026-12-29 17:41:15] # ClientMaxPacketsPerSec : 120, ClientMaxSendQueueBytes : 1048576
+2026-12-29 17:41:15.358 [stdout] [2026-12-29 17:41:15] # Player save capacity : memoryKeys=8192, journalWaiting=256
+2026-12-29 17:41:15.358 [stdout] [2026-12-29 17:41:15] # Journal maintenance : resetThresholdBytes=1048576, recoveryReceiptBatchSize=64
+2026-12-29 17:41:15.358 [stdout] [2026-12-29 17:41:15] # AdminCommands : True
+2026-12-29 17:41:15.358 [stdout] [2026-12-29 17:41:15] # RequireAccountAuth : True, AuthTokenTtlSec : 43200, MaxCharactersPerAccount : 5
+2026-12-29 17:41:15.624 [stdout] [2026-12-29 17:41:15] # [GatewayServerMain] schema migration done. applied=0
+2026-12-29 17:41:15.651 [stdout] GatewayServer started. client port=7000, zone port=7100. Press Ctrl+C to stop.
+2026-12-29 17:41:15.746 [stderr] [Heartbeat] Key owned by another instance: server:gateway:01

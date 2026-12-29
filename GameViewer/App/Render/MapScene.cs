@@ -686,7 +686,7 @@ namespace GameViewer.App.Render
             _svDir = Path.Combine(dir, "Zone1", "Ground", "StartingVillageConcept");
             LoadSvLayout();
             _svEnabled = map.ZoneId == 1 && (File.Exists(Path.Combine(_svDir, "Foreground", "00.png")) || File.Exists(Path.Combine(_svDir, "Atlases", "Atlas_Foreground.png")));
-            TerrainHeights = TerrainHeightMap.Load(mapDataDir ?? dir, checked((int)map.ZoneId), map.Width, map.Height, map.TileSize);
+            TerrainHeights = TerrainHeightMap.Load(dir, checked((int)map.ZoneId), map.Width, map.Height, map.TileSize);
             ValleyWalk = ValleyWalkPreview.Load(dir, checked((int)map.ZoneId));
             _environmentDir = Path.Combine(dir, "Environment", "LotusGarden");
             _northwestMotionDir = Path.Combine(dir, "Zone1", "Ground", "NorthwestSpringVillage", "WaterfallFrames");
@@ -2713,10 +2713,16 @@ namespace GameViewer.App.Render
         private long _rqGroundNextReport;
         internal bool GroundPrepared { get; private set; }
         private bool _groundWarming;
+        private readonly CpuWorldRunCache _cpuStaticSprites = new(48, 1, 12L*1024*1024, 2);
+        internal long CpuSpriteHits => _cpuStaticSprites.Hits;
+        internal long CpuSpriteBuilds => _cpuStaticSprites.Builds;
+        internal long CpuSpriteTranslated => _cpuStaticSprites.TranslatedHits;
+        internal long CpuSpriteAttempts => _cpuStaticSprites.Attempts;
         internal void BeginGroundFrame(bool warming)
         {
             GroundPrepared = false;
             _groundWarming = warming;
+            _cpuStaticSprites.Begin(this);
         }
         public void DrawGround(IGfx g, ViewState v, bool firstFrame, bool reusePreparation = false)
         {
@@ -3606,7 +3612,15 @@ namespace GameViewer.App.Render
                     // Only omit an axis-aligned image wholly outside the shake/sample guard.
                     // Its shadow, fade update and particles below retain their original order.
                     if (!RenderWorkPolicy.OutsideStaticSprite(dest.X, dest.Y, dest.Width, dest.Height, v.Width, v.Height))
-                        g.DrawImage(sp, dest, new RectangleF(0, 0, sp.Width, sp.Height), GraphicsUnit.Pixel, fadeAttr);
+                    {
+                        // Only the stable sprite pixels are cached; shadows, fade and effects
+                        // remain at their original painter positions, independent of GPU runs.
+                        bool cached = !_groundWarming && v.Cam3D == null && !bend && fadeAttr == null &&
+                            !IsWaterfall(sprite) && !IsBambooPlant(sprite) &&
+                            g is GdiGfx cg && dest.Width >= 8 && dest.Height >= 8 &&
+                            _cpuStaticSprites.TryDrawSingle(cg, sp, dest, v.Width, v.Height);
+                        if (!cached) g.DrawImage(sp, dest, new RectangleF(0, 0, sp.Width, sp.Height), GraphicsUnit.Pixel, fadeAttr);
+                    }
                 }
                 else { _tri[0] = p[0]; _tri[1] = p[1]; _tri[2] = p[2]; g.DrawImage(sp, _tri); }          // 회전은 평행사변형으로(반투명은 생략)
                 if (!fade && _particleBudget > 0)
@@ -4695,6 +4709,7 @@ namespace GameViewer.App.Render
         {
             if (_terrainDisposed) return;
             _terrainDisposed = true;
+            _cpuStaticSprites.Dispose();
             _landscape?.Dispose(); _landscape = null;
             _baseScale.Dispose();
             _terrainCancel.Cancel();

@@ -11,7 +11,7 @@ $dest = [IO.Path]::GetFullPath($Output)
 if (Test-Path -LiteralPath $dest) { throw "Output must not exist: $dest" }
 & dotnet publish (Join-Path $root 'GameViewer/App/GameViewer.App.csproj') -c Release -o $dest
 if ($LASTEXITCODE -ne 0) { throw 'Publish failed; discard the incomplete output.' }
-foreach ($file in @('GameViewer.App.exe','Config/GameViewer.json','Config/EngineSettings.json','GameData/Hero.json','Assets/Maps/Atlas.json','GameData/Maps/zone1.map.json')) {
+foreach ($file in @('GameViewer.App.exe','Config/GameViewer.json','Config/EngineSettings.json','GameData/Hero.json','Assets/Maps/Atlas.json','Assets/Maps/zone1.height.json','GameData/Maps/zone1.map.json')) {
     if (!(Test-Path -LiteralPath (Join-Path $dest $file) -PathType Leaf)) { throw "Missing publish file: $file" }
 }
 $expected = Join-Path ([IO.Path]::GetTempPath()) ("mmorpg-public-" + [Guid]::NewGuid().ToString('N'))

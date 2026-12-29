@@ -20,15 +20,15 @@
   <!-- 변환기를 먼저 빌드하도록 순서만 건다(어셈블리는 참조하지 않는다). 프로젝트 참조는 BeforeBuild 뒤(ResolveProjectReferences)에 빌드되므로, 아래 생성 단계도 그 뒤에 돈다.
        전체 다시 빌드에서는 모든 프로젝트가 같은 Bin 폴더를 쓰므로, 이 순서가 없으면 변환기 exe가 지워지거나 쓰이는 중에 아래 이벤트가 실행될 수 있다. -->
   <ItemGroup Condition="'$(SkipXlsxConverterBuild)' != 'true' And '$(SkipXlsxGeneration)' != 'true'">
-    <ProjectReference Include="../../XlsxConverter/XlsxConverter.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../../XlsxConverter/XlsxConverter.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <!-- 빌드 전 XlsxConverter 실행: 이 저장소의 GameData(엑셀)로 이 폴더의 생성 코드만 만든다(증분 실행이라 엑셀이 그대로면 바로 끝난다).
        C++ 저장소 쪽 출력(헤더, 뷰어 프로토콜, 크기 목록)은 XlsxConverter.bat이 만든다. 기본값은 이 프로젝트 기준 Game 폴더다. -->
   <PropertyGroup>
     <CsGameDir Condition="'$(CsGameDir)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../..'))</CsGameDir>
-    <XlsxConverterExe Condition="'$(XlsxConverterExe)' == '' And '$(OS)' == 'Windows_NT'">$(CsGameDir)\Bin\$(Configuration)\XlsxConverter.exe</XlsxConverterExe>
-    <XlsxConverterExe Condition="'$(XlsxConverterExe)' == ''">$(CsGameDir)/Bin/$(Configuration)/XlsxConverter.dll</XlsxConverterExe>
+    <XlsxConverterExe Condition="'$(XlsxConverterExe)' == '' And '$(OS)' == 'Windows_NT'">$(CsGameDir)\..\XlsxConverter\Bin\$(Configuration)\XlsxConverter.exe</XlsxConverterExe>
+    <XlsxConverterExe Condition="'$(XlsxConverterExe)' == ''">$(CsGameDir)/../XlsxConverter/Bin/$(Configuration)/XlsxConverter.dll</XlsxConverterExe>
     <XlsxConverterCommand Condition="'$(XlsxConverterCommand)' == '' And '$(OS)' != 'Windows_NT'">dotnet &quot;$(XlsxConverterExe)&quot;</XlsxConverterCommand>
     <XlsxConverterCommand Condition="'$(XlsxConverterCommand)' == ''">&quot;$(XlsxConverterExe)&quot;</XlsxConverterCommand>
   </PropertyGroup>

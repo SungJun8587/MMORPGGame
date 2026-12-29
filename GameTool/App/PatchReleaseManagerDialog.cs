@@ -25,6 +25,7 @@ internal sealed class PatchReleaseManagerDialog : Form
     private readonly string repository;
     private CancellationTokenSource? running;
     private bool closeRequested;
+    private string? lastReissueOutput;
 
     internal PatchReleaseManagerDialog(string root)
     {
@@ -48,7 +49,7 @@ internal sealed class PatchReleaseManagerDialog : Form
         }
         Add("공개 데이터 원본", source, 0);
         Add("에셋 폴더", assets, 1);
-        Add("출력/검사 폴더", output, 2);
+        Add("출력/검사 폴더", OutputFolderButton.WithPath(output, extra: OutputFolderButton.Create(() => lastReissueOutput, "재발행 폴더 열기")), 2);
         Add("서명 개인키 경로", key, 3);
         Add("릴리스 시퀀스", sequence, 4);
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true };
@@ -88,7 +89,7 @@ internal sealed class PatchReleaseManagerDialog : Form
             panel.Controls.Add(new Label { Text = fields[i].Label, Dock = DockStyle.Fill,
                 TextAlign = System.Drawing.ContentAlignment.MiddleLeft }, 0, i);
             inputs[i] = new TextBox { Text = fields[i].Default, Dock = DockStyle.Fill };
-            panel.Controls.Add(inputs[i], 1, i);
+            panel.Controls.Add(i == 4 ? OutputFolderButton.WithPath(inputs[i]) : inputs[i], 1, i);
         }
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft };
@@ -112,6 +113,7 @@ internal sealed class PatchReleaseManagerDialog : Form
             MessageBox.Show(this, "입력 경로, 공개/개인키, 64자리 릴리스 ID, 시퀀스 또는 미존재 출력 폴더를 확인하세요.");
             return;
         }
+        lastReissueOutput = Path.GetFullPath(values[4]);
         await RunAsync("Reissue-PatchRelease.py", new[] {
             "--archive", values[0], "--release", values[1],
             "--current-store", values[2], "--current-release", values[3],

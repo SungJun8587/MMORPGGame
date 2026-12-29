@@ -1,0 +1,7 @@
+﻿2026-12-29 17:41:12 WARNING: AdminCommands enabled; local development only.
+2026-12-29 17:41:14 START AccountServer PID=20760
+2026-12-29 17:41:15 START GatewayServer PID=5740
+2026-12-29 17:41:15 START ZoneServer_1 PID=25644
+2026-12-29 17:41:15 Processes launched. TCP readiness does not guarantee zone registration.
+2026-12-29 17:41:15 Keep this console open to collect server output. Press F to request forced cleanup.
+2026-12-29 17:41:16 EXIT ZoneServer_1 PID=25644 code=-1

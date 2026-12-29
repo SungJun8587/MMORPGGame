@@ -58,9 +58,9 @@ namespace GameViewer.App.Forest
             return n == 0 || n == 1 || n == 2 || n == 3 || n == -1
                 ? null : Marshal.GetDelegateForFunctionPointer<T>(p);
         }
-        private static Api Load(GlContext context)
+        private static Api Load(GlContext context, bool verifiedCurrent = false)
         {
-            if (context == null || !context.IsCurrent) return null;
+            if (context == null || (!verifiedCurrent && !context.IsCurrent)) return null;
             var api = apis.GetValue(context, _ => new Api());
             if (api.Generation != context.ContextGeneration)
             {
@@ -99,7 +99,7 @@ namespace GameViewer.App.Forest
                 t.producerContext.ContextGeneration != t.producerGeneration ||
                 !context.SharesObjectsWith(t.producerContext) || Gl.GetError() != 0)
             { ++AcquireFailures; return false; }
-            var api = Load(context);
+            var api = Load(context, verifiedCurrent: true);
             if (api == null) { ++AcquireFailures; return false; }
             api.Wait(t.producer, 0, ulong.MaxValue); // GL_TIMEOUT_IGNORED
             if (Gl.GetError() != 0) { ++AcquireFailures; return false; }
@@ -115,8 +115,11 @@ namespace GameViewer.App.Forest
             if (t == null || !t.acquired || t.consumerDone) return;
             if (t.consumerContext.ContextGeneration != t.consumerGeneration)
                 throw new InvalidOperationException("Consumer GL context generation changed during fence transfer");
-            if (!t.consumerContext.IsCurrent) t.restoreConsumer();
-            if (!t.consumerContext.IsCurrent) throw new InvalidOperationException("Consumer GL context is unavailable");
+            if (!t.consumerContext.IsCurrent)
+            {
+                t.restoreConsumer();
+                if (!t.consumerContext.IsCurrent) throw new InvalidOperationException("Consumer GL context is unavailable");
+            }
             t.consumer = t.consumerApi.Fence(0x9117u, 0);
             uint error = Gl.GetError();
             if (t.consumer == IntPtr.Zero || error != 0)
@@ -162,8 +165,9 @@ namespace GameViewer.App.Forest
                 {
                     RestoreConsumerAndFinish();
                 }
-                if (!producerContext.IsCurrent) makeProducerCurrent();
-                if (!producerContext.IsCurrent || producerContext.ContextGeneration != producerGeneration)
+                bool producerCurrent = producerContext.IsCurrent;
+                if (!producerCurrent) { makeProducerCurrent(); producerCurrent = producerContext.IsCurrent; }
+                if (!producerCurrent || producerContext.ContextGeneration != producerGeneration)
                     throw new InvalidOperationException("Producer GL context changed during fence transfer");
                 if (consumer != IntPtr.Zero)
                 {

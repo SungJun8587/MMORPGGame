@@ -15,13 +15,15 @@ internal sealed class MapPipelineDialog : Form
     readonly Button backupOnly = new() { Text="GameData 백업만 생성", Dock=DockStyle.Top, Height=40 };
     readonly Button recover = new() { Text="Verify backup / export recovery copy", Dock=DockStyle.Top, Height=40 };
     bool busy;
+    string? lastOutputFolder;
     public MapPipelineDialog(string data)
     {
         if(string.IsNullOrWhiteSpace(data)) throw new IOException("Select GameData first");
         root=Path.GetFullPath(data);
         if(!Directory.Exists(Path.Combine(root,"Maps")) || !File.Exists(Path.Combine(root,"Block.json"))) throw new IOException("Invalid GameData directory");
         Text="Map Pipeline / Safety Review"; Width=1000; Height=700;
-        Controls.Add(log); Controls.Add(backupOnly); Controls.Add(recover); Controls.Add(run);
+        var openFolder=OutputFolderButton.Create(() => lastOutputFolder); openFolder.Dock=DockStyle.Top; openFolder.Height=40;
+        Controls.Add(log); Controls.Add(openFolder); Controls.Add(backupOnly); Controls.Add(recover); Controls.Add(run);
         StudioTheme.Apply(this);
         run.Click += async (_,_) => await Execute(false);
         backupOnly.Click += async (_,_) => await Execute(false, true);
@@ -40,7 +42,7 @@ internal sealed class MapPipelineDialog : Form
             destination=target.SelectedPath;
         }
         busy=true; run.Enabled=recover.Enabled=backupOnly.Enabled=false;
-        try { log.Text=await Task.Run(()=>recovery?Export(selected,destination):onlyBackup?Backup(destination):Stage(destination)); }
+        try { var result=await Task.Run(()=>recovery?Export(selected,destination):onlyBackup?Backup(destination):Stage(destination)); log.Text=result.Message; lastOutputFolder=result.Folder; }
         catch(Exception ex){log.Text="FAILED: "+ex.Message;}
         finally {busy=false;run.Enabled=recover.Enabled=backupOnly.Enabled=true;}
     }
@@ -97,16 +99,16 @@ internal sealed class MapPipelineDialog : Form
     {
         if(!Snapshot(dir).SequenceEqual(expected))throw new IOException("Snapshot mismatch: "+dir);
     }
-    string Backup(string destination)
+    (string Message, string Folder) Backup(string destination)
     {
         string job=NewFolder(destination,"GameData_Backup_");
         string backup=Path.Combine(job,"Backup"); Directory.CreateDirectory(backup);
         var entries=Snapshot(root); if(entries.Length==0)throw new IOException("Empty GameData snapshot");
         Copy(root,backup,entries); Verify(root,entries); Verify(backup,entries);
         File.WriteAllText(Path.Combine(job,"manifest.json"),JsonSerializer.Serialize(entries,new JsonSerializerOptions{WriteIndented=true}));
-        return "Verified backup: "+job+"\r\nNo live files modified.";
+        return ("Verified backup: "+job+"\r\nNo live files modified.", job);
     }
-    string Stage(string destination)
+    (string Message, string Folder) Stage(string destination)
     {
         string job=NewFolder(destination,"GT20_Review_");
         string backup=Path.Combine(job,"Backup"), staging=Path.Combine(job,"Staging");
@@ -130,9 +132,9 @@ internal sealed class MapPipelineDialog : Form
             DeploymentApproved=false, RuntimeVerified=false, Result=result
         },new JsonSerializerOptions{WriteIndented=true}));
         File.WriteAllText(Path.Combine(job,"review.txt"),result+"\nRegistrationApproved=false\nDeploymentApproved=false");
-        return job+"\r\n"+result+"\r\nBackup verified. No live files modified. Registration blocked.";
+        return (job+"\r\n"+result+"\r\nBackup verified. No live files modified. Registration blocked.", job);
     }
-    string Export(string job,string destination)
+    (string Message, string Folder) Export(string job,string destination)
     {
         NoLinks(job);
         string backup=Path.Combine(job,"Backup");
@@ -149,6 +151,6 @@ internal sealed class MapPipelineDialog : Form
         if(Inside(destination,job))throw new IOException("Recovery destination must be outside backup job");
         string target=NewFolder(destination,"GT20_Recovery_");
         Copy(backup,target,entries);Verify(target,entries);
-        return "Verified recovery export: "+target+"\r\nLive restore not performed.";
+        return ("Verified recovery export: "+target+"\r\nLive restore not performed.", target);
     }
 }

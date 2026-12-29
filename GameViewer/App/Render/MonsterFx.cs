@@ -14,6 +14,8 @@ namespace GameViewer.App.Render
     public sealed class MonsterFx
     {
         private readonly Resources _res;
+        private readonly PointF[] _flashStar = new PointF[16];
+        private readonly PointF[] _clawRibbon = new PointF[4];
         public MonsterFx(Resources res) { _res = res; }
 
         /// <summary>이 몬스터의 타격 연출 이름(sprites.json 의 "fx": slime, spores, claws, sonic, slam, blade). 없으면 null.</summary>
@@ -33,13 +35,13 @@ namespace GameViewer.App.Render
         /// <summary>타격 순간(공격 시작 후 ms). 뛰는 몬스터는 착지, 나머지는 StrikeMs.</summary>
         private static float HitMs(Entity e)
         {
-            return AttackPose.StyleOf(e) == AttackStyle.Hop ? AttackPose.DurationMs(e) * 0.62f : AttackPose.StrikeMs;
+            return AttackPose.ContactMs(e);
         }
 
         /// <summary>front=false 는 몸 뒤(속도선/잔상), true 는 몸 위(궤적/충격).</summary>
         public void Draw(IGfx g, Entity e, ViewState v, Look look, float sx, float sy, long now, bool front)
         {
-            if (!Has(e) || e.Dead) return;
+            if (!Has(e) || e.Dead || e.Casting) return;
             float t = now - e.AttackAnimMs, total = AttackPose.DurationMs(e);
             if (t < 0f || t >= total + 200f) return;
             float fl = (float)Math.Sqrt(e.FaceX * e.FaceX + e.FaceY * e.FaceY);
@@ -76,8 +78,58 @@ namespace GameViewer.App.Render
                     case "bossstinger": BossStinger(g, v, sx, sy, px, py, fx, fy, k, sc, (uint)e.Id); break;
                 }
                 Flash(g, v, px, py, k, sc, e.TemplateId, fxn);
+                if (!e.IsBoss && v.Settings.Quality != GfxQuality.Low)
+                    ContactAccent(g,v,fxn,px,py,fx,fy,k);
+                if (v.Settings.Quality != GfxQuality.Low && t>AttackPose.LandingMs(e) && t<total)
+                    RecoveryDust(g,e,v,sx,sy,t,total);
             }
             g.SmoothingMode = sm;
+        }
+
+        private void RecoveryDust(IGfx g,Entity e,ViewState v,float x,float y,float t,float total)
+        {
+            AttackStyle style=AttackPose.StyleOf(e);
+            if(style==AttackStyle.Lunge || e.AttackKind==2) return;
+            float start=AttackPose.LandingMs(e);
+            float u=(t-start)/Math.Max(1f,total-start);
+            if (u<0f || u>=1f || x<-80 || x>v.Width+80 || y<-80 || y>v.Height+80) return;
+            float fade=(1f-u)*(1f-u);
+            float r=Math.Clamp(v.Px((e.IsBoss?1.2f:0.65f)*(0.45f+0.8f*u)),3f,52f);
+            int alpha=Q(95f*fade);
+            if(alpha<=0) return;
+            for(int i=-1;i<=1;i+=2)
+            {
+                float px=x+i*r,py=y-r*0.16f;
+                float w=Math.Max(2f,r*0.45f);
+                g.FillEllipse(_res.Brush(alpha,172,149,114),px-w,py-w*0.4f,w*2f,w*0.8f);
+            }
+        }
+
+        private void ContactAccent(IGfx g,ViewState v,string fxn,float x,float y,float fx,float fy,float k)
+        {
+            if (k<0f || k>=0.55f) return;
+            float p=k/0.55f,r=Math.Clamp(v.Px(0.45f+0.8f*AttackPose.EaseOut(p)),3f,40f);
+            if (x+r<0 || x-r>v.Width || y+r<0 || y-r>v.Height) return;
+            Color c=FlashColor(fxn); int a=Q(165f*(1f-p)*(1f-p));
+            float deg=MathF.Atan2(fy*v.Ky,fx)*57.29578f;
+            if (fxn=="slime" || fxn=="spores")
+            {
+                for(int i=0;i<3;++i)
+                {
+                    float angle=(i*2.0944f+p),dx=MathF.Cos(angle)*r,dy=MathF.Sin(angle)*r*0.65f;
+                    float sr=Math.Max(1f,r*0.15f*(1f-p));
+                    g.FillEllipse(_res.Brush(a,c.R,c.G,c.B),x+dx-sr,y+dy-sr,sr*2,sr*2);
+                }
+            }
+            else if (fxn=="sonic" || fxn=="slam")
+            {
+                g.DrawArc(_res.Pen(a,c.R,c.G,c.B,2f),x-r,y-r*0.55f,r*2,r*1.1f,deg-60f,120f);
+            }
+            else
+            {
+                // Claws/blade: narrow trailing edge follows the actual attack direction.
+                g.DrawArc(_res.Pen(a,c.R,c.G,c.B,1.5f),x-r,y-r*0.82f,r*2,r*1.64f,deg-95f+p*75f,72f);
+            }
         }
 
         // ------------------------------------------------------------------ 공통
@@ -106,7 +158,7 @@ namespace GameViewer.App.Render
             int a = Q(220f * (1f - p));
             g.FillEllipse(_res.Brush(a / 6, c.R, c.G, c.B), px - r * 1.7f, py - r * 1.7f, r * 3.4f, r * 3.4f);
             // 뾰족한 별 모양 섬광(긴 가시와 짧은 가시가 번갈아)
-            PointF[] star = new PointF[16];
+            PointF[] star = _flashStar;
             for (int i = 0; i < 16; ++i)
             {
                 double th = i * Math.PI / 8 + 0.2; float rad = (i & 1) == 0 ? r * (1.5f + 0.5f * Hash((uint)(tpl * 7 + 3), i)) : r * 0.42f;
@@ -152,15 +204,24 @@ namespace GameViewer.App.Render
         {
             float p = (k + 0.1f) / 0.7f; if (p < 0f || p >= 1f) return;
             float ext = AttackPose.EaseOut(p * 1.8f), a = 255f * (1f - p) * (1f - p);
-            float dx = fx >= 0 ? 1f : -1f; if (Math.Abs(fx) < 0.3f) dx = 0.5f;
-            float L = v.Px(2.0f * sc);
-            // 위 앞에서 아래 뒤로 긋는 대각선, 세 줄이 나란히
+            float angle = (float)Math.Atan2(fy * v.Ky, fx) + 0.72f;
+            float ux = (float)Math.Cos(angle), uy = (float)Math.Sin(angle), nx = -uy, ny = ux;
+            float L = Math.Min(140f, v.Px(2.0f * sc));
+            if (L < 2f || a < 16f) return;
+            // Each claw tapers to a point, oriented to the attack instead of a fixed screen diagonal.
             for (int i = -1; i <= 1; ++i)
             {
-                float ox = i * v.Px(0.42f * sc) * 0.8f, oy = i * v.Px(0.42f * sc) * 0.6f;
-                float x0 = px - dx * L * 0.35f + ox, y0 = py - L * 0.5f - oy;
-                float x1 = x0 + dx * L * 0.7f * ext, y1 = y0 + L * 1.0f * ext;
-                Streak(g, v, x0, y0, x1, y1, Math.Max(1.2f, v.Px(0.13f * sc)), Color.FromArgb(255, 120, 90), a);
+                float off = i * L * 0.23f;
+                float x0 = px - ux * L * 0.53f + nx * off, y0 = py - uy * L * 0.53f + ny * off;
+                float x1 = x0 + ux * L * ext, y1 = y0 + uy * L * ext;
+                float w = Math.Max(1f, L * 0.09f) * (1f - p);
+                float mx = x0 + (x1 - x0) * 0.58f, my = y0 + (y1 - y0) * 0.58f;
+                _clawRibbon[0] = new PointF(x0, y0);
+                _clawRibbon[1] = new PointF(mx + nx * w, my + ny * w);
+                _clawRibbon[2] = new PointF(x1, y1);
+                _clawRibbon[3] = new PointF(mx - nx * w, my - ny * w);
+                g.FillPolygon(_res.Brush(Q(a * 0.70f), 255, 80, 45), _clawRibbon);
+                g.DrawLine(_res.Pen(Q(a), 255, 225, 190, 2f), mx, my, x1, y1);
             }
         }
 

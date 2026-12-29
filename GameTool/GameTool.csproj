@@ -16,10 +16,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <None Update="Config\ProjectHealthSettings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Content Include="Scripts\Client\Diagnostics\Measure-GameViewerBuildTime.ps1" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Scripts\Client\Diagnostics\Analyze-ClientFrameLog.ps1" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Scripts\Client\Build\Clear-ClientBuildCache.py" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Scripts\Client\Build\Verify-GameSolutionBuild.ps1" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Scripts\Client\Build\Build-GameViewer.ps1" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Scripts\Client\Deployment\Publish-GameViewer.ps1" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Scripts\Server\Deployment\Publish-GameServer.ps1" CopyToOutputDirectory="PreserveNewest" />

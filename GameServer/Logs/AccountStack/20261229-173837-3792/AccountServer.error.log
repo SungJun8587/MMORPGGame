@@ -1,0 +1,10 @@
+﻿2026-12-29 17:38:39.081 [stdout] info: Microsoft.Hosting.Lifetime[14]
+2026-12-29 17:38:39.081 [stdout]       Now listening on: https://localhost:7443
+2026-12-29 17:38:39.081 [stdout] info: Microsoft.Hosting.Lifetime[0]
+2026-12-29 17:38:39.081 [stdout]       Application started. Press Ctrl+C to shut down.
+2026-12-29 17:38:39.081 [stdout] info: Microsoft.Hosting.Lifetime[0]
+2026-12-29 17:38:39.081 [stdout]       Hosting environment: Production
+2026-12-29 17:38:39.081 [stdout] info: Microsoft.Hosting.Lifetime[0]
+2026-12-29 17:38:39.081 [stdout]       Content root path: K:\GitHub\MMORPGGame\GameServer\AccountServer
+2026-12-29 17:38:39.171 [stderr] [Heartbeat] Key owned by another instance: server:account:01
+2026-12-29 17:38:44.184 [stderr] [Heartbeat] Key owned by another instance: server:account:01

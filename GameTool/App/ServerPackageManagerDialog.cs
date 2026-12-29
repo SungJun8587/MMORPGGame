@@ -31,8 +31,8 @@ internal sealed class ServerPackageManagerDialog : Form
         StartPosition = FormStartPosition.CenterParent;
         role.Items.AddRange(new object[] { "AccountServer", "GatewayServer", "ZoneServer", "PatchServer" }); role.SelectedIndex = 0;
         runtime.Items.AddRange(new object[] { "win-x64", "linux-x64", "linux-arm64" }); runtime.SelectedIndex = 0;
-        var controls = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 100, AutoScroll = true, Padding = new Padding(8), WrapContents = true };
-        controls.Controls.AddRange(new Control[] { role, runtime, selfContained, destination, publish, verify, cancel });
+        var controls = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 132, AutoScroll = true, Padding = new Padding(8), WrapContents = true };
+        controls.Controls.AddRange(new Control[] { role, runtime, selfContained, OutputFolderButton.WithPath(destination, fill: false), publish, verify, cancel });
         var warning = new Label { Dock = DockStyle.Top, Height = 55, Padding = new Padding(10, 5, 10, 0), Text = "생성: 출력 폴더가 없어야 하며 상위 폴더는 존재해야 합니다. 검사: 기존 폴더를 읽기 전용으로 검사합니다.\n패키지 구조 검사는 비밀정보 전체 스캔이나 서버 정상 동작을 보증하지 않습니다." };
         Controls.Add(log); Controls.Add(warning); Controls.Add(controls);
         publish.Click += async (_, _) => await ExecuteAsync(false);

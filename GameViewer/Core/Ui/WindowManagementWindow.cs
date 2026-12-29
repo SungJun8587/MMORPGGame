@@ -57,7 +57,7 @@ namespace GameViewer.Core.Ui
                 layout.Windows[id]=e;
             }
             var old=EngineConfig.Pending.WindowLayout; EngineConfig.Pending.WindowLayout=layout;
-            if(EngineConfig.TrySave(out string error))_status.Text="저장 완료 · 다음 실행부터 위치·고정 설정 복원";
+            if(EngineConfig.TrySavePersonalLayout(out string error))_status.Text="사용자 배치 저장 완료 · 다음 실행부터 복원";
             else {EngineConfig.Pending.WindowLayout=old;_status.Text="저장 실패: "+error;}
         }
         public static void Restore(UiManager manager)

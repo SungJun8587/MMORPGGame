@@ -74,7 +74,8 @@ internal sealed class DiagnosticCenterDialog : Form
             using var accent = new SolidBrush(Color.FromArgb(39, 111, 192));
             e.Graphics.FillRectangle(accent, r.Left + 3, r.Bottom - 4, r.Width - 6, 4);
         }
-        TextRenderer.DrawText(e.Graphics, control.TabPages[e.Index].Text, new Font("맑은 고딕", 9F, FontStyle.Bold), r,
+        using var font = new Font("맑은 고딕", 6F, FontStyle.Bold);
+        TextRenderer.DrawText(e.Graphics, control.TabPages[e.Index].Text, font, r,
             active ? Color.FromArgb(28, 92, 166) : Color.FromArgb(75, 88, 104),
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
     }

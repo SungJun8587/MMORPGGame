@@ -77,7 +77,7 @@ namespace GameViewer.App.Render
         {
             _res = res;
             _monFx = new MonsterFx(res);
-            _creatures = new CreatureRenderer(_sprites);
+            _creatures = new CreatureRenderer(_sprites, _res);
             _decor = new Decor(res);
             _fx = new EffectRenderer(res);
             _petFx = new PetAttackFx(res, _fx);
@@ -89,7 +89,7 @@ namespace GameViewer.App.Render
             _pools = new BiomePools(res);
         }
 
-        public void Dispose() { _sprites.Dispose(); _fx.Dispose(); Props.Dispose(); Biome.Dispose(); _decor.Dispose(); _cpuWorld.Dispose(); }
+        public void Dispose() { _creatures.Dispose(); _sprites.Dispose(); _fx.Dispose(); Props.Dispose(); Biome.Dispose(); _decor.Dispose(); _cpuWorld.Dispose(); _namePlateRects.Dispose(); }
 
         public int SpriteCacheCount { get { return _sprites.Count; } }
 
@@ -127,6 +127,7 @@ namespace GameViewer.App.Render
 
         private readonly List<WorldGpuSprite> _worldRun = new(64);
         private readonly CpuWorldRunCache _cpuWorld = new();
+        private readonly LocalUiLayerCache _namePlateRects = new();
         internal void DrawScene(IGfx g, ViewerSession s, ViewState v, long now,
             Func<GdiGfx, IReadOnlyList<WorldGpuSprite>, bool> tryWorldRun, bool hiddenActorOnly = false)
         {
@@ -359,8 +360,8 @@ namespace GameViewer.App.Render
                     _worldRun.Clear();
                 }
 
-                if (!hiddenActorOnly && tryWorldRun == null && g is GdiGfx cpuGdi && Map != null &&
-                    dr.Kind == 4 && i >= cpuScanUntil && cpuScans < 16 && cpuCandidates < 4)
+                if (!hiddenActorOnly && g is GdiGfx cpuGdi && Map != null &&
+                    dr.Kind == 4 && i >= cpuScanUntil && cpuScans < 64 && cpuCandidates < 8)
                 {
                     ++cpuScans;
                     _worldRun.Clear();
@@ -372,7 +373,7 @@ namespace GameViewer.App.Render
                     int count = _worldRun.Count;
                     cpuScanUntil = i + Math.Max(1, count);
                     long cpuStart = profileObjects ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
-                    if (count >= 3) ++cpuCandidates;
+                    if (count >= 2) ++cpuCandidates;
                     bool cached = _cpuWorld.TryDraw(cpuGdi, _worldRun, v.Width, v.Height);
                     _worldRun.Clear();
                     if (cached)
@@ -459,7 +460,7 @@ namespace GameViewer.App.Render
             // Reuse existing phase counters; do not introduce per-object timers.
             if (profileObjects)
                 LandscapeDiagnostics.Write(FormattableString.Invariant(
-                    $"RP43 WORLD-BATCH enabled={tryWorldRun != null} candidates={worldRunCandidates} warmOnly={worldRunWarmed} attempts={worldRunAttempts} sprites={worldRunSprites} committed={committedWorldRun} committedSprites={worldRunCommittedSprites} gdiObjects={worldRunGdiObjects} scanMs={worldRunScanMs:F2} gpuMs={worldRunGpuMs:F2} cpuRunHits={_cpuWorld.Hits} cpuRunBuilds={_cpuWorld.Builds} cpuRunSprites={_cpuWorld.Sprites}"));
+                    $"RP43 WORLD-BATCH enabled={tryWorldRun != null} candidates={worldRunCandidates} warmOnly={worldRunWarmed} attempts={worldRunAttempts} sprites={worldRunSprites} committed={committedWorldRun} committedSprites={worldRunCommittedSprites} gdiObjects={worldRunGdiObjects} scanMs={worldRunScanMs:F2} gpuMs={worldRunGpuMs:F2} cpuRunHits={_cpuWorld.Hits} cpuRunBuilds={_cpuWorld.Builds} cpuRunSprites={_cpuWorld.Sprites} cpuRunScans={cpuScans} cpuRunCandidates={cpuCandidates} cpuRunAttempts={_cpuWorld.Attempts} cpuRunCold={_cpuWorld.Cold} cpuRunRejects={_cpuWorld.GeometryRejects} cpuRunTranslated={_cpuWorld.TranslatedHits} cpuSpriteHits={Map?.CpuSpriteHits ?? 0} cpuSpriteBuilds={Map?.CpuSpriteBuilds ?? 0} cpuSpriteTranslated={Map?.CpuSpriteTranslated ?? 0} cpuSpriteAttempts={Map?.CpuSpriteAttempts ?? 0} namePlateHits={_namePlateRects.Hits} namePlateBuilds={_namePlateRects.Builds}"));
             if ((_worldProfileFrame & 127u) == 0)
                 LandscapeDiagnostics.Write(FormattableString.Invariant(
                     $"UC08CD19 WORLD-PROFILE totalMs={dbgTotal:F2} collectSortMs={SubMs[2] - _dbgSubBefore[2]:F2} mapObjects={_mapVisible.Count} sorted={_sorted.Count} visibleNpcs={_visibleNpcs.Count} blocksMs={SubMs[0] - _dbgSubBefore[0]:F2} groundFxMs={SubMs[1] - _dbgSubBefore[1]:F2} propsMs={SubMs[3] - _dbgSubBefore[3]:F2} decorMs={SubMs[4] - _dbgSubBefore[4]:F2} entitiesMs={SubMs[5] - _dbgSubBefore[5]:F2} airFxMs={SubMs[6] - _dbgSubBefore[6]:F2} overheadsMs={SubMs[7] - _dbgSubBefore[7]:F2} objMs={_sampleKindMs[4]:F2} objCount={_sampleKindCount[4]} entityDrawMs={_sampleKindMs[1]:F2} entityCount={_sampleKindCount[1]} foregroundMs={_sampleKindMs[8]:F2} foregroundCount={_sampleKindCount[8]} worstMs={_dbgWorstMs:F2} worstKind={_dbgWorstKind} worst={_dbgWorstWhat}"));
@@ -794,6 +795,7 @@ namespace GameViewer.App.Render
             float lift = pose.Lift + CreatureRenderer.HoverNow(e, now);
             DrawGroundShadow(g, bx, groundY, Math.Max(1.05f, look.HalfW * 0.82f), lift, v, look.H, footX, footY);
             DrawAttackDust(g, e, v, look, bx, groundY, now);
+            _fx.Attack.MonsterWindup(g, e, v, look, bx, groundY, now);
             HeroAura.Draw(g, _res, e, v, bx, groundY, now);
             CastLight.DrawBack(g, _fx, e, v, look, bx, groundY, now, ShadowStyle.Dark);
             _fx.DrawAura(g, s, e, v, now, sx, sy);
@@ -810,7 +812,8 @@ namespace GameViewer.App.Render
             // Compute attack progress once and reuse it for throttling and the visible effects.
             float swipe = AttackPose.SwipeProgress(e, now);
             float shot = AttackPose.ShotProgress(e, now);
-            if (e.IsMonster && !e.IsBoss && !selected && v.HoverId != e.Id && !hurt && !e.Moving && v.Scale < 9.0 && hasHeroAnchor && swipe < 0f && shot < 0f)
+            if (e.IsMonster && !e.IsBoss && !selected && v.HoverId != e.Id && !hurt && !e.Moving && !e.Casting && v.Scale < 9.0 && hasHeroAnchor && swipe < 0f && shot < 0f
+                && now - e.AttackAnimMs >= AttackPose.DurationMs(e))
             {
                 float dx0 = x - heroAnchorX, dy0 = y - heroAnchorY;
                 if (dx0 * dx0 + dy0 * dy0 > 3600f) bodyNow = now - now % 125;
@@ -1127,7 +1130,7 @@ namespace GameViewer.App.Render
             int total = AttackPose.DurationMs(e);
             float t = now - e.AttackAnimMs;
             if (t < 0f || t >= total) return;
-            float t0 = st == AttackStyle.Hop ? total * 0.5f : (st == AttackStyle.Slam ? AttackPose.StrikeMs : AttackPose.StrikeMs + AttackPose.HoldMs + 100f);
+            float t0 = AttackPose.LandingMs(e);
             float k = (t - t0) / 260f;
             if (k < 0f || k >= 1f) return;
             float mag = e.IsBoss ? 1.7f : (st == AttackStyle.Slam ? 1.3f : 1f);
@@ -1170,7 +1173,10 @@ namespace GameViewer.App.Render
             }
             float r = v.Px(1.9f), w = v.Px(0.36f);
             if (e.TemplateId == 1)
-                ArcSlash(g, ex, ey - v.Px(0.5f), r * 1.15f, ang - 95f, 160f, prog, Color.FromArgb(200, 225, 255), w * 1.25f, back);
+            {
+                float sign = e.AlternateBasicAttack ? -1f : 1f;
+                ArcSlash(g, ex, ey - v.Px(0.5f), r * 1.15f, ang - 95f * sign, 160f * sign, prog, Color.FromArgb(255, 206, 115), w * 1.25f, back);
+            }
             else if (e.TemplateId == 4)
                 Thrust(g, ex, ey, ang, v.Px(2.9f), prog, Color.FromArgb(170, 240, 235), w * 0.8f, back);
             else ArcSlash(g, ex, ey, r, ang - 65f, 130f, prog, Color.FromArgb(255, 240, 190), w, back);
@@ -1340,19 +1346,26 @@ namespace GameViewer.App.Render
             float tw = _res.MeasureStableText(g, nick, font).Width, w = Math.Max(46f, tw + ic + (self ? 30f : 24f)), h = self ? 20f : (rank >= 0 ? 19f : 16f), x = cx - w / 2f, y = cy - h / 2f;
             if (!dead)
             {
-                using (GraphicsPath pl = P.RoundPath(x, y, w, h, h / 2f))
-                {
-                    using (LinearGradientBrush bg = GfxBrush.Linear(new RectangleF(x, y - 1, w, h + 2), Color.FromArgb(170, 34, 30, 22), Color.FromArgb(185, 8, 8, 14), 90f))
-                        g.FillPath(bg, pl);
-                    g.DrawPath(_res.Pen(210, 214, 184, 112, 1.2f), pl);
-                }
-                g.FillRectangle(_res.Brush(40, 255, 255, 255), x + h / 2f, y + 1.5f, w - h, 2f);                                  // 윗면 광택
-                float dy = cy, dl = x + 7f, dr = x + w - 7f;
-                DrawNicknameDiamond(g, dl, dy);
-                DrawNicknameDiamond(g, dr, dy);
+                var rect = new RectangleF(x, y, w, h);
+                if (!_res.TextCacheOn || !_namePlateRects.TryDraw(g, (w, h, cy-y), rect,
+                    target => DrawNicknamePlate(target, x, y, w, h, cy)))
+                    DrawNicknamePlate(g, x, y, w, h, cy);
             }
             _res.OutlinedText(g, nick, font, c, cx + ic / 2f, cy, _res.Center);
             if (rank >= 0 && !dead) RankIcon.Draw(g, _res, rank, cx + ic / 2f - tw / 2f - rs / 2f - 1f, cy, rs);
+        }
+
+        private void DrawNicknamePlate(IGfx g, float x, float y, float w, float h, float cy)
+        {
+            using (GraphicsPath pl = P.RoundPath(x, y, w, h, h / 2f))
+            {
+                using (LinearGradientBrush bg = GfxBrush.Linear(new RectangleF(x, y - 1, w, h + 2), Color.FromArgb(170, 34, 30, 22), Color.FromArgb(185, 8, 8, 14), 90f))
+                    g.FillPath(bg, pl);
+                g.DrawPath(_res.Pen(210, 214, 184, 112, 1.2f), pl);
+            }
+            g.FillRectangle(_res.Brush(40, 255, 255, 255), x + h / 2f, y + 1.5f, w - h, 2f);
+            DrawNicknameDiamond(g, x + 7f, cy);
+            DrawNicknameDiamond(g, x + w - 7f, cy);
         }
 
         private void DrawNicknameDiamond(IGfx g, float x, float y)

@@ -581,6 +581,8 @@ public sealed class MonsterSystem
 
         uint spawned = 0;
         var slots = new Dictionary<string, uint>();
+        // Separate deterministic stream: spreading fixed homes must not consume level/grade RNG.
+        var spreadRng = new Random(unchecked((int)(0x074B3A29u ^ _zone.ZoneId)));
         ulong expected = 0;
         IReadOnlyList<SpawnEntry> spawns = _data.Spawns;
         for (int n = 0; n < spawns.Count; ++n)
@@ -604,10 +606,23 @@ public sealed class MonsterSystem
                         ? anchor : PickSeparatedPoint(anchor, s.Radius, 0, anchor))
                     : PickFreePoint(anchor, s.Radius);
 
+                // Fixed small-radius Zone1 rows previously produced repeated geometric arrangements.
+                // Keep the authored row (and boss persistence key) intact; relocate only the
+                // ordinary field monster's runtime anchor, so idle/return/respawn agree.
+                Vec2 homeAnchor = anchor;
+                if (_zone.ZoneId == 1 && s.MonsterId != 101 && s.Radius <= 2f
+                    && (s.GradeChancePermille == 0 || s.Grade < (uint)MonsterGrade.Elite)
+                    && _data.ResolveGrade(s.MonsterId, 0) != MonsterGrade.Boss
+                    && TrySpreadFieldHome(spreadRng, anchor, pos, out Vec2 spread))
+                {
+                    pos = spread;
+                    homeAnchor = spread;
+                }
+
                 uint level = (uint)_rng.Next((int)s.MinLevel, (int)s.MaxLevel + 1);
                 uint selected = s.GradeChancePermille > 0 && _rng.Next(1000) < s.GradeChancePermille ? s.Grade : 0u;
                 MonsterGrade grade = _data.ResolveGrade(tmpl.Id, selected);
-                Monster monster = new Monster(MonsterIds.Base | ++_serial, tmpl, this, anchor, s.Radius, _data.FindGradedStat(tmpl.Id, level, grade) ?? throw new InvalidOperationException("Missing graded spawn stats"), grade);
+                Monster monster = new Monster(MonsterIds.Base | ++_serial, tmpl, this, homeAnchor, s.Radius, _data.FindGradedStat(tmpl.Id, level, grade) ?? throw new InvalidOperationException("Missing graded spawn stats"), grade);
                 monster.SpawnRespawnMs = s.RespawnMs != 0 ? s.RespawnMs : FixedGradeRespawn(s, grade);
                 monster.SetSpawnPos(pos);
                 monster._home = pos;
@@ -984,6 +999,68 @@ public sealed class MonsterSystem
     {
         if (e.Id != _clearanceIgnore && e.IsAlive && IsAiMonster(e))
             _clearanceBest = MathF.Min(_clearanceBest, Vec2.DistanceSq(_clearancePoint, e.Pos));
+    }
+
+    // Startup only. Prefer irregular, comfortably spaced positions rather than a
+    // grid/ring or the absolute farthest point (which tends to create formations).
+    private const float FieldHomeSpreadRadius = 10f;
+    private const float FieldHomeMinOffset = 4f;
+    private const float FieldHomeTargetClearance = 8f;
+    private const int FieldHomeSpreadTries = 64;
+
+    private bool TrySpreadFieldHome(Random rng, Vec2 center, Vec2 fallback, out Vec2 best)
+    {
+        best = fallback;
+        if (Zone1Protected(center) || !_zone.IsWalkable(center)) return false;
+
+        float bestClearance = !Zone1Protected(fallback) && _zone.IsWalkable(fallback)
+            ? NeighborClearance(fallback, 0) : -1f;
+        bool found = false;
+        for (int i = 0; i < FieldHomeSpreadTries; ++i)
+        {
+            Vec2 p = ZoneRandom.PointInDisc(rng, center, FieldHomeSpreadRadius);
+            if (Vec2.DistanceSq(center, p) < FieldHomeMinOffset * FieldHomeMinOffset
+                || Zone1Protected(p) || !_zone.IsWalkable(p)) continue;
+            // Do not cross a wall, a road/protected strip, or an impassable height
+            // transition when relocating a spawn. Also require some body clearance.
+            if (!_zone.IsHeightSegmentAllowed(center, p)
+                || (_zone.BlockMap is BlockMap map && !map.IsSegmentClear(center, p))) continue;
+            bool safe = true;
+            int steps = Math.Max(1, (int)MathF.Ceiling(MathF.Sqrt(Vec2.DistanceSq(center, p)) * 2f));
+            for (int k = 1; k <= steps; ++k)
+            {
+                float t = (float)k / steps;
+                if (Zone1Protected(new Vec2(center.X + (p.X - center.X) * t, center.Y + (p.Y - center.Y) * t)))
+                { safe = false; break; }
+            }
+            if (!safe) continue;
+            for (int k = 0; k < 4; ++k)
+            {
+                float a = k * MathF.PI / 2f;
+                Vec2 q = new Vec2(p.X + MathF.Cos(a) * 1.5f, p.Y + MathF.Sin(a) * 1.5f);
+                if (Zone1Protected(q) || !_zone.IsWalkable(q)
+                    || (_zone.BlockMap is BlockMap edgeMap && !edgeMap.IsSegmentClear(p, q))
+                    || !_zone.IsHeightSegmentAllowed(p, q))
+                { safe = false; break; }
+            }
+            if (!safe) continue;
+
+            float clearance = NeighborClearance(p, 0);
+            if (clearance >= FieldHomeTargetClearance * FieldHomeTargetClearance)
+            {
+                best = p;
+                return true;
+            }
+            // Crowded or narrow terrain: only move if the alternative improves
+            // clearance and is not itself packed against another live monster.
+            if (clearance >= 16f && clearance > bestClearance)
+            {
+                best = p;
+                bestClearance = clearance;
+                found = true;
+            }
+        }
+        return found;
     }
 
     private Vec2 PickSeparatedPoint(Vec2 center, float radius, ulong ignore, Vec2 fallback)

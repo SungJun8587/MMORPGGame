@@ -233,6 +233,7 @@ namespace GameViewer.Core.World
         public void Clear()
         {
             _bossMap.Clear(); BossMapKnown = false; BossMapZoneId = 0;
+            _lastCriticalFeedbackMs = -100000;
             LastCorrectMs = -100000; LastCorrectX = LastCorrectY = 0f; LastCorrectReason = default;
             Entities.Clear(); _visualCorrections.Clear(); _departures.Clear(); _bossWarned.Clear(); PlayerNames.Clear(); PlayerRanks.Clear(); MyRank = 0; MyMerit = 0; RankKnown = false; Array.Clear(MyEquip, 0, MyEquip.Length); Array.Clear(MyEquipOwned, 0, MyEquipOwned.Length); EquipKnown = false; MyAccKind = 0; MyAccTier = 0; Array.Clear(MyAccOwned, 0, MyAccOwned.Length); AccessoryKnown = false; LastAccessoryWear = null; EquipGains.Clear(); LastEquipWear = null; LastPromote = null; Effects.Clear(); _projectiles.Clear(); Self = null;
             Array.Clear(EnhanceLevels, 0, EnhanceLevels.Length); Array.Clear(EnhanceStreaks, 0, EnhanceStreaks.Length); EnhanceKnown = false; LastEnhanceRes = null; LastUpgradeRes = null; EnhanceSeq = 0; UpgradeSeq = 0; MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyCombatPower = 0; CombatPowerRaisedMs = 0; MyCombatPowerFrom = 0; CombatPowerDelta = 0; CombatPowerChangedMs = 0; CombatPowerDeltaMs = 0; LastPowerPreview = null; LastPowerInfo = null; ++PowerPreviewDirty; LastCombatSim = null; LastServerInfo = null; CombatSimSeq = 0; MyStats = null; MyExtendedStats = null; CombatLabels.Clear(); MyMp = 0; MyMaxMp = 0; Wallet.Clear(); MyPets = null; LastNpcGift = null; LastPetOp = 0; LastPetResult = 0; LastPetOpMs = 0; LastAdminOp = 0; LastAdminResult = 0; LastAdminValue = 0; LastAdminMs = 0; AdminSeq = 0; ShopLeft.Clear(); PackageMasks.Clear(); ShopStateKnown = false; Attendance.Clear(); Growth.Clear(); GrowthToday = 0; GrowthKnown = false; LastGrowthRes = null; GrowthSeq = 0; AttendanceToday = 0; AttendanceKnown = false; LastAttendanceRes = null; Mails.Clear(); MailNow = 0; MailVersion = 0; MailKnown = false; LastMailRes = null; MailResSeq = 0; LastMailSendResult = 0; LastMailSendId = 0; MailSendSeq = 0; QuestActive.Clear(); QuestDone.Clear(); QuestVersion = 0; QuestKnown = false; QuestNotices.Clear(); LastShopBuy = null; ShopBuySeq = 0; LastPackageRes = null; PackageSeq = 0; Pet.Reset(); _petPhasePrev = PetPhase.None; PetEnabled = false; PetAttackMs = -100000; PetLevelUpMs = -100000; PetGainMs = -100000;
@@ -295,7 +296,7 @@ namespace GameViewer.Core.World
             long age = now - ShakeStartMs;
             if (age < 0 || age >= ShakeMs) return;
             float k = 1f - age / (float)ShakeMs;
-            float a = ShakeAmp * k * k;
+            float a = ShakeAmp * k * k * CombatVisualTiming.ShakeAttackEnvelope(age);
             dx = (float)Math.Sin(age * 0.09) * a; dy = (float)Math.Cos(age * 0.13) * a * 0.7f;
         }
 
@@ -982,6 +983,8 @@ namespace GameViewer.Core.World
             AddLog(now, 1, "위치 보정: " + p.Reason);
         }
 
+        private long _lastCriticalFeedbackMs = -100000;
+
         private void OnDamage(ZcDamageNotify p, long now, bool critical = false)
         {
             Entity target = Find(p.TargetId);
@@ -993,9 +996,13 @@ namespace GameViewer.Core.World
             if (target != null)
             {
                 target.Hp = p.Hp < 0 ? 0 : p.Hp; target.MaxHp = p.MaxHp;
-                target.HitFlashMs = now;
-                SetHitDir(target, attacker, now);
-                target.HitPower = target.MaxHp > 0 ? Math.Max(0.2f, Math.Min(1f, 0.2f + 0.8f * dmg / (0.15f * target.MaxHp))) : 0.4f;       // 최대 체력의 15% 이상이면 최대
+                if (dmg > 0)
+                {
+                    target.HitFlashMs = now;
+                    target.HitCritical = critical;
+                    SetHitDir(target, attacker, now);
+                    target.HitPower = target.MaxHp > 0 ? Math.Max(0.2f, Math.Min(1f, 0.2f + 0.8f * dmg / (0.15f * target.MaxHp))) : 0.4f;
+                }
                 if (p.TargetId == SelfId && attacker != null && attacker.Boss != null && dmg > 0)                                          // 보스에게 맞으면 더 크게 밀리고 흔들린다
                 {
                     float ratio = target.MaxHp > 0 ? dmg / (float)target.MaxHp : 0f;
@@ -1005,8 +1012,16 @@ namespace GameViewer.Core.World
                 }
                 UpdateBossPhase(target, now, false);
                 bool big = target.MaxHp > 0 && (long)dmg * 100 >= (long)target.MaxHp * 12;
-                if (p.TargetId == SelfId && big) { Shake(now, 260, 4f); HitStop(now, 70); }
-                else if (p.AttackerId == SelfId && big) { Shake(now, 150, 2.5f); HitStop(now, 45); }      // 내가 큰 타격을 줄 때 손맛
+                if (dmg > 0 && p.TargetId == SelfId && big) { Shake(now, 260, 4f); HitStop(now, 70); }
+                else if (dmg > 0 && p.AttackerId == SelfId && big) { Shake(now, 150, 2.5f); HitStop(now, 45); }      // 내가 큰 타격을 줄 때 손맛
+                else if (critical && dmg > 0 && SelfId != 0 && (p.TargetId == SelfId || p.AttackerId == SelfId)
+                    && CombatVisualTiming.FeedbackReady(now, _lastCriticalFeedbackMs))
+                {
+                    _lastCriticalFeedbackMs = now;
+                    bool incoming = p.TargetId == SelfId;
+                    Shake(now, incoming ? 180 : 150, incoming ? 2.4f : 1.8f);
+                    HitStop(now, incoming ? 38 : 30);
+                }
                 else if (p.AttackerId == SelfId && target.Boss != null && dmg > 0) HitStop(now, 22);
                 target.PosAt(now, out tx, out ty);
             }
@@ -1027,16 +1042,20 @@ namespace GameViewer.Core.World
                 if (!critical)
                 {
                     ViewEffect d = NewFx(EffectKind.Damage, now, 900, tx, ty);
-                    d.Value = dmg; d.Variant = variant; d.EntityId = p.TargetId;
+                    d.Value = dmg; d.Variant = variant; d.EntityId = p.TargetId; d.TargetId = p.AttackerId;
                 }
-                bool heavyHit = target.MaxHp > 0 && (long)dmg * 100 >= (long)target.MaxHp * 12;
-                ViewEffect s = NewFx(EffectKind.Spark, now, heavyHit ? 480 : 360, tx, ty);
-                s.EntityId = p.TargetId; s.TargetId = p.AttackerId; s.Value = dmg; s.Variant = heavyHit ? 1 : 0;
+                if (dmg > 0)
+                {
+                    bool heavyHit = target.MaxHp > 0 && (long)dmg * 100 >= (long)target.MaxHp * 12;
+                    ViewEffect s = NewFx(EffectKind.Spark, now, heavyHit || critical ? 480 : 360, tx, ty);
+                    s.EntityId = p.TargetId; s.TargetId = p.AttackerId; s.Value = dmg; s.Variant = heavyHit ? 1 : 0;
+                    s.CriticalHit = critical;
+                    s.ImpactDirX = target.HitDirX; s.ImpactDirY = target.HitDirY;
+                }
             }
 
-            if (attacker != null && target != null)
+            if (attacker != null && target != null && !attacker.Dead)
             {
-                attacker.FaceAim(tx, ty, now);
                 bool released = attacker.ConsumeBasicRelease(now, p.TargetId);
                 // A release/impact can account for damage without restarting the attack.
                 bool fromSkill = !released && attacker.ConsumeSkillDamage(now, p.TargetId);
@@ -1044,10 +1063,19 @@ namespace GameViewer.Core.World
                 {
                     float ax, ay; attacker.PosAt(now, out ax, out ay);
                     float dx = tx - ax, dy = ty - ay;
-                    bool ranged = dx * dx + dy * dy > 4.0f * 4.0f;
-                    if (!released) attacker.BeginDamageAttack(now, p.TargetId, (byte)(ranged ? 2 : 0));
+                    // Hero weapon type, not distance, determines the basic attack look.
+                    bool ranged = released ? attacker.AttackKind == 2 :
+                        !attacker.IsBoss && CombatVisualTiming.BasicKind(attacker.IsPlayer, attacker.TemplateId, dx*dx+dy*dy) == 2;
+                    if (!released)
+                    {
+                        attacker.FaceAim(tx, ty, now);
+                        attacker.BeginDamageAttack(now, p.TargetId, (byte)(ranged ? 2 : 0));
+                    }
                     ViewEffect t = NewFx(ranged ? EffectKind.Tracer : EffectKind.Slash, now, ranged ? 260 : 320, tx, ty);
-                    t.EntityId = p.AttackerId;
+                    t.EntityId = p.AttackerId; t.TargetId = p.TargetId;
+                    SnapshotSkillSource(t, attacker, now);
+                    t.HasAttackOrigin = true; t.AttackOriginX = ax; t.AttackOriginY = ay;
+                    t.AttackSequence = attacker.AttackVisualSequence; t.AlternateBasicAttack = attacker.AlternateBasicAttack;
                 }
             }
         }
@@ -1094,7 +1122,7 @@ namespace GameViewer.Core.World
             if (!float.IsFinite(p.PosX) || !float.IsFinite(p.PosY)) { ++MalformedPacketCount; return; }
             _visualCorrections.Remove(e.Id);
             e.ResetAnimationTravel(); e.ResetAttackVisualCorrelation();
-            e.AttackAnimMs = e.HitFlashMs = -100000;
+            e.AttackAnimMs = e.HitFlashMs = -100000; e.HitCritical = false;
             e.StopAt(p.PosX, p.PosY); e.MoveStartMs = now;
             ++TotalRespawns;
             e.Hp = p.Hp; e.MaxHp = p.MaxHp; e.Dead = false; e.DeadAtMs = 0; e.DeathObserved = false; e.GhostHp = e.Hp;
@@ -1139,6 +1167,7 @@ namespace GameViewer.Core.World
             Entity c = Find(p.CasterId);
             if (c == null) return;
             EndCast(c);
+            c.InterruptAttackVisual();
             c.CastSkillId = p.SkillId; c.CastStartMs = now; c.CastTimeMs = p.CastTimeMs;
             c.CastTargetId = p.TargetId; c.CastX = p.X; c.CastY = p.Y;
             c.FaceAim(p.X, p.Y, now);
@@ -1148,6 +1177,7 @@ namespace GameViewer.Core.World
             {
                 ViewEffect t = NewFx(EffectKind.Telegraph, now, (int)p.CastTimeMs + 300, p.X, p.Y);
                 t.Radius = (float)sk.Radius; t.EntityId = p.CasterId; t.SkillId = p.SkillId;
+                SnapshotSkillSource(t, c, now);
             }
             if (p.CasterId == SelfId && SelfSkillResponded != null) SelfSkillResponded(now);
             if (p.CasterId == SelfId && SelfSkillUsed != null) SelfSkillUsed(p.SkillId, true, now);
@@ -1156,9 +1186,20 @@ namespace GameViewer.Core.World
         private void OnSkillCancel(ZcSkillCancelNotify p, long now)
         {
             Entity c = Find(p.CasterId);
-            if (c != null) EndCast(c);
+            if (c != null && c.CastSkillId == p.SkillId) { EndCast(c); c.InterruptAttackVisual(); }
             if (p.CasterId == SelfId) AddLog(now, 1, "시전 취소(" + Data.SkillName(p.SkillId) + "): " + p.Reason);
             if (p.CasterId == SelfId && SelfSkillResponded != null) SelfSkillResponded(now);
+        }
+
+        private static void SnapshotSkillSource(ViewEffect fx, Entity source, long now)
+        {
+            if (source == null) return;
+            fx.SkillSourceKind = source.IsBoss ? (byte)3 : source.IsMonster ? (byte)2 : source.IsPlayer ? (byte)1 : (byte)0;
+            fx.SkillSourceTemplate = source.TemplateId;
+            fx.SkillChainDepth = source.IsPlayer ? source.VisualChainDepth : (byte)0;
+            fx.BossPhaseAtRelease = source.IsBoss ? CombatVisualPolicy.BossPhase(source.BossPhase) : (byte)0;
+            source.PosAt(now, out fx.AttackOriginX, out fx.AttackOriginY);
+            fx.HasAttackOrigin = float.IsFinite(fx.AttackOriginX) && float.IsFinite(fx.AttackOriginY);
         }
 
         private void OnSkill(ZcSkillNotify p, long now)
@@ -1167,7 +1208,14 @@ namespace GameViewer.Core.World
             if (p.SkillId >= BasicAttackSkillIdBase)
             {
                 // 예비 동작이 끝나고 기본 공격이 들어가는 순간. 스킬 연출(베기 궤적 등)은 없고 몬스터의 기본 공격 동작만 시작한다.
-                if (c != null) { ulong target = p.TargetId != 0 ? p.TargetId : c.CastTargetId; EndCast(c); c.BeginBasicRelease(now, target); c.FaceAim(p.X, p.Y, now); }
+                if (c != null)
+                {
+                    ulong target = p.TargetId != 0 ? p.TargetId : c.CastTargetId;
+                    c.PosAt(now, out float ax, out float ay);
+                    float dx = p.X-ax, dy = p.Y-ay;
+                    byte kind = c.IsBoss ? (byte)0 : CombatVisualTiming.BasicKind(c.IsPlayer, c.TemplateId, dx*dx+dy*dy);
+                    EndCast(c); c.BeginBasicRelease(now, target, kind, p.HitCount, c.IsBoss); c.FaceAim(p.X, p.Y, now);
+                }
                 return;
             }
             if (c != null)
@@ -1183,6 +1231,7 @@ namespace GameViewer.Core.World
             {
                 ViewEffect r = NewFx(EffectKind.Ring, now, fxi.BurstMs > 0 ? fxi.BurstMs : 450, p.X, p.Y);
                 r.Radius = (float)sk.Radius; r.SkillId = p.SkillId; r.EntityId = p.CasterId;
+                SnapshotSkillSource(r, c, now);
                 if (c != null && c.Boss != null)
                 {
                     r.DurMs = Math.Max(r.DurMs, 1100);                                                                    // 보스의 범위 스킬 폭발은 균열이 오래 남는다
@@ -1199,6 +1248,7 @@ namespace GameViewer.Core.World
                 bool burst = fxi.BurstMs > 0;
                 ViewEffect s = NewFx(EffectKind.Slash, now, burst ? fxi.BurstMs : (fxi.Style == SkillFxStyle.Blade || fxi.Style == SkillFxStyle.Pierce || fxi.Style == SkillFxStyle.Lance ? 460 : 260), p.X, p.Y);
                 s.EntityId = p.CasterId; s.SkillId = p.SkillId; s.Variant = 1;
+                SnapshotSkillSource(s, c, now);
                 if (burst) s.Radius = sk != null && sk.Radius > 0 ? (float)sk.Radius : 3.5f;
                 if (sk != null && sk.IsAimed)
                 {
@@ -1238,11 +1288,21 @@ namespace GameViewer.Core.World
             ViewEffect fx = NewFx(EffectKind.Projectile, now, (int)p.FlightMs + 600, p.X0, p.Y0);
             fx.X2 = p.X1; fx.Y2 = p.Y1; fx.EntityId = p.CasterId; fx.TargetId = p.TargetId;
             fx.SkillId = p.SkillId; fx.ProjectileId = p.ProjectileId; fx.Value = (int)p.FlightMs;
+            SnapshotSkillSource(fx, c, now);
+            // Projectile origin comes from the actual projectile packet.
+            fx.HasAttackOrigin = true; fx.AttackOriginX = p.X0; fx.AttackOriginY = p.Y0;
             _projectiles[p.ProjectileId] = fx;
             SkillRow sk = Data.Skill(p.SkillId);
             if (p.CasterId == SelfId && SelfSkillResponded != null) SelfSkillResponded(now);
             if (p.CasterId == SelfId && SelfSkillUsed != null && (sk == null || sk.CastTimeMs == 0))
                 SelfSkillUsed(p.SkillId, false, now);
+        }
+
+        private static void CopySkillSource(ViewEffect dest, ViewEffect source)
+        {
+            dest.SkillSourceKind = source.SkillSourceKind; dest.SkillSourceTemplate = source.SkillSourceTemplate;
+            dest.SkillChainDepth=source.SkillChainDepth; dest.BossPhaseAtRelease=source.BossPhaseAtRelease;
+            dest.HasAttackOrigin = source.HasAttackOrigin; dest.AttackOriginX = source.AttackOriginX; dest.AttackOriginY = source.AttackOriginY;
         }
 
         private void OnImpact(ZcSkillImpactNotify p, long now)
@@ -1258,12 +1318,16 @@ namespace GameViewer.Core.World
             {
                 ViewEffect r = NewFx(EffectKind.Ring, now, fxi.BurstMs > 0 ? fxi.BurstMs : 450, p.X, p.Y);
                 r.Radius = (float)sk.Radius; r.SkillId = p.SkillId; r.EntityId = p.CasterId;
+                SnapshotSkillSource(r, caster, now);
+                if (pr != null && pr.SkillSourceKind != 0) CopySkillSource(r, pr);
                 ShakeForSkill(fxi, Find(p.CasterId), p.X, p.Y, now);
             }
             else
             {
                 ViewEffect s = NewFx(EffectKind.Spark, now, fxi.Style == SkillFxStyle.Fireball ? 800 : (fxi.Style == SkillFxStyle.Arrow ? 420 : 260), p.X, p.Y);
                 s.SkillId = p.SkillId;
+                SnapshotSkillSource(s, caster, now);
+                if (pr != null && pr.SkillSourceKind != 0) CopySkillSource(s, pr);
                 if (fxi.Style == SkillFxStyle.Fireball) Shake(now, 220, 2.5f);
             }
         }

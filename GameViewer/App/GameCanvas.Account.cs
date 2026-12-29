@@ -71,7 +71,7 @@ namespace GameViewer.App
         {
             _view.Settings.AutoLogin = !_view.Settings.AutoLogin;
             if (!_view.Settings.AutoLogin) ForgetSavedLogin();
-            _view.Settings.Save(_settingsPath);
+            _view.Settings.SaveUser();
         }
 
         private void SetupAccountUi()

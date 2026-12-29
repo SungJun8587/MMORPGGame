@@ -78,10 +78,11 @@ namespace GameViewer.Core.Ui
         private readonly UiTabBar _tabs;
         private readonly List<List<UiAttendanceEvent>> _groups = new List<List<UiAttendanceEvent>>();      // 일수별 묶음(일수 오름차순). 탭 하나가 묶음 하나다
         private readonly List<UiTabBar> _subs = new List<UiTabBar>();                                         // 묶음마다 서브탭(이벤트가 둘 이상인 묶음만 보인다)
-        private readonly float _top, _gridTop;                                                                // 같은 일수가 여럿인 묶음이 있으면 서브탭 줄만큼 아래로 민다
+        private float _top, _gridTop;                                                                // 같은 일수가 여럿인 묶음이 있으면 서브탭 줄만큼 아래로 민다
         private readonly UiScrollList _grid;
         private readonly UiLabel _title, _desc, _status;
         private int _seen = -1;
+        private readonly List<UiAttendanceEvent> _visibleEvents = new List<UiAttendanceEvent>();
         private long _nowMs;
         private bool _pending;
         private readonly List<UiAttendanceReward> _rowRewards = new List<UiAttendanceReward>();
@@ -89,48 +90,28 @@ namespace GameViewer.Core.Ui
         public AttendanceWindow(UiAttendance model, IAttendanceBackend backend) : base(WindowId, "출석 이벤트", UiWindowSize.WideW, WinH)
         {
             _m = model; _backend = backend;
-            List<UiAttendanceEvent> sorted = new List<UiAttendanceEvent>(_m.Events);
-            sorted.Sort(delegate (UiAttendanceEvent a, UiAttendanceEvent b) { int d = a.Days.CompareTo(b.Days); return d != 0 ? d : a.Id.CompareTo(b.Id); });
-            foreach (UiAttendanceEvent e in sorted)
-            {
-                if (_groups.Count == 0 || _groups[_groups.Count - 1][0].Days != e.Days) _groups.Add(new List<UiAttendanceEvent>());
-                _groups[_groups.Count - 1].Add(e);
-            }
-            bool anySub = false;
-            foreach (List<UiAttendanceEvent> g in _groups) if (g.Count > 1) anySub = true;
-            _top = 76 + (anySub ? SubH : 0); _gridTop = _top + 50;
-            string[] names = new string[Math.Max(1, _groups.Count)];
-            for (int i = 0; i < names.Length; ++i) names[i] = i < _groups.Count ? _groups[i][0].Days + "일" : "출석";
-            _tabs = Add(new UiTabBar(names, new UiRect(UiWindowSize.Pad, 40, InnerW, 30), delegate (int i) { if (i >= 0 && i < _subs.Count) _subs[i].Selected = 0; ShowSubs(); _grid.ScrollTo(0, true); Refresh(); }));
-            _tabs.Visible = _groups.Count > 0; _tabs.NotifyOnReselect = true;         // 위 탭을 (다시) 누르면 서브탭은 늘 첫 번째로 돌아간다
-            for (int gi = 0; gi < _groups.Count; ++gi)
-            {
-                List<UiAttendanceEvent> g = _groups[gi];
-                string[] sn = new string[g.Count];
-                for (int k = 0; k < sn.Length; ++k) sn[k] = g[k].Name;
-                UiTabBar sb = Add(new UiTabBar(sn, new UiRect(UiWindowSize.Pad + 6, 74, InnerW - 12, 24), delegate (int i) { _grid.ScrollTo(0, true); Refresh(); }));
-                sb.Visible = false;
-                _subs.Add(sb);
-            }
+            // 탭 자체는 재사용한다. 완료 이벤트가 사라지면 메뉴와 서브탭을 다시 맞춘다.
+            _top = 76; _gridTop = _top + 50;
+            _tabs = Add(new UiTabBar(Array.Empty<string>(), new UiRect(UiWindowSize.Pad, 40, InnerW, 30), delegate (int i) { if (i >= 0 && i < _subs.Count) _subs[i].Selected = 0; ShowSubs(); _grid.ScrollTo(0, true); Refresh(); }));
+            _tabs.NotifyOnReselect = true;
             _title = Add(new UiLabel("", new UiRect(UiWindowSize.Pad + 12, _top, InnerW - 18, 24), new UiTextStyle(15, UiTheme.TextTitle, UiAlign.Left, true)));
             _desc = Add(new UiLabel("", new UiRect(UiWindowSize.Pad + 2, _top + 28, InnerW - 4, 18), new UiTextStyle(12, UiTheme.TextDim)));
             _grid = Add(new UiScrollList(new UiRect(UiWindowSize.Pad, _gridTop, InnerW, BarY - 26 - _gridTop), RowH, delegate { UiAttendanceEvent e = Current; return e == null ? 0 : (int)((e.Days + PerRow - 1) / PerRow); }) { Plain = true });
             _grid.DrawRow = DrawRow;
             _status = Add(new UiLabel("", new UiRect(UiWindowSize.Pad, BarY - 22, InnerW, 18), new UiTextStyle(12, UiTheme.Text, UiAlign.Right)));
-            ShowSubs();
             Refresh();
         }
 
         /// <summary>위쪽 탭(일수별). 같은 일수의 이벤트가 여럿이면 <see cref="SubTabs"/> 가 이벤트를 나눈다.</summary>
         public UiTabBar Tabs { get { return _tabs; } }
         /// <summary>지금 고른 일수 탭의 서브탭(이벤트가 하나뿐이거나 이벤트가 없으면 null).</summary>
-        public UiTabBar SubTabs { get { int g = _tabs == null ? -1 : _tabs.Selected; return g >= 0 && g < _subs.Count && _groups[g].Count > 1 ? _subs[g] : null; } }
+        public UiTabBar SubTabs { get { int g = _tabs == null ? -1 : _tabs.Selected; return g >= 0 && g < _groups.Count && _groups[g].Count > 1 ? _subs[g] : null; } }
         public int GroupCount { get { return _groups.Count; } }
         public UiAttendanceEvent Selected { get { return Current; } }
 
         private void ShowSubs()
         {
-            for (int i = 0; i < _subs.Count; ++i) _subs[i].Visible = i == _tabs.Selected && _groups[i].Count > 1;
+            for (int i = 0; i < _subs.Count; ++i) _subs[i].Visible = i < _groups.Count && i == _tabs.Selected && _groups[i].Count > 1;
         }
         public UiScrollList Grid { get { return _grid; } }
 
@@ -159,8 +140,65 @@ namespace GameViewer.Core.Ui
             if (changed || _seen != _m.Version) Refresh();
         }
 
+        private void SyncTabs()
+        {
+            // 서버 백엔드와 로컬 테스트 백엔드 모두 완료 이벤트를 그리지 않는다.
+            int n = 0;
+            bool same = true;
+            foreach (UiAttendanceEvent e in _m.Events)
+            {
+                if (e.Finished) continue;
+                if (n >= _visibleEvents.Count || !ReferenceEquals(_visibleEvents[n], e)) same = false;
+                ++n;
+            }
+            if (same && n == _visibleEvents.Count) return;
+
+            UiAttendanceEvent selected = Current;
+            _visibleEvents.Clear();
+            foreach (UiAttendanceEvent e in _m.Events) if (!e.Finished) _visibleEvents.Add(e);
+            List<UiAttendanceEvent> sorted = new List<UiAttendanceEvent>(_visibleEvents);
+            sorted.Sort(delegate (UiAttendanceEvent a, UiAttendanceEvent b) { int d = a.Days.CompareTo(b.Days); return d != 0 ? d : a.Id.CompareTo(b.Id); });
+            _groups.Clear();
+            foreach (UiAttendanceEvent e in sorted)
+            {
+                if (_groups.Count == 0 || _groups[_groups.Count - 1][0].Days != e.Days) _groups.Add(new List<UiAttendanceEvent>());
+                _groups[_groups.Count - 1].Add(e);
+            }
+            bool anySub = false;
+            string[] names = new string[_groups.Count];
+            _tabs.Selected = 0;
+            for (int i = 0; i < _groups.Count; ++i)
+            {
+                List<UiAttendanceEvent> g = _groups[i];
+                names[i] = g[0].Days + "일";
+                anySub |= g.Count > 1;
+                string[] sn = new string[g.Count];
+                int sub = 0;
+                for (int k = 0; k < g.Count; ++k)
+                {
+                    sn[k] = g[k].Name;
+                    if (selected != null && g[k].Id == selected.Id) { _tabs.Selected = i; sub = k; }
+                }
+                if (i == _subs.Count)
+                    _subs.Add(Add(new UiTabBar(sn, new UiRect(UiWindowSize.Pad + 6, 74, InnerW - 12, 24), delegate (int k) { _grid.ScrollTo(0, true); Refresh(); })));
+                _subs[i].Tabs = sn; _subs[i].Selected = sub;
+            }
+            _tabs.Tabs = names; _tabs.Visible = names.Length != 0;
+            _top = 76 + (anySub ? SubH : 0); _gridTop = _top + 50;
+            _title.Bounds = new UiRect(UiWindowSize.Pad + 12, _top, InnerW - 18, 24);
+            _desc.Bounds = new UiRect(UiWindowSize.Pad + 2, _top + 28, InnerW - 4, 18);
+            _grid.Bounds = new UiRect(UiWindowSize.Pad, _gridTop, InnerW, BarY - 26 - _gridTop);
+            _grid.ScrollTo(0, true);
+            ShowSubs();
+        }
+
+        // 네트워크 갱신은 UI Update 뒤에 실행되므로 그 프레임의 그리기 전에 한 번 더 맞춘다.
+        public void SyncVisibleEvents() { if (_seen != _m.Version) Refresh(); }
+
         private void Refresh()
         {
+            SyncTabs();
+            _tabs.Visible = _groups.Count > 0;
             _seen = _m.Version;
             UiAttendanceEvent e = Current;
             _title.Text = e != null ? (string.IsNullOrEmpty(e.Title) ? e.Name : e.Title) : "";

@@ -91,7 +91,7 @@ namespace GameViewer.Core.World
         public long AttackAnimMs = -100000;     // 마지막 공격 동작 시각
         private long _basicReleaseMs = -100000, _damageFallbackMs = -100000;
         private ulong _basicReleaseTarget, _damageFallbackTarget;
-        private bool _basicReleasePending;
+        private uint _basicReleaseRemaining;
         private sealed class SkillDamageWindow
         {
             public ulong Target;
@@ -132,29 +132,45 @@ namespace GameViewer.Core.World
         }
 
         public uint AttackVisualSequence { get; private set; }
+        public byte VisualChainDepth { get; private set; }
+        private long _lastVisualChainMs=-100000;
+        public bool AlternateBasicAttack { get; private set; }
+        private long _lastBasicComboMs = -100000;
         public void StartAttackVisual(long now, byte kind)
         {
+            if(IsPlayer)
+            {
+                VisualChainDepth=GameViewer.Core.Logic.CombatVisualPolicy.NextChain(VisualChainDepth,now,_lastVisualChainMs);
+                _lastVisualChainMs=now;
+            }
+            if (kind == 0)
+            {
+                bool chain = now >= _lastBasicComboMs && now - _lastBasicComboMs <= 950;
+                AlternateBasicAttack = chain && !AlternateBasicAttack;
+                _lastBasicComboMs = now;
+            }
+            else { AlternateBasicAttack = false; _lastBasicComboMs = -100000; }
             AttackAnimMs = now; AttackKind = kind; ++AttackVisualSequence;
         }
 
         // Damage packets carry no attack sequence. Correlate only one damage for
         // the same target and a short release window; unrelated attacks stay visible.
-        public void BeginBasicRelease(long now, ulong target)
+        public void BeginBasicRelease(long now, ulong target, byte kind = 0, uint hits = 1, bool allowAnyTarget = false)
         {
-            bool alreadyShown = target != 0 && _damageFallbackTarget == target &&
+            bool alreadyShown = hits == 1 && target != 0 && _damageFallbackTarget == target &&
                 now >= _damageFallbackMs && now - _damageFallbackMs <= 100;
-            if (!alreadyShown) StartAttackVisual(now, 0);
-            else AttackKind = 0;
+            if (!alreadyShown) StartAttackVisual(now, kind);
+            else AttackKind = kind;
             _basicReleaseMs = now;
-            _basicReleaseTarget = target;
-            _basicReleasePending = !alreadyShown && target != 0;
+            _basicReleaseTarget = hits > 1 || allowAnyTarget ? 0 : target;
+            _basicReleaseRemaining = !alreadyShown && (hits > 1 || allowAnyTarget || target != 0) ? Math.Min(hits,32u) : 0;
             _damageFallbackMs = -100000;
         }
         public bool ConsumeBasicRelease(long now, ulong target)
         {
-            if (!_basicReleasePending || target != _basicReleaseTarget ||
+            if (_basicReleaseRemaining == 0 || (_basicReleaseTarget != 0 && target != _basicReleaseTarget) ||
                 now < _basicReleaseMs || now - _basicReleaseMs > 250) return false;
-            _basicReleasePending = false;
+            --_basicReleaseRemaining;
             return true;
         }
         public uint BeginSkillRelease(long now, ulong target, uint hits)
@@ -163,7 +179,7 @@ namespace GameViewer.Core.World
                 now >= _damageFallbackMs && now - _damageFallbackMs <= 100;
             ResetBasicRelease();
             if (!alreadyShown) StartAttackVisual(now, 1);
-            else AttackKind = 1;
+            else { AttackKind = 1; AlternateBasicAttack = false; _lastBasicComboMs = -100000; }
             return alreadyShown ? 0u : hits;
         }
         public void BeginDamageAttack(long now, ulong target, byte kind)
@@ -173,14 +189,20 @@ namespace GameViewer.Core.World
         }
         public void ResetBasicRelease()
         {
-            _basicReleasePending = false; _damageFallbackMs = -100000;
+            _basicReleaseRemaining = 0; _damageFallbackMs = -100000;
         }
+        // A new cast supersedes the previous visual, but in-flight damage correlation must survive.
+        public void InterruptAttackVisual() { AttackAnimMs = -100000; }
         public void ResetAttackVisualCorrelation()
         {
+            InterruptAttackVisual();
+            VisualChainDepth=0; _lastVisualChainMs=-100000;
             ResetBasicRelease();
             _skillDamageWindows?.Clear();
+            AlternateBasicAttack = false; _lastBasicComboMs = -100000;
         }
         public byte AttackKind;                 // 마지막 공격의 종류: 0 근접 기본, 1 스킬, 2 원거리(발사)
+        public bool HitCritical; // Last confirmed positive damage, visual only.
         public float HitPower = 0.4f;           // 마지막 피격의 세기 0.2~1 (최대 체력 대비 피해량). 반동/번쩍임/사망 때 밀리는 거리가 이에 비례한다
         public float HitDirX, HitDirY;          // 마지막 피격의 방향(공격자 -> 피격자 단위벡터, 0이면 방향 모름)
         public long InvulnUntilMs;

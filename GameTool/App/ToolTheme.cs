@@ -48,6 +48,7 @@ internal static class ToolTheme
 
     public static void Apply(Control root)
     {
+        InteractionCursor.Apply(root);
         if (root.IsDisposed || root is ToolHome) return;
         Form? form = root as Form ?? root.FindForm();
         if (form is ToolHome || (form != null && !IsOrdinaryDialog(form)))

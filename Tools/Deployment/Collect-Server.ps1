@@ -13,6 +13,7 @@ try {
     $repoRoot = [IO.Path]::GetFullPath((Join-Path $deploymentDir '..\..'))
     $serverRoot = Join-Path $repoRoot 'GameServer'
     $releaseRoot = Join-Path $serverRoot 'Bin\Release'
+    $converterRelease = Join-Path $repoRoot 'XlsxConverter\Bin\Release'
     $exeNames = @{
         AccountServer = @('Game.AccountServer.exe','AccountServer.exe')
         GatewayServer = @('Game.GatewayServer.exe','GatewayServer.exe')
@@ -23,6 +24,14 @@ try {
     $candidatePaths = @()
     if (-not [string]::IsNullOrWhiteSpace($SourceDirectory)) {
         $candidatePaths = @([IO.Path]::GetFullPath($SourceDirectory))
+    } elseif ($Server -eq 'XlsxConverter') {
+        # The converter is independent of GameServer; never collect its stale server output.
+        $candidatePaths = @($converterRelease)
+        if (Test-Path -LiteralPath $converterRelease -PathType Container) {
+            $candidatePaths += @(Get-ChildItem -LiteralPath $converterRelease -Directory |
+                Where-Object { $_.Name -match '^net\d' } |
+                ForEach-Object { $_.FullName; (Join-Path $_.FullName 'publish') })
+        }
     } else {
         # Each candidate must be a dedicated output directory, never the shared Release root.
         $projectNames = @($Server, ('Game.' + $Server))
@@ -41,7 +50,7 @@ try {
     }
     # A shared flat Release directory is supported as a fallback. Shared DLLs are
     # retained, while entry-point files belonging to other roles are excluded.
-    if ([string]::IsNullOrWhiteSpace($SourceDirectory) -and (Test-Path -LiteralPath $releaseRoot -PathType Container)) {
+    if ($Server -ne 'XlsxConverter' -and [string]::IsNullOrWhiteSpace($SourceDirectory) -and (Test-Path -LiteralPath $releaseRoot -PathType Container)) {
         $candidatePaths += $releaseRoot
     }
     $valid = @()
@@ -51,6 +60,9 @@ try {
         if ($found.Count -gt 0) { $valid += $path }
     }
     if ($valid.Count -eq 0) {
+        if ($Server -eq 'XlsxConverter') {
+            throw "XlsxConverter Release output not found. Build XlsxConverter\XlsxConverter.csproj -c Release. Checked: $($candidatePaths -join '; ')"
+        }
         throw "Release output not found for $Server. Expected executable: $($exeNames[$Server] -join ', '). Use -SourceDirectory to specify its own output folder. Shared flat GameServer\Bin\Release is supported when the executable exists."
     }
     # Prefer a dedicated directory when both dedicated and shared outputs exist.
@@ -76,7 +88,7 @@ try {
     if ([string]::IsNullOrWhiteSpace($OutputRoot)) { $OutputRoot = Join-Path $deploymentDir 'Packages' }
     $outputBase = [IO.Path]::GetFullPath($OutputRoot)
     $sourceFull = [IO.Path]::GetFullPath($source).TrimEnd('\','/')
-    if ($outputBase.StartsWith($sourceFull + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+    if ($outputBase.TrimEnd('\','/') -ieq $sourceFull -or $outputBase.StartsWith($sourceFull + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
         throw 'Output directory cannot be inside source directory.'
     }
     . (Join-Path $deploymentDir 'Package-Helpers.ps1')
@@ -181,7 +193,7 @@ try {
         # ZoneServer configuration uses GameDataDir=../GameData, relative to the
         # package working directory. Collect the shared dataset at Packages/GameData.
         # Fail before publishing the ZoneServer package if required data is absent.
-        if ($Server -eq 'ZoneServer') {
+        if ($Server -in @('ZoneServer','XlsxConverter')) {
             $dataCandidates = @()
             if (-not [string]::IsNullOrWhiteSpace($GameDataDirectory)) {
                 $dataCandidates = @([IO.Path]::GetFullPath($GameDataDirectory))
@@ -194,6 +206,14 @@ try {
             }
             $dataSource = $null
             foreach ($candidate in $dataCandidates) {
+                if ($Server -eq 'XlsxConverter') {
+                    if ((Test-Path -LiteralPath $candidate -PathType Container) -and
+                        @(Get-ChildItem -LiteralPath $candidate -Filter '*.xlsx' -File | Where-Object { $_.Name -notlike '~$*' }).Count -gt 0) {
+                        $dataSource = $candidate
+                        break
+                    }
+                    continue
+                }
                 if ((Test-Path -LiteralPath (Join-Path $candidate 'Hero.json') -PathType Leaf) -and
                     (Test-Path -LiteralPath (Join-Path $candidate 'Monster.json') -PathType Leaf)) {
                     $dataSource = $candidate
@@ -201,13 +221,15 @@ try {
                 }
             }
             if (-not $dataSource) {
+                if ($Server -eq 'XlsxConverter') { throw "XlsxConverter GameData source with Excel files not found. Checked: $($dataCandidates -join '; '). Existing package was not replaced." }
                 throw "ZoneServer GameData source not found (Hero.json and Monster.json required). Checked: $($dataCandidates -join '; '). Pass -GameDataDirectory with the folder containing generated JSON data. Existing package was not replaced."
             }
             $dataSourceFull = [IO.Path]::GetFullPath($dataSource).TrimEnd('\','/')
             $sharedData = Join-Path $outputBase 'GameData'
             $sharedDataFull = [IO.Path]::GetFullPath($sharedData).TrimEnd('\','/')
             if ($sharedDataFull -ieq $dataSourceFull -or
-                $sharedDataFull.StartsWith($dataSourceFull + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+                $sharedDataFull.StartsWith($dataSourceFull + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or
+                $dataSourceFull.StartsWith($sharedDataFull + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
                 throw 'GameData destination cannot equal or be inside the GameData source.'
             }
             $dataStage = Join-Path $outputBase ('.staging-GameData-' + [guid]::NewGuid().ToString('N'))
@@ -217,7 +239,11 @@ try {
                 Get-ChildItem -LiteralPath $dataSource -Force | ForEach-Object {
                     Copy-Item -LiteralPath $_.FullName -Destination $dataStage -Recurse -Force
                 }
-                foreach ($required in @('Hero.json','Monster.json')) {
+                if ($Server -eq 'XlsxConverter' -and @(Get-ChildItem -LiteralPath $dataStage -Filter '*.xlsx' -File | Where-Object { $_.Name -notlike '~$*' }).Count -eq 0) {
+                    throw 'Excel files missing after GameData copy.'
+                }
+                $requiredFiles = if ($Server -eq 'ZoneServer') { @('Hero.json','Monster.json') } else { @() }
+                foreach ($required in $requiredFiles) {
                     if (-not (Test-Path -LiteralPath (Join-Path $dataStage $required) -PathType Leaf)) {
                         throw "Required GameData missing after copy: $required"
                     }
@@ -274,6 +300,10 @@ try {
         Publish-PackageDirectory -Stage $stage -Destination $destination
         $rootLauncher = Write-PackageRootLauncher -OutputRoot $outputBase -PackageName $Server -ExecutableName $launchFile -ConfigFile $launchConfig
         Write-Host "[LAUNCHER] $rootLauncher"
+        if ($Server -eq 'XlsxConverter') {
+            $cleanLauncher = Write-XlsxConverterCleanLauncher -OutputRoot $outputBase
+            Write-Host "[CLEAN LAUNCHER] $cleanLauncher"
+        }
     } catch {
         Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
         throw

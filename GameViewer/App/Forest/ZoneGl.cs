@@ -1000,6 +1000,42 @@ void main() {
             }
         }
 
+        private CombatParticleBatch _combatParticles;
+        private bool _combatParticlesFailed;
+        internal bool CanUseCombatParticles(int width,int height) =>
+            !_combatParticlesFailed && CanUseOptional(0,width,height);
+        internal bool TryCombatParticles(GpuTextureHandle ground, Bitmap prefix,
+            System.Collections.Generic.IReadOnlyList<CombatParticle> particles, float dx,float dy,out GpuTextureHandle result)
+        {
+            result = null;
+            if (_ctx == null || ground == null || prefix == null || !CanUseCombatParticles(prefix.Width,prefix.Height) ||
+                !CombatParticleBatch.Eligible(particles,dx,dy)) return false;
+            try
+            {
+                _ctx.EnsureCurrent();
+                if (ground.Width != prefix.Width || ground.Height != prefix.Height ||
+                    !ground.PremultipliedAlpha || !ground.TryGetCurrentName(out uint groundName)) return false;
+                _combatParticles ??= new CombatParticleBatch();
+                bool ok = ComposeWorld(ground,prefix,pass =>
+                {
+                    var screen = new RectangleF(0,0,prefix.Width,prefix.Height);
+                    pass.DrawExternal(groundName,screen,ground.BottomLeftOrigin);
+                    UploadOverlay(prefix,true);
+                    if (Gl.GetError()!=0) return false;
+                    pass.DrawExternal(_overlaySlot==1 ? _texOverlaySecond : _texOverlay,screen,false);
+                    _combatParticles.Draw(particles,prefix.Width,prefix.Height,dx,dy);
+                    return true;
+                },out result);
+                if (!ok) { _combatParticlesFailed=true; _compositorDirty=true; Fault(6,"combat particle output rejected"); }
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                _combatParticlesFailed=true; _compositorDirty=true;
+                Fault(6,"combat particles: "+ex.Message); return false;
+            }
+        }
+
         private GpuGroundRenderer _worldRunPass, _worldRunAlternate;
         private GpuTextureHandle _lastPrimaryOutput;
         private GpuGroundRenderer SelectWorldTarget(GpuTextureHandle input)
@@ -1246,6 +1282,7 @@ void main() {
             try
             {
                 _ctx.EnsureCurrent();
+                try { _combatParticles?.Dispose(); } catch (Exception ex) { Console.Error.WriteLine(ex); } finally { _combatParticles=null; }
                 try { _overlayPbo?.Dispose(); } catch (Exception ex) { Console.Error.WriteLine(ex); } finally { _overlayPbo = null; }
                 try { _worldOther.Dispose(); } catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex); }
                 foreach (var layer in _layers)

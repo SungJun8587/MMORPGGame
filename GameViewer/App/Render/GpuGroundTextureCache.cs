@@ -186,6 +186,12 @@ namespace GameViewer.App.Render
             if (entries.TryGetValue(source, out var resident))
             {
                 if (!directional) resident.Value.Speculative = false;
+                else if (resident.Value.Speculative)
+                {
+                    // A texture still ahead of the current motion is not stale.
+                    resident.Value.LastUsedPass = pass;
+                    lru.Remove(resident); lru.AddLast(resident);
+                }
                 ++OptionalResidentHits; return true;
             }
             ++OptionalColdQueries;
@@ -364,9 +370,9 @@ namespace GameViewer.App.Render
             if (bytes <= 0 || bytes > DirectionalLimit) return false;
             long needed = Math.Max(0L, Bytes - (DirectionalLimit - bytes));
             if (needed == 0) return true;
-            // Only retired LOD previews, never ordinary or current/recent textures.
+            // Only retired LOD previews or unused directional textures older than four passes.
             for (var node = lru.First; node != null; node = node.Next)
-                if (node.Value.Superseded &&
+                if (CanReclaimDirectional(node.Value) &&
                     GameViewer.Core.Logic.RenderWorkPolicy.GroundEvictionEligible(node.Value.LastUsedPass, pass))
                 {
                     needed -= node.Value.Bytes;
@@ -374,6 +380,9 @@ namespace GameViewer.App.Render
                 }
             return false;
         }
+
+        private bool CanReclaimDirectional(Entry entry) =>
+            entry.Superseded || (entry.Speculative && entry.LastUsedPass < pass - 4);
 
         private bool TryUpload(Bitmap source, out GpuTextureHandle handle, bool requiredRequest, bool directional)
         {
@@ -406,7 +415,7 @@ namespace GameViewer.App.Render
                 for (var candidate = lru.First; candidate != null && reclaimable < required;
                      candidate = candidate.Next)
                 {
-                    if ((!directional || candidate.Value.Superseded) && GameViewer.Core.Logic.RenderWorkPolicy.GroundEvictionEligible(candidate.Value.LastUsedPass, pass))
+                    if ((!directional || CanReclaimDirectional(candidate.Value)) && GameViewer.Core.Logic.RenderWorkPolicy.GroundEvictionEligible(candidate.Value.LastUsedPass, pass))
                         reclaimable += candidate.Value.Bytes;
                 }
                 if (reclaimable < required)
@@ -439,14 +448,14 @@ namespace GameViewer.App.Render
                 if (data.Stride != w * 4) { UnsupportedDeferrals++; return false; }
                 // Evict retired previews first, unused directional textures second, then ordinary LRU.
                 // Never remove the current/previous frame's textures in either sweep.
-                for (int sweep = 0; sweep < (directional ? 1 : 3) && Bytes > effectiveLimit - bytes; sweep++)
+                for (int sweep = 0; sweep < (directional ? 2 : 3) && Bytes > effectiveLimit - bytes; sweep++)
                 {
                     var victim = lru.First;
                     while (Bytes > effectiveLimit - bytes && victim != null)
                     {
                         var next = victim.Next;
                         if (GameViewer.Core.Logic.RenderWorkPolicy.GroundEvictionEligible(victim.Value.LastUsedPass, pass) &&
-                            (sweep == 0 ? victim.Value.Superseded : sweep == 1 ? victim.Value.Speculative : true))
+                            (sweep == 0 ? victim.Value.Superseded : sweep == 1 ? victim.Value.Speculative && (!directional || CanReclaimDirectional(victim.Value)) : true))
                         {
                             if (victim.Value.Superseded) SupersededEvictions++;
                             else if (victim.Value.Speculative) SpeculativeEvictions++;

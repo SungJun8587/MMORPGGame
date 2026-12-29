@@ -405,16 +405,6 @@
     }
   },
   "maps": {
-    "zone1.height.json": {
-      "Version": "scalar",
-      "ZoneId": "scalar",
-      "TileSize": "scalar",
-      "Width": "scalar",
-      "Height": "scalar",
-      "Units": "scalar",
-      "Status": "scalar",
-      "Cells": []
-    },
     "zone1.layout.json": {
       "ZoneId": "scalar",
       "WorldWidth": "scalar",

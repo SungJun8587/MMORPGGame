@@ -7,6 +7,8 @@
 //***************************************************************************
 using System;
 using GameViewer.Core.World;
+using GameViewer.Core.Logic;
+using GameViewer.Core.Data;
 
 namespace GameViewer.Core.Audio
 {
@@ -21,7 +23,8 @@ namespace GameViewer.Core.Audio
         LevelUp,        // 레벨 업 팡파르
         PickupCommon, PickupGood, PickupRare, PickupEpic,      // 아이템 획득음 (일반 / 고급 / 희귀 / 영웅 이상)
         CoinGain, CoinBig,                                     // 골드 획득음 (보통 / 많이 얻었을 때)
-        DockHover, DockPress, DockClick, DockFold               // 하단 단추: 올림 / 누름 / 실행 / 접기·펴기
+        DockHover, DockPress, DockClick, DockFold,              // 하단 단추: 올림 / 누름 / 실행 / 접기·펴기
+        CriticalImpact, MonsterBite, MonsterHop, MonsterSlam, SkillBlast, SkillQuake, SkillPoison, SkillNova
     }
 
     public static class SfxSynth
@@ -34,6 +37,14 @@ namespace GameViewer.Core.Audio
             if (rate < 8000 || rate > 96000) throw new ArgumentOutOfRangeException("rate");
             switch (kind)
             {
+                case SfxKind.SkillBlast: return Mix(Thump(rate,0.32f,115f,32f,0.72f,0.65f),Sweep(rate,0.19f,2000f,180f,0.82f,0.35f,false));
+                case SfxKind.SkillQuake: return Mix(Thump(rate,0.34f,80f,27f,0.76f,0.32f),Thump(rate,0.17f,240f,90f,0.38f,0.78f));
+                case SfxKind.SkillPoison: return Sweep(rate,0.24f,1350f,340f,0.92f,0.32f,true);
+                case SfxKind.SkillNova: return Mix(Sweep(rate,0.19f,290f,1250f,0.66f,0.48f,true),Thump(rate,0.15f,145f,48f,0.40f,0.24f));
+                case SfxKind.CriticalImpact: return Mix(Thump(rate, 0.19f, 160f, 48f, 0.80f, 0.45f), Sweep(rate, 0.14f, 2400f, 750f, 0.32f, 0.50f, false));
+                case SfxKind.MonsterBite: return Sweep(rate, 0.15f, 290f, 110f, 0.35f, 0.5f, false);
+                case SfxKind.MonsterHop: return Thump(rate, 0.13f, 320f, 105f, 0.42f, 0.22f);
+                case SfxKind.MonsterSlam: return Thump(rate, 0.26f, 95f, 34f, 0.75f, 0.38f);
                 case SfxKind.Hit:     return Thump(rate, 0.11f, 190f, 70f, 0.55f, 0.35f);
                 case SfxKind.HitSoft: return Thump(rate, 0.08f, 240f, 110f, 0.35f, 0.25f);
                 case SfxKind.Heavy:   return Thump(rate, 0.22f, 130f, 45f, 0.75f, 0.45f);
@@ -83,6 +94,14 @@ namespace GameViewer.Core.Audio
         }
 
         /// <summary>심장 박동 "쿵-쿵": 낮은 사인 두 번(두 번째는 조금 약하게).</summary>
+        public static float[] Mix(float[] a, float[] b)
+        {
+            var result = new float[Math.Max(a.Length, b.Length)];
+            for (int i = 0; i < result.Length; ++i)
+                result[i] = Math.Clamp((i < a.Length ? a[i] * 0.78f : 0f) + (i < b.Length ? b[i] * 0.55f : 0f), -1f, 1f);
+            return result;
+        }
+
         private static float[] Heartbeat(int rate)
         {
             float[] a = Thump(rate, 0.14f, 70f, 38f, 0.9f, 0.05f);
@@ -235,7 +254,7 @@ namespace GameViewer.Core.Audio
 
         /// <summary>
         /// 연출 하나가 소리를 낼지, 낸다면 어떤 소리를 얼마나 크게(0..1, 거리 감쇠 반영) 낼지 정한다.
-        /// 피해 숫자/베기/폭발 같은 "사건"만 소리를 내고, 불꽃(Spark)처럼 사건에 딸린 연출은 중복을 피해 조용하다.
+        /// 피해 숫자/베기/폭발 같은 사건만 재생한다. Spark는 별도 피해 숫자가 없는 확정 치명타만 재생한다.
         /// </summary>
         public static bool TryMap(ViewEffect fx, WorldModel w, float selfX, float selfY, out SfxKind kind, out float gain)
         {
@@ -244,17 +263,19 @@ namespace GameViewer.Core.Audio
             {
                 case EffectKind.Damage:
                     {
+                        if (fx.Value <= 0) return false;
                         Entity t = fx.EntityId != 0 ? w.Find(fx.EntityId) : null;
-                        bool heavy = t != null && t.MaxHp > 0 && fx.Value * 100 >= t.MaxHp * 12;
+                        bool heavy = t != null && t.MaxHp > 0 && (long)fx.Value * 100 >= (long)t.MaxHp * 12;
                         if (fx.Variant == 2) kind = heavy ? SfxKind.Heavy : SfxKind.Hurt;           // 내가 맞음
                         else if (fx.Variant == 3) kind = heavy ? SfxKind.Heavy : SfxKind.Hit;       // 내가 때림
                         else kind = heavy ? SfxKind.Heavy : SfxKind.HitSoft;                        // 남들끼리
                         if (t != null && t.IsMonster && !heavy && fx.Variant != 2) kind = SfxKind.HitMonster;   // 몬스터가 맞는 소리
                         break;
                     }
-                case EffectKind.Slash: kind = HeroSound(fx, w, SfxKind.Slash); break;
-                case EffectKind.Tracer: case EffectKind.Projectile: kind = HeroSound(fx, w, SfxKind.Whoosh); break;
-                case EffectKind.Ring: kind = SfxKind.Boom; break;
+                case EffectKind.Spark: if (!fx.CriticalHit) return false; kind = SfxKind.CriticalImpact; break;
+                case EffectKind.Slash: kind = SkillSound(fx, w, HeroSound(fx, w, SfxKind.Slash)); break;
+                case EffectKind.Tracer: case EffectKind.Projectile: kind = SkillSound(fx, w, HeroSound(fx, w, SfxKind.Whoosh)); break;
+                case EffectKind.Ring: kind = SkillSound(fx, w, SfxKind.Boom); break;
                 case EffectKind.Heal: kind = SfxKind.Heal; break;
                 case EffectKind.DeathPuff:
                     {
@@ -270,8 +291,8 @@ namespace GameViewer.Core.Audio
             }
             float dx = fx.X - selfX, dy = fx.Y - selfY;
             float d = (float)Math.Sqrt(dx * dx + dy * dy);
-            bool mine = fx.Variant == 2 || fx.Variant == 3;
-            if (!mine && d > AudibleRange) return false;
+            bool mine = w.SelfId != 0 && (fx.EntityId == w.SelfId || fx.TargetId == w.SelfId || (fx.Kind == EffectKind.Damage && (fx.Variant == 2 || fx.Variant == 3)));
+            if (!mine && (!float.IsFinite(d) || d > AudibleRange)) return false;
             gain = mine || d <= NearRange ? 1f : 1f - (d - NearRange) / (AudibleRange - NearRange) * 0.7f;
             if (kind == SfxKind.HitSoft || kind == SfxKind.Whoosh || kind == SfxKind.Slash || kind == SfxKind.HitMonster
                 || kind == SfxKind.SlashWarrior || kind == SfxKind.ShotArcher || kind == SfxKind.SpellMage || kind == SfxKind.ThrustLancer) gain *= (mine ? 1f : 0.8f);
@@ -279,11 +300,36 @@ namespace GameViewer.Core.Audio
         }
 
         /// <summary>시전/공격한 개체가 영웅이면 그 영웅 고유의 공격음을, 아니면 기본 소리를 돌려준다(영웅 ID 1 전사, 2 궁수, 3 마법사, 4 창병).</summary>
+        private static SfxKind SkillSound(ViewEffect fx, WorldModel w, SfxKind fallback)
+        {
+            if (fx.SkillId==0 || fx.SkillId>=WorldModel.BasicAttackSkillIdBase) return fallback;
+            SkillFxInfo info=SkillFxTable.For(w.Data,fx.SkillId);
+            // Projectile launch uses a release sound, not a premature explosion.
+            if (fx.Kind==EffectKind.Projectile)
+                return info.Style==SkillFxStyle.Arrow ? SfxKind.ShotArcher :
+                    info.Style==SkillFxStyle.Fireball ? SfxKind.Whoosh : fallback;
+            return info.Style switch {
+                SkillFxStyle.Heal => SfxKind.Heal,
+                SkillFxStyle.Poison => SfxKind.SkillPoison,
+                SkillFxStyle.Quake => SfxKind.SkillQuake,
+                SkillFxStyle.Blast or SkillFxStyle.Fireball => SfxKind.SkillBlast,
+                SkillFxStyle.Roar or SkillFxStyle.Nova => SfxKind.SkillNova,
+                SkillFxStyle.Arrow or SkillFxStyle.Volley => SfxKind.ShotArcher,
+                SkillFxStyle.Lance or SkillFxStyle.Pierce => SfxKind.ThrustLancer,
+                _ => fallback
+            };
+        }
+
         private static SfxKind HeroSound(ViewEffect fx, WorldModel w, SfxKind fallback)
         {
             Entity c = fx.EntityId != 0 ? w.Find(fx.EntityId) : null;
-            if (c == null || !c.IsPlayer) return fallback;
-            switch (c.TemplateId)
+            byte source = fx.SkillSourceKind != 0 ? fx.SkillSourceKind :
+                c == null ? (byte)0 : c.IsBoss ? (byte)3 : c.IsMonster ? (byte)2 : c.IsPlayer ? (byte)1 : (byte)0;
+            uint template=fx.SkillSourceKind!=0 ? fx.SkillSourceTemplate : c?.TemplateId ?? 0u;
+            if ((source==2 || source==3) && fx.Kind==EffectKind.Slash)
+                return (source==3 ? AttackStyle.Slam : MonsterTraits.StyleOf(template)) switch { AttackStyle.Hop => SfxKind.MonsterHop, AttackStyle.Slam => SfxKind.MonsterSlam, _ => SfxKind.MonsterBite };
+            if (source!=1) return fallback;
+            switch (template)
             {
                 case 1: return SfxKind.SlashWarrior;
                 case 2: return SfxKind.ShotArcher;

@@ -9,7 +9,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.ZoneCore", "..\GameSer
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.Generated", "..\GameServer\GameCommon\Generated\Game.Generated.csproj", "{DE6419CB-AA52-473E-B2A9-4B696039A6CE}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XlsxConverter", "..\GameServer\XlsxConverter\XlsxConverter.csproj", "{0DEA2B8C-6A83-4B22-AB88-67A5B3BEAC0D}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XlsxConverter", "..\XlsxConverter\XlsxConverter.csproj", "{0DEA2B8C-6A83-4B22-AB88-67A5B3BEAC0D}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.MapCore", "..\GameViewer\MapCore\Game.MapCore.csproj", "{BB7DD8C1-9472-40B9-BC6B-A36844EB1640}"
 EndProject

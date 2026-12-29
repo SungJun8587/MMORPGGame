@@ -36,7 +36,7 @@ namespace GameViewer.App
         private AutoPilot _pilot;
         private BossRush _rush;
         private NpcGuide _npcGuide;
-        private QuestTipQueue _questTips;          // 퀘스트 도움말(Tip)을 한 번씩 알린다(알린 것은 settings.json 에 남는다)
+        private QuestTipQueue _questTips;          // 퀘스트 도움말(Tip)을 한 번씩 알린다(알린 것은 UserSettings.json 에 남는다)
         private bool _questSpotsDirty = true;    // 월드맵의 퀘스트 안내 지점을 다시 계산해야 한다
         private ViewerSession _questSpotsSession;
         private bool _npcResumeAuto;            // NPC 안내로 오기 전에 자동 전투 중이었으면, 대화창을 닫을 때 다시 켠다
@@ -238,7 +238,7 @@ namespace GameViewer.App
             string monsterSummary = $"Monster 3D {(Forest.MonsterGl.MonsterRenderMilliseconds-_perfMonsterRenderMs)/n:0.00} ms | refresh {(Forest.MonsterGl.MonsterRefreshes-_perfMonsterRefreshes)/(double)n:0.0}/frame | interval {Forest.MonsterGl.AdaptiveRefreshMilliseconds:0} ms";
             string monsterCacheSummary = $"Monster LOD hits {Forest.MonsterGl.IdleLodCacheHits-_perfMonsterIdleHits} | deferred {Forest.MonsterGl.BudgetDeferrals-_perfMonsterDeferrals} | idle reserve {Forest.MonsterGl.IdleReserveDeferrals-_perfMonsterReserve}";
             string bitmapPoolSummary = $"Bitmap pool {Forest.MonsterGl.BitmapPoolBytes/1048576.0:0.0} MiB | hits {Forest.MonsterGl.BitmapPoolHits} | misses {Forest.MonsterGl.BitmapPoolMisses} | drops {Forest.MonsterGl.BitmapPoolDrops}";
-            string asyncSummary = $"Async PBO submit {Forest.MonsterGl.AsyncReadbackSubmits-_perfAsyncSubmits} | complete {Forest.MonsterGl.AsyncReadbackCompletes-_perfAsyncCompletes} | fallback {Forest.MonsterGl.AsyncReadbackFallbacks-_perfAsyncFallbacks} | busy {Forest.MonsterGl.AsyncPboBusy-_perfAsyncBusy} | abandonedTotal {Forest.MonsterGl.AsyncReadbackAbandoned} | contextChecksAvoidedTotal {Forest.MonsterGl.AsyncContextChecksAvoided}";
+            string asyncSummary = $"Async PBO submit {Forest.MonsterGl.AsyncReadbackSubmits-_perfAsyncSubmits} | complete {Forest.MonsterGl.AsyncReadbackCompletes-_perfAsyncCompletes} | fallback {Forest.MonsterGl.AsyncReadbackFallbacks-_perfAsyncFallbacks} | busy {Forest.MonsterGl.AsyncPboBusy-_perfAsyncBusy} | abandonedTotal {Forest.MonsterGl.AsyncReadbackAbandoned} | contextChecksAvoidedTotal {Forest.MonsterGl.AsyncContextChecksAvoided} | expiredTotal {Forest.MonsterGl.AsyncExpired} | incompatibleTotal {Forest.MonsterGl.AsyncIncompatible} | ownerRemovedTotal {Forest.MonsterGl.AsyncOwnerRemoved} | lateCompletedTotal {Forest.MonsterGl.AsyncLateCompleted}";
             string pboSummary = $"PBO {Forest.MonsterGl.AsyncPboBytes/1048576.0:0.0} MiB | alloc {Forest.MonsterGl.AsyncPboReallocations-_perfAsyncReallocs} | copy {(Forest.MonsterGl.AsyncCopyMilliseconds-_perfAsyncCopy)/n:0.00} ms/frame";
             if (_performanceHud)
             {
@@ -262,7 +262,7 @@ namespace GameViewer.App
                     $"Collision debug {_renderer.CollisionDebug} | Log {PerfLog} | CPU-side timings"
                 };
             }
-            if (PerfLog) WritePerformanceLog($"RP15 TEXT-METRICS hits={_renderer.Res.TextMetricHits} misses={_renderer.Res.TextMetricMisses} outlinedEntries={_renderer.Res.TextCacheCount} outlinedMisses={_renderer.Res.TextCacheMisses}");
+            if (PerfLog) WritePerformanceLog($"RP15 TEXT-METRICS hits={_renderer.Res.TextMetricHits} misses={_renderer.Res.TextMetricMisses} outlinedEntries={_renderer.Res.TextCacheCount} outlinedMisses={_renderer.Res.TextCacheMisses} sharedPaletteHits={GameViewer.Core.Model3D.MonsterAnimState.SharedPaletteHits} petExactPoseHits={Forest.MonsterGl.PetExactPoseHits} petMatrixHits={Forest.MonsterGl.PetMatrixHits}");
             if (PerfLog) WritePerformanceLog($"PERF {now} FPS {_view.Fps:0.0} | {_view.PerfTiming} | {_view.PerfMemory} | {_view.PerfReadback} | {_view.PerfScene} | {intervalSummary} | {monsterSummary} | {monsterCacheSummary} | {bitmapPoolSummary} | {asyncSummary} | {pboSummary}");
             if (PerfLog)
                 WritePerformanceLog(FormattableString.Invariant($"GPU samples={n} modelBytes={Forest.MonsterGl.ObservedModelGpuBytes} evictions={Forest.MonsterGl.ModelCacheEvictions - _perfModelEvictions} trimMs={Forest.MonsterGl.ModelTrimMilliseconds - _perfModelTrimMs:F3} readCalls={Forest.MonsterGl.ReadbackCalls - _perfReadCalls} readBytes={Forest.MonsterGl.ReadbackBytes - _perfReadBytes} readMs={Forest.MonsterGl.ReadbackMilliseconds - _perfReadMs:F3} resolveMs={Forest.MonsterGl.ResolveMilliseconds - _perfResolveMs:F3} copyMs={Forest.MonsterGl.ReadbackCopyMilliseconds - _perfCopyMs:F3}"));
@@ -329,7 +329,7 @@ namespace GameViewer.App
 #endif
             }
             _start = new StartScreen(_renderer.Res);
-            _view.Settings = ViewSettings.Load(_settingsPath);
+            _view.Settings = ViewSettings.LoadUser(_settingsPath);
             LoadSavedLogin();
             ApplySettings(false);
             _uiData.UseServerData(delegate { return _session; }, delegate { return Now; });          // 가방/재화는 서버가 주는 값으로 채운다
@@ -374,6 +374,29 @@ namespace GameViewer.App
         private bool _attAutoShown;          // 그날 첫 접속의 출석 창을 이미 띄웠는지(실행당 한 번)
         private const int BagDockIndex = 1;          // 창 열기 단추에서 가방의 번호(SetupDock 의 둘째 단추)
 
+        private void ToggleAttendance()
+        {
+            if (_ui.IsOpen(AttendanceWindow.WindowId)) { _ui.Close(AttendanceWindow.WindowId); return; }
+            _uiData.SyncAttendance();
+            if (_data != null && _data.AttendanceEvents.Count == 0)
+            {
+                _ui.Toast("진행 중인 출석 이벤트가 없습니다.", unchecked((int)0xFFFFE896));
+                return;
+            }
+            if (_session == null || !_session.World.AttendanceKnown)
+            {
+                _ui.Toast("출석 이벤트 현황을 확인 중입니다.", unchecked((int)0xFFFFE896));
+                if (_session != null) _session.RequestAttendanceState();
+                return;
+            }
+            if (_uiData.Attendance.Events.Count == 0)
+            {
+                _ui.Toast("진행 중인 출석 이벤트가 없습니다.", unchecked((int)0xFFFFE896));
+                return;
+            }
+            _ui.Open(AttendanceWindow.WindowId);
+        }
+
         private void SetupDock()
         {
             Func<BindAction, Func<string>> hk = delegate (BindAction a) { return delegate { return KeyBindings.KeyName(_view.Settings.Keys.Get(a)); }; };
@@ -397,7 +420,7 @@ namespace GameViewer.App
             add("판다", UiIconKind.Pet, 0, unchecked((int)0xFF7FC8A0), delegate { _ui.Toggle(PetWindow.WindowId); }, open(PetWindow.WindowId), null);
             // 2줄: 임무 출석 업적 미션 성장 (업적/미션은 자리만 있다)
             add("임무", UiIconKind.Quest, 1, unchecked((int)0xFFA0E0B0), delegate { _ui.Toggle(QuestWindow.WindowId); }, open(QuestWindow.WindowId), delegate { return _uiData.QuestLog.ReadyCount; });
-            add("출석", UiIconKind.Calendar, 1, unchecked((int)0xFF6CC48A), delegate { _ui.Toggle(AttendanceWindow.WindowId); }, open(AttendanceWindow.WindowId), delegate { return _uiData.Attendance.Claimable; });
+            add("출석", UiIconKind.Calendar, 1, unchecked((int)0xFF6CC48A), delegate { ToggleAttendance(); }, open(AttendanceWindow.WindowId), delegate { return _uiData.Attendance.Claimable; });
             add("업적", UiIconKind.Achieve, 1, unchecked((int)0xFFF2B84A), soon("업적"), null, null).Label = "업적 (준비 중)";
             add("미션", UiIconKind.Mission, 1, unchecked((int)0xFF58B8F0), soon("미션"), null, null).Label = "미션 (준비 중)";
             add("성장", UiIconKind.Growth, 1, unchecked((int)0xFFE8C45A), delegate { _ui.Toggle(GrowthWindow.WindowId); }, open(GrowthWindow.WindowId), delegate { return _uiData.Growth.Claimable; });
@@ -551,13 +574,14 @@ namespace GameViewer.App
                     _view.Settings.Zone1CameraSv45A3Migrated = true;
                     _view.Settings.Zone1CameraScale = saved;
                     _view.Settings.Zone1CameraSv45Migrated = true;
-                    _view.Settings.Save(_settingsPath);
+                    _view.Settings.SaveUser();
                 }
                 _view.Scale = _targetScale = saved > 0 && double.IsFinite(saved)
                     ? Math.Clamp(saved, bounds.min, bounds.max) : bounds.initial;
             }
             else
                 _view.Scale = _targetScale = _cfg.PixelsPerUnit;
+            _ui.Close(AttendanceWindow.WindowId);
             _uiData.SyncData(_data);
             if (!_demoMode && !_logoutRequested) _session.AdoptLogin(prev);          // 계정 로그인 중이면 존을 바꿔도 다시 로그인하지 않는다(로그아웃이면 이어받지 않는다)
             if (_logoutRequested) _session.SuppressAutoLogin();
@@ -953,6 +977,7 @@ namespace GameViewer.App
             SyncAccountUi();
             if (_gl == null && !AccountBackdrop && _session.State == SessionState.InZone && _session.World.Self != null && _worldFramePresented) TryEnableGl();
             if (AccountBackdrop) { ApplyBgm(); _bgm.Update(); }
+            if (_session.State != SessionState.InZone && _ui.IsOpen(AttendanceWindow.WindowId)) _ui.Close(AttendanceWindow.WindowId);
             if (_session.State != SessionState.InZone && _ui.IsOpen(PetWindow.WindowId)) _ui.Close(PetWindow.WindowId);
             if (_session.State != SessionState.InZone && _ui.IsOpen(SkillBookWindow.WindowId)) _ui.Close(SkillBookWindow.WindowId);       // 연결이 끊기면 스킬 창을 닫는다
             if (_demo != null) _demo.Update(now);
@@ -1036,15 +1061,22 @@ namespace GameViewer.App
             _uiData.SyncMail();
             _uiData.SyncAttendance();
             _uiData.SyncGrowth();
-            if (_uiData.Attendance.NoticeSeq != _attNoticeSeen)
+            bool attendanceNotice = _uiData.Attendance.NoticeSeq != _attNoticeSeen;
+            if (attendanceNotice)
             {
                 _attNoticeSeen = _uiData.Attendance.NoticeSeq;
                 _session.World.AddLog(now, 1, _uiData.Attendance.Notice); _ui.Toast(_uiData.Attendance.Notice, unchecked((int)0xFFFFE896));
-                if (!_attAutoShown) { _attAutoShown = true; _ui.Open(AttendanceWindow.WindowId); }          // 서버가 그날 첫 출석을 해 줬다: 받은 보상을 첫 화면에 보인다
             }
-            else if (!_attAutoShown && _session.World.AttendanceKnown && _uiData.Attendance.Events.Count > 0 && _uiData.Attendance.Claimable > 0)
+            if (!w.AttendanceKnown || _uiData.Attendance.Events.Count == 0)
+                _ui.Close(AttendanceWindow.WindowId);
+            else
             {
-                _attAutoShown = true; _ui.Open(AttendanceWindow.WindowId);          // 서버가 아직 못 해 준 출석이 있으면 창을 열어 마저 받는다(창이 열릴 때 요청한다)
+                if (_ui.Find(AttendanceWindow.WindowId) is AttendanceWindow attendanceWindow)
+                    attendanceWindow.SyncVisibleEvents();
+                if (!_attAutoShown && (attendanceNotice || _uiData.Attendance.Claimable > 0))
+                {
+                    _attAutoShown = true; _ui.Open(AttendanceWindow.WindowId);
+                }
             }
             _uiData.SyncQuest();
             UpdateQuestGuide(now);
@@ -1097,24 +1129,56 @@ namespace GameViewer.App
         }
 
         /// <summary>이번 틱에 새로 생긴 연출마다 규칙(SfxRules)에 따라 효과음을 낸다. 접속 직후 이미 있던 연출은 소리 없이 넘긴다.</summary>
+        private readonly System.Collections.Generic.List<(ViewEffect Fx,SfxKind Kind)> _combatReleases = new(16);
         private void PlayEffectSounds(long now)
         {
+            _combatReleases.Clear();
             WorldModel w = _session.World;
             float sx = 0, sy = 0;
             bool hasSelf = _session.SelfPos(now, out sx, out sy);
             if (!hasSelf) { sx = _view.CamX; sy = _view.CamY; }
+            int combatPriority = 0; SfxKind combatKind = SfxKind.Hit; float combatGain = 0f;
+            ViewEffect combatFx = null; SfxKind? combatRelease = null;
             foreach (ViewEffect fx in w.Effects)
             {
                 if (!_sfxSeen.Add(fx) || !_sfxPrimed || !_sfx.Enabled) continue;
                 SfxKind kind; float gain;
-                if (SfxRules.TryMap(fx, w, sx, sy, out kind, out gain)) _sfx.Play(kind, gain);
+                if (!SfxRules.TryMap(fx, w, sx, sy, out kind, out gain)) continue;
+                int priority = fx.Kind switch
+                {
+                    EffectKind.Spark when fx.CriticalHit => fx.EntityId == w.SelfId || fx.TargetId == w.SelfId ? 6 : 3,
+                    EffectKind.Damage => fx.EntityId == w.SelfId ? 5 : fx.TargetId == w.SelfId ? 4 : 2,
+                    EffectKind.Slash or EffectKind.Tracer or EffectKind.Projectile or EffectKind.Ring => 1,
+                    _ => 0
+                };
+                if (priority == 0) { _sfx.Play(kind, gain); continue; }
+                if (now < fx.StartMs || now - fx.StartMs > 180) continue;
+                if (priority == 1 && _combatReleases.Count < 64 &&
+                    (fx.Kind == EffectKind.Slash || fx.Kind == EffectKind.Tracer || (fx.Kind == EffectKind.Ring && fx.Radius > 0f)))
+                    _combatReleases.Add((fx,kind));
+                if (priority > combatPriority || (priority == combatPriority && gain > combatGain))
+                { combatPriority = priority; combatKind = kind; combatGain = gain; combatFx = fx; combatRelease = null; }
             }
+            // Match after selecting the impact, independent of notification/effect order.
+            if (combatPriority>=2 && combatFx!=null && combatFx.TargetId!=0)
+                foreach(var release in _combatReleases)
+                {
+                    ViewEffect fx=release.Fx;
+                    float dx=combatFx.X-fx.X,dy=combatFx.Y-fx.Y;
+                    bool sameTarget=fx.TargetId!=0 && fx.TargetId==combatFx.EntityId;
+                    bool samePoint=fx.TargetId==0 && fx.X==combatFx.X && fx.Y==combatFx.Y;
+                    bool inBurst=fx.Kind==EffectKind.Ring && fx.Radius>0f && dx*dx+dy*dy<=fx.Radius*fx.Radius;
+                    if (combatFx.TargetId==fx.EntityId && combatFx.StartMs==fx.StartMs && (sameTarget || samePoint || inBurst))
+                    { combatRelease=release.Kind; break; }
+                }
+            _combatReleases.Clear();
             _sfxPrimed = true;
             // 저체력 심장 박동: 체력이 낮을수록 빨라진다. 죽었거나 안전하면 멈춘다.
             Entity me = w.Self;
             bool alive = me != null && !me.Dead && _session.State == SessionState.InZone;
             if (_heart.Tick(now, alive ? Tension.Level(me.Hp, me.MaxHp) : 0f, alive) && _sfx.Enabled)
                 _sfx.Play(SfxKind.Heartbeat, 0.4f + 0.6f * Tension.Level(me.Hp, me.MaxHp));
+            if (combatPriority > 0) _sfx.PlayCombat(combatKind, combatGain, combatRelease);
             if (_sfxSeen.Count > 512)           // 지난 연출 참조가 쌓이지 않게 현재 것만 남긴다
             {
                 _sfxSeen.Clear();
@@ -1309,13 +1373,13 @@ namespace GameViewer.App
                 _gpuReadyStreak = resourcesReady && _gpuGroundFrame != null ? Math.Min(4, _gpuReadyStreak + 1) : 0;
                 bool gpuWaiting = resourcesReady && GameViewer.Core.Logic.RenderWorkPolicy.WaitForGpuGround(
                     gpuEligible, _gpuReadyStreak >= 2, Now, _gpuRevealDeadline);
-                if (resourcesReady && !openedGl && !gpuWaiting) ++_readyFrameCount;
+                if (resourcesReady && !openedGl && !gpuWaiting) _readyFrameCount = Math.Min(8, _readyFrameCount + 1);
                 else _readyFrameCount = 0;
                 if (_readyFrameCount >= 4 && _worldLoadCompleteShown)
                 {
                     _groundShown = true; _groundRevealAt = Now;
                     _resourceWaitExpired = _readyFrameCount < 4;
-                    if (PerfLog) WritePerformanceLog("WORLD-REVEAL groundReady=" + _renderer.VisibleGroundReady + " modelPending=" + Forest.MonsterGl.FrameResourcesPending + " uploadSteps=" + Forest.MonsterGl.UploadSteps + " uploadMs=" + Forest.MonsterGl.UploadMilliseconds.ToString("F1") + " gpuReady=" + (_gpuGroundFrame != null) + " gpuStableFrames=" + _gpuReadyStreak + " stableFrames=" + _readyFrameCount + " waitMs=" + (Now - _groundWaitStarted));
+                    if (PerfLog) WritePerformanceLog("WORLD-REVEAL groundReady=" + _renderer.VisibleGroundReady + " modelPending=" + Forest.MonsterGl.FrameResourcesPending + " uploadSteps=" + Forest.MonsterGl.UploadSteps + " uploadMs=" + Forest.MonsterGl.UploadMilliseconds.ToString("F1") + " gpuReady=" + (_gpuGroundFrame != null) + " gpuStableFrames=" + _gpuReadyStreak + " stableFrames=" + _readyFrameCount + " gpuWaitBudgetMs=" + Math.Max(0L, _gpuRevealDeadline - _groundWaitStarted) + " waitMs=" + (Now - _groundWaitStarted));
                 }
                 else {
                     var ground = _renderer.VisibleGroundCounts();
@@ -1680,6 +1744,41 @@ namespace GameViewer.App
         private long _nextSlowFrameTrialAt;
         private long _gpuMiniMapAttempts, _gpuMiniMapAccepted, _gpuHudAttempts, _gpuHudAccepted;
         private long _gpuActorRetryAt;
+        private long _combatParticleRetryAt, _combatParticleAccepted, _combatParticleAttempts, _combatParticleReportAt;
+        private bool _combatParticleAttempted;
+        private readonly GpuCostTrial _combatParticleCost = new(), _crowdParticleCost = new(), _glowParticleCost = new(), _crowdGlowParticleCost = new();
+        private GpuCostTrial ParticleCost(int count,int glows) => glows>0 ? (count>=96 ? _crowdGlowParticleCost : _glowParticleCost) : count>=96 ? _crowdParticleCost : _combatParticleCost;
+        private long _combatBatches,_combatCpuParticles,_combatGpuParticles,_combatGlowParticles;
+        private void CombatBatchReport(int count,int glows,bool gpu)
+        {
+            ++_combatBatches; _combatGlowParticles+=glows;
+            if(gpu) _combatGpuParticles+=count; else _combatCpuParticles+=count;
+            if (PerfLog && Now>=_combatParticleReportAt)
+            {
+                _combatParticleReportAt=Now+5000;
+                WritePerformanceLog(FormattableString.Invariant($"CQ18 COMBAT-GPU batches={_combatBatches} attempts={_combatParticleAttempts} accepted={_combatParticleAccepted} cpuParticles={_combatCpuParticles} gpuParticles={_combatGpuParticles} glowParticles={_combatGlowParticles} small[{_combatParticleCost.Report(Now)}] crowd[{_crowdParticleCost.Report(Now)}] glow[{_glowParticleCost.Report(Now)}] crowdGlow[{_crowdGlowParticleCost.Report(Now)}]"));
+            }
+        }
+        private int _combatParticleWidth, _combatParticleHeight;
+        private bool TryLiveCombatParticles(GdiGfx g, System.Collections.Generic.IReadOnlyList<CombatParticle> particles)
+        {
+            int glows=Forest.CombatParticleBatch.GlowCount(particles);
+            if (_combatParticleAttempted || _gl == null || _gpuGroundFrame == null || !_groundShown ||
+                !CanComposeMore || Now < _combatParticleRetryAt || !_gl.CanUseCombatParticles(_view.Width,_view.Height) ||
+                (long)_view.Width*_view.Height > 4194304 || !g.TryGetWorldPrefixOffset(out float dx,out float dy) ||
+                !Forest.CombatParticleBatch.Eligible(particles,dx,dy) || !ParticleCost(particles.Count,glows).TryGpu(Now)) return false;
+            _combatParticleAttempted=true; ++_combatParticleAttempts;
+            long started=Stopwatch.GetTimestamp();
+            GpuTextureHandle composed=null;
+            bool ok=g.TryConsumeWorldPrefix((bitmap,x,y) => x==dx && y==dy &&
+                _gl.TryCombatParticles(_gpuGroundFrame,bitmap,particles,x,y,out composed));
+            double elapsed=(Stopwatch.GetTimestamp()-started)*1000.0/Stopwatch.Frequency;
+            _gpuCompositionMs+=elapsed;
+            ParticleCost(particles.Count,glows).Record(Now,true,elapsed*36/Math.Max(1,particles.Count));
+            if (ok) { _gpuGroundFrame=composed; ++_gpuCompositions; ++_combatParticleAccepted; }
+            if (!ok || elapsed>4.0) _combatParticleRetryAt=Now+(ok?500:1500);
+            return ok;
+        }
         private readonly long[] _layerRetryAt = new long[4];
         private readonly WorldGpuSprite[] _uiLayerSingle = new WorldGpuSprite[1];
         private long _gpuCompositionCooldowns, _gpuPrefixAvoided, _actorGatePasses, _actorPixelRejected;
@@ -1810,6 +1909,9 @@ namespace GameViewer.App
             ApplyZone1CameraSafety(Now);
             _gpuGroundFrame = null;
             _gpuCompositions = _gpuActorAttempts = _gpuUiCompositions = 0;
+            _combatParticleAttempted = false;
+            if (_combatParticleWidth!=_view.Width || _combatParticleHeight!=_view.Height)
+            { _combatParticleWidth=_view.Width; _combatParticleHeight=_view.Height; _combatParticleCost.Reset(); _crowdParticleCost.Reset(); _glowParticleCost.Reset(); _crowdGlowParticleCost.Reset(); }
             _uiTrialLane = 1 + _uiTrialLane % 3;
             _gpuCompositionMs = 0;
             // Keep measuring the CPU path but stagger optional prefix trials
@@ -1838,6 +1940,15 @@ namespace GameViewer.App
                 gd.ActorCandidate = accepted => { ++_actorCandidateCount; if (!accepted) ++_actorPolicyRejected; };
                 gd.ActorCostSample = _gl != null && _groundShown && _gl.WantsCostTrial(4) && _gl.CanMeasureCost(4) && _gl.CanUseOptional(4, _view.Width, _view.Height)
                     ? (gpu, ms) => _gl.RecordCost(4, gpu, ms) : null;
+                gd.CombatParticleConsumer = _gl != null && _groundShown && !_gpuGroundLiveFailed &&
+                    _gl.CanUseCombatParticles(_view.Width,_view.Height) && (_combatParticleCost.CanMeasure(Now) || _crowdParticleCost.CanMeasure(Now) || _glowParticleCost.CanMeasure(Now) || _crowdGlowParticleCost.CanMeasure(Now))
+                    ? particles => TryLiveCombatParticles(gd,particles) : null;
+                gd.CombatParticleLayerAllowed = () => _gpuGroundFrame!=null && CanComposeMore && !_combatParticleAttempted &&
+                    Now>=_combatParticleRetryAt && gd.PrefixAvailable?.Invoke()==true;
+                gd.CombatParticleLaneAllowed = glow => glow ? (_glowParticleCost.CanMeasure(Now) || _crowdGlowParticleCost.CanMeasure(Now)) : (_combatParticleCost.CanMeasure(Now) || _crowdParticleCost.CanMeasure(Now));
+                gd.CombatParticleCpuCost = gd.CombatParticleConsumer != null
+                    ? (ms,count,glows) => { if (!_combatParticleAttempted) ParticleCost(count,glows).Record(Now,false,ms*36/Math.Max(1,count)); } : null;
+                gd.CombatParticleBatchReport = gd.CombatParticleConsumer != null ? CombatBatchReport : null;
                 gd.StaticLayerConsumer = _gl != null && _groundShown && !_gpuGroundLiveFailed
                     ? (image, rect) => DrawMeasuredStaticLayer(gd, image, rect, 1) : null;
                 gd.HudStaticLayerConsumer = _gl != null && _groundShown && !_gpuGroundLiveFailed
@@ -1939,7 +2050,7 @@ namespace GameViewer.App
                             case 6: _view.MapSearchName = ""; MapKey(Keys.Space); break;
                             case 7: ShowMapSearch(); break;
                         }
-                        if (i < 4) _view.Settings.Save(_settingsPath);
+                        if (i < 4) _view.Settings.SaveUser();
                         Invalidate();
                         return;
                     }
@@ -2014,7 +2125,7 @@ namespace GameViewer.App
                     {
                         int previousZoom = _view.MiniMapZoom;
                         _view.MiniMapZoom = i == 0 ? Math.Max(1, _view.MiniMapZoom - 1) : i == 1 ? Math.Min(4, _view.MiniMapZoom + 1) : _view.MiniMapZoom == 1 ? 2 : 1;
-                        if (previousZoom != _view.MiniMapZoom) _view.Settings.Save(_settingsPath);
+                        if (previousZoom != _view.MiniMapZoom) _view.Settings.SaveUser();
                         Invalidate(); return true;
                     }
             }
@@ -2156,7 +2267,7 @@ namespace GameViewer.App
                 {
                     int previous = _view.MiniMapZoom;
                     _view.MiniMapZoom = Math.Clamp(previous + Math.Sign(e.Delta), 1, 4);
-                    if (previous != _view.MiniMapZoom) _view.Settings.Save(_settingsPath);
+                    if (previous != _view.MiniMapZoom) _view.Settings.SaveUser();
                     Invalidate();
                 }
                 return; // Never zoom the world camera over the minimap.
@@ -2195,7 +2306,7 @@ namespace GameViewer.App
             if (zone1)
             {
                 _view.Settings.Zone1CameraScale = next;
-                _view.Settings.Save(_settingsPath);
+                _view.Settings.SaveUser();
             }
         }
 
@@ -2489,7 +2600,7 @@ namespace GameViewer.App
             _view.BgmLabel = st.BgmGain > 0f ? _bgm.Now : null;
             _start.Keys = st.Keys;
             if (_session != null) _session.World.HitStopScale = st.FeedbackScale;
-            if (save) st.Save(_settingsPath);
+            if (save) st.SaveUser();
         }
 
         /// <summary>지금 상황(시작 화면/존 안)에 맞는 곡을 틀거나 끈다.</summary>
@@ -2573,7 +2684,7 @@ namespace GameViewer.App
                 if (hit.Kind == "NPC") _view.MapShowNpcs = true;
                 if (hit.Kind == "보스") _view.MapShowBosses = true;
                 if (hit.Kind == "지역") _view.MapShowRegions = true;
-                _view.Settings.Save(_settingsPath);
+                _view.Settings.SaveUser();
                 MapProjection m = WindowsHud.MapProj(_data, _view);
                 m.Zoom = Math.Max(2f, m.Zoom); m.CenterX = hit.X; m.CenterY = hit.Y; m.Clamp();
                 _view.MapZoom = m.Zoom; _view.MapCx = m.CenterX; _view.MapCy = m.CenterY;
@@ -3062,7 +3173,7 @@ namespace GameViewer.App
                 _ui.Hint(tip);
                 _session.World.AddLog(now, 0, "도움말: " + tip);
             }
-            if (_questTips.Dirty) { _questTips.Dirty = false; _view.Settings.Save(_settingsPath); }
+            if (_questTips.Dirty) { _questTips.Dirty = false; _view.Settings.SaveUser(); }
         }
 
         /// <summary>퀘스트 안내 지점으로 간다: NPC 면 그 NPC 앞까지(도착하면 대화창이 열린다), 아니면 그 좌표로.</summary>

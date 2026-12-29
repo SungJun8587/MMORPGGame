@@ -17,19 +17,51 @@ internal sealed class LayoutEditor : Form
     readonly Stack<string> undo=new(), redo=new();
     readonly Dictionary<int,Image> art=new();
     bool resizing; float startScale, startDistance; PointF resizeOrigin;
-    JsonObject root=new(); string? path; bool dirty;
-    public LayoutEditor(){Text="GameTool | HUD 레이아웃";Width=1200;Height=760; var bar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=72};
+    JsonObject root=new(); string? path; byte[]? loadedBytes; bool dirty;
+    public LayoutEditor(string? initialPath = null){Text="GameTool | HUD 레이아웃";Width=1200;Height=760; var bar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=72};
         void Add(string t,Action a){var b=new Button{Text=t,AutoSize=true};b.Click+=(_,_)=>{try{a();}catch(Exception ex){MessageBox.Show(this,ex.Message);}};bar.Controls.Add(b);}
         Add("설정 열기",Open);Add("기본 레이아웃 내보내기",ExportDefaults);Add("HUD 이미지 폴더",LoadArt);Add("실행 취소",()=>History(undo,redo));Add("다시 실행",()=>History(redo,undo));Add("다른 이름으로 저장",Save);Add("1920×1080",()=>Resolution(1920,1080));Add("1280×720",()=>Resolution(1280,720));Add("2560×1440",()=>Resolution(2560,1440));Add("격자 전환",()=>{snap=!snap;preview.Invalidate();});Add("축소",()=>ResizeSelected(-10));Add("확대",()=>ResizeSelected(10));Controls.Add(preview);Controls.Add(grid);Controls.Add(list);Controls.Add(bar);
         preview.Paint+=PaintPreview;preview.Resize+=(_,_)=>preview.Invalidate();preview.MouseDown+=BeginDrag;preview.MouseMove+=Drag;preview.MouseUp+=(_,_)=>{dragging=null;resizing=false;preview.Capture=false;};preview.MouseCaptureChanged+=(_,_)=>{if(!preview.Capture){dragging=null;resizing=false;}};
         foreach(var k in keys)list.Items.Add(k);list.SelectedIndexChanged+=(_,_)=>SelectItem();grid.PropertyValueChanged+=(_,_)=>{if(grid.SelectedObject is Entry e){Checkpoint();var h=Hud();h[e.Key+"X"]=e.X;h[e.Key+"Y"]=e.Y;h[e.Key+"Scale"]=e.Scale;if(e.Key=="Target"||e.Key=="Tracker")h[e.Key+"Manual"]=e.Manual;dirty=true;preview.Invalidate();}};
         FormClosing+=(_,e)=>{if(dirty&&MessageBox.Show(this,"저장하지 않은 변경을 버릴까요?","확인",MessageBoxButtons.YesNo)!=DialogResult.Yes)e.Cancel=true;};list.SelectedIndex=0;
+        if (!string.IsNullOrWhiteSpace(initialPath) && File.Exists(initialPath))
+            try { LoadPath(initialPath); } catch (Exception ex) { MessageBox.Show(this, ex.Message, "HUD 설정"); }
     }
     JsonObject Hud()=>root["HudLayout"] as JsonObject ?? throw new InvalidDataException("HudLayout missing");
     void ExportDefaults(){if(path==null)throw new InvalidOperationException("먼저 설정 파일을 여세요."); LayoutExport.Write(this,"HudLayout",Hud());}
-    void Open(){if(dirty&&MessageBox.Show(this,"변경을 버릴까요?","확인",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;using var d=new OpenFileDialog{Filter="EngineSettings.json|EngineSettings.json|JSON|*.json"};if(d.ShowDialog(this)!=DialogResult.OK)return;var r=JsonNode.Parse(File.ReadAllText(d.FileName)) as JsonObject ?? throw new InvalidDataException("JSON object required");if(r["HudLayout"] is null)r["HudLayout"]=new JsonObject();if(r["HudLayout"] is not JsonObject)throw new InvalidDataException("Invalid HudLayout");root=r;path=d.FileName;undo.Clear();redo.Clear();dirty=false;SelectItem();}
+    void Open(){if(dirty&&MessageBox.Show(this,"변경을 버릴까요?","확인",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;using var d=new OpenFileDialog{Filter="EngineSettings.json|EngineSettings.json|JSON|*.json",InitialDirectory=path==null?null:Path.GetDirectoryName(path)};if(d.ShowDialog(this)!=DialogResult.OK)return;LoadPath(d.FileName);}
+    void LoadPath(string file){var bytes=File.ReadAllBytes(file);var r=ClientSettingsStore.Parse(bytes);if(r["HudLayout"] is null)r["HudLayout"]=new JsonObject();if(r["HudLayout"] is not JsonObject)throw new InvalidDataException("Invalid HudLayout");root=r;path=file;loadedBytes=bytes;undo.Clear();redo.Clear();dirty=false;SelectItem();}
     void SelectItem(){if(path==null||list.SelectedItem is not string k){grid.SelectedObject=null;return;}var h=Hud();int N(string suffix,int fallback)=>h[k+suffix]?.GetValue<int>()??fallback;preview.Invalidate();grid.SelectedObject=new Entry(k){X=N("X",k=="MiniMap"||k=="Menu"?100:k=="Combat"?50:0),Y=N("Y",k=="MiniMap"||k=="Combat"||k=="Log"?100:k=="Target"||k=="Tracker"?20:0),Scale=N("Scale",100),Manual=h[k+"Manual"]?.GetValue<bool>()??false};}
-    void Save(){if(path==null)throw new InvalidOperationException("먼저 설정 파일을 여세요.");using var d=new SaveFileDialog{Filter="JSON|*.json",FileName="EngineSettings.json"};if(d.ShowDialog(this)!=DialogResult.OK)return;if(File.Exists(d.FileName))File.Copy(d.FileName,d.FileName+".gt34.bak",true);var temp=d.FileName+"."+Guid.NewGuid().ToString("N")+".tmp";try{File.WriteAllText(temp,root.ToJsonString(new JsonSerializerOptions{WriteIndented=true}));File.Move(temp,d.FileName,true);dirty=false;}finally{if(File.Exists(temp))File.Delete(temp);}}
+    void Save()
+    {
+        if(path==null)throw new InvalidOperationException("먼저 설정 파일을 여세요.");
+        using var d=new SaveFileDialog{Filter="JSON|*.json",FileName=Path.GetFileName(path),InitialDirectory=Path.GetDirectoryName(path)};
+        if(d.ShowDialog(this)!=DialogResult.OK)return;
+        string destination=Path.GetFullPath(d.FileName);
+        bool same=string.Equals(destination,Path.GetFullPath(path),StringComparison.OrdinalIgnoreCase);
+        byte[]? expected=same?loadedBytes:ClientSettingsStore.Read(destination);
+        if(string.Equals(Path.GetFileName(destination),ClientSettingsStore.EngineFile,StringComparison.OrdinalIgnoreCase))
+        {
+            ClientSettingsStore.Save(Path.GetDirectoryName(destination)!,ClientSettingsStore.EngineFile,root,expected);
+        }
+        else
+        {
+            // Retain standalone export support, but do not overwrite a file edited after reading.
+            if(!ClientSettingsStore.Same(ClientSettingsStore.Read(destination),expected))
+                throw new IOException("설정 파일이 외부에서 변경되었습니다. 다시 읽어 주세요.");
+            if(expected!=null)File.WriteAllBytes(destination+".gt34.bak",expected);
+            var temp=destination+"."+Guid.NewGuid().ToString("N")+".tmp";
+            try
+            {
+                File.WriteAllText(temp,root.ToJsonString(new JsonSerializerOptions{WriteIndented=true}));
+                if(!ClientSettingsStore.Same(ClientSettingsStore.Read(destination),expected))
+                    throw new IOException("설정 파일이 외부에서 변경되었습니다.");
+                if(expected==null)File.Move(temp,destination,false);else File.Replace(temp,destination,null);
+            }
+            finally{if(File.Exists(temp))File.Delete(temp);}
+        }
+        path=destination;loadedBytes=File.ReadAllBytes(destination);dirty=false;
+    }
     void Resolution(int w,int h){rw=w;rh=h;preview.Invalidate();}
     RectangleF Viewport(){float z=Math.Max(.001f,Math.Min((preview.ClientSize.Width-24f)/rw,(preview.ClientSize.Height-24f)/rh));return new RectangleF((preview.Width-rw*z)/2,(preview.Height-rh*z)/2,rw*z,rh*z);}
     int Read(string k,string suffix,int fallback)=>Math.Clamp(Hud()[k+suffix]?.GetValue<int>()??fallback,suffix=="Scale"?60:0,suffix=="Scale"?140:100);

@@ -31,7 +31,7 @@ internal sealed class LauncherPublishDialog : Form
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 140));
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         void Add(int row, string name, Control control) { fields.Controls.Add(new Label { Text = name, AutoSize = true, Anchor = AnchorStyles.Left }, 0, row); control.Anchor = AnchorStyles.Left | AnchorStyles.Right; fields.Controls.Add(control, 1, row); }
-        Add(0, "출력 폴더 (신규)", output);
+        Add(0, "출력 폴더 (신규)", OutputFolderButton.WithPath(output));
         Add(1, "패치 URL", url);
         Add(2, "공개키 PEM", key);
         Add(3, "배포 모드", mode);

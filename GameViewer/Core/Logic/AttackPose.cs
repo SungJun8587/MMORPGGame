@@ -54,6 +54,11 @@ namespace GameViewer.Core.Logic
             return e.IsBoss ? d + 120 : d;
         }
 
+        // Cosmetic contact and landing clocks; no change to network damage timing.
+        public static float ContactMs(Entity e) => StyleOf(e) == AttackStyle.Hop && e.AttackKind != 2 ? DurationMs(e) * 0.70f : StrikeMs;
+        public static float LandingMs(Entity e) => StyleOf(e) == AttackStyle.Hop ? DurationMs(e) * 0.7f :
+            StyleOf(e) == AttackStyle.Slam ? ContactMs(e) : StrikeMs + HoldMs + 100f;
+
         /// <summary>시전 진행도 0~1 (시전 중이 아니면 -1).</summary>
         public static float CastProgress(Entity e, long now)
         {
@@ -101,8 +106,8 @@ namespace GameViewer.Core.Logic
                 float u = t / total;
                 if (u < 0.18f) return Math.Min(last, 1);
                 if (u < 0.5f) return Math.Min(last, last - 1);
-                if (u < 0.62f) return Math.Min(last, 2);
-                if (u < 0.85f) return last;
+                if (u < 0.70f) return Math.Min(last, 2);
+                if (u < 0.90f) return last;
                 return Math.Min(last, 1);
             }
             float f = Strike(t, e.AttackKind == 1 ? -0.3f : 0f, total);
@@ -175,9 +180,9 @@ namespace GameViewer.Core.Logic
                         Push(ref p, fx, fy, 0.9f * skill * EaseOut(u / 0.5f) * (1f - EaseInOut((u - 0.5f) / 0.5f)), 0f);
                         p.ScaleY *= 1f + 0.18f * rise;
                         p.ScaleX *= 1f - 0.08f * rise;
-                        if (u > 0.5f && u < 0.85f)
+                        if (u > 0.70f && u < 0.98f)
                         {
-                            float sq = (float)Math.Sin(Math.PI * (u - 0.5f) / 0.35f);
+                            float sq = CombatVisualTiming.LandingCompression(u);
                             p.ScaleY *= 1f - 0.22f * sq; p.ScaleX *= 1f + 0.16f * sq;
                         }
                     }
@@ -186,7 +191,11 @@ namespace GameViewer.Core.Logic
                         // 내려찍기: 짓누르고 땅이 울린다
                         Push(ref p, fx, fy, 0.35f * mag * skill * f, 9f * f * lean);
                         p.ScaleY *= 1f - 0.20f * f; p.ScaleX *= 1f + 0.12f * f;
-                        if (t > StrikeMs && t < StrikeMs + 200) p.OffX += (float)Math.Sin(t / 11.0) * 0.07f * mag * (1f - (t - StrikeMs) / 200f);
+                        if (t > StrikeMs && t < StrikeMs + 200)
+                        {
+                            float elapsed=t-StrikeMs;
+                            p.OffX += MathF.Sin(elapsed/11f)*0.07f*mag*(1f-elapsed/200f)*EaseInOut(elapsed/22f);
+                        }
                     }
                     else
                     {
@@ -215,8 +224,11 @@ namespace GameViewer.Core.Logic
             float hitMs = HitReactMs(e);
             if (th >= 0f && th < hitMs && (e.HitDirX != 0f || e.HitDirY != 0f))
             {
-                float k = 1f - th / hitMs; k *= k;
-                float resist = (e.IsBoss ? 0.3f : (e.IsMonster ? 1f : 0.8f)) * (0.6f + 1.1f * e.HitPower);       // 센 타격일수록 더 멀리, 더 크게 흔들린다
+                // Fast compression, smooth rebound, no movement/collision mutation.
+                float k = HitEnvelope(th, hitMs);
+                float critical = e.HitCritical ? 1.12f : 1f;
+                float resist = (e.IsBoss ? 0.3f : (e.IsMonster ? 1f : 0.8f)) * (0.6f + 1.1f * e.HitPower) * critical;
+                if (e.Casting) resist *= 0.45f; // preserve readable windup/cast       // 센 타격일수록 더 멀리, 더 크게 흔들린다
                 float push = 0.30f * k * resist;
                 p.OffX += e.HitDirX * push; p.OffY += e.HitDirY * push;
                 p.Lean += e.HitDirX * 14f * k * resist;
@@ -226,6 +238,15 @@ namespace GameViewer.Core.Logic
         }
 
         /// <summary>피격 반동이 이어지는 시간(밀리초). 세게 맞을수록 길다.</summary>
+        public static float HitEnvelope(float age, float duration)
+        {
+            if (age < 0f || age >= duration || duration <= 0f) return 0f;
+            const float rise = 24f;
+            if (age < rise) return EaseOut(age / rise);
+            float u = Math.Clamp((age - rise) / Math.Max(1f, duration - rise), 0f, 1f);
+            return 1f - EaseInOut(u);
+        }
+
         public static float HitReactMs(Entity e) { return 240f + 130f * e.HitPower; }
 
         /// <summary>하얗게 번쩍이는 시간(밀리초).</summary>
@@ -268,7 +289,7 @@ namespace GameViewer.Core.Logic
         /// <summary>영웅의 원거리 발사(활 시위/지팡이 구슬) 섬광을 그릴 시점인지. 반환값은 진행도 0~1(아니면 -1).</summary>
         public static float ShotProgress(Entity e, long now)
         {
-            if (e.Dead || e.IsMonster || e.AttackKind != 2) return -1f;
+            if (e.Dead || e.Casting || e.IsMonster || e.AttackKind != 2) return -1f;
             float t = now - e.AttackAnimMs;
             const float dur = 200f;
             if (t < 0f || t >= dur) return -1f;
@@ -278,7 +299,7 @@ namespace GameViewer.Core.Logic
         /// <summary>근접 휘두름 궤적을 그릴 시점인지. 반환값은 진행도 0~1(아니면 -1).</summary>
         public static float SwipeProgress(Entity e, long now)
         {
-            if (e.Dead || e.AttackKind != 0) return -1f;
+            if (e.Dead || e.Casting || e.AttackKind != 0) return -1f;
             float t = now - e.AttackAnimMs;
             const float dur = 190f;
             if (t < 0f || t >= dur) return -1f;

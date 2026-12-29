@@ -47,6 +47,8 @@ namespace GameViewer.App.Forest
             public float[] PendingVertices;
             public int NextTexture;
             public long GpuBytes, LastUsed;
+            public WeaponTrailProbe WeaponProbe;
+            public float ContactPhase, AlternateContactPhase;
         }
 
         private sealed class Inst
@@ -56,6 +58,7 @@ namespace GameViewer.App.Forest
             public Bitmap Bmp; public bool Hurt; public int Enhance, WeaponTier; public bool Pbr; public bool Dead; public long DeathStamp; public long AttackStamp, CastStamp, HitStamp; public bool Casting, Walking; public bool IdleLod;
             public bool Running; public uint AttackSequence;
             public bool SynchronousPose; public float RenderedYaw, RenderedGain;
+            public long WeaponStamp = long.MinValue; public uint WeaponSequence; public PointF WeaponA, WeaponB;
         }
 
         /// <summary>false 로 두면 몬스터 3D 를 쓰지 않는다(--no-3d, 환경변수 GAMEVIEWER_NO3D / GAMEVIEWER_NO3DMONSTER).</summary>
@@ -234,7 +237,9 @@ namespace GameViewer.App.Forest
                 ai.NowMs = now; ai.Dead = e.Dead; ai.DeadAtMs = e.DeadAtMs;
                 ai.Walking = walking; ai.Running = running; ai.Walked = walked;
                 ai.AttackKind = e.AttackKind; ai.AttackSequence = e.AttackVisualSequence;
-                ai.AlternateAttack = e.IsPlayer && e.AttackVisualSequence != 0 && (e.AttackVisualSequence & 1u) == 0;
+                if (e.IsPlayer && (e.TemplateId == 1 || e.TemplateId == 4) && e.AttackKind == 0)
+                { ai.ContactClipPhase = gm.ContactPhase; ai.ContactAltClipPhase = gm.AlternateContactPhase; }
+                ai.AlternateAttack = e.AlternateBasicAttack && (e.IsMonster || (e.IsPlayer && (e.TemplateId == 1 || e.TemplateId == 4)));
                 ai.BasicWindup = e.CastSkillId >= WorldModel.BasicAttackSkillIdBase;
                 ai.HeavyHit = !e.IsBoss && e.HitPower >= 0.85f;
                 ai.AttackStartMs = e.AttackAnimMs; ai.AttackMs = e.IsMonster ? AttackPose.DurationMs(e) : (int)GameViewer.App.Render.HeroWeapons.TotalMs; ai.HitStartMs = e.HitFlashMs; ai.Seed = (int)(e.Id & 0xFFFF);
@@ -321,6 +326,12 @@ namespace GameViewer.App.Forest
                     MonsterRenderMilliseconds += elapsed;
                     ++MonsterRefreshes;
                 }
+                if ((direct || (!_asyncSubmitted && it.Bmp != null)) && e.IsPlayer && !e.Dead && !e.Casting &&
+                    (e.TemplateId == 1 || e.TemplateId == 4) && gm.WeaponProbe != null &&
+                    (it.Anim.Role == AnimRole.Attack || it.Anim.Role == AnimRole.AttackAlt || it.Anim.Role == AnimRole.SkillAttack) &&
+                    gm.WeaponProbe.Project(gm.M, gm.Palette, _mvp, out it.WeaponA, out it.WeaponB))
+                { it.WeaponStamp = now; it.WeaponSequence = e.AttackVisualSequence; }
+                else it.WeaponStamp = long.MinValue;
                 if (direct)
                 {
                     // The display consumed GPU pixels; the old CPU bitmap is NOT fresh.
@@ -337,6 +348,14 @@ namespace GameViewer.App.Forest
                 return it.Bmp;
             }
             catch (Exception ex) { Fail("그리기 실패", ex); return null; }
+        }
+
+        internal static bool TryWeaponSample(Entity e, long now, out PointF a, out PointF b, out long stamp)
+        {
+            a = b = default; stamp = 0;
+            if (!Insts.TryGetValue(e.Id, out Inst it) || it.WeaponStamp == long.MinValue ||
+                it.WeaponStamp > now || now - it.WeaponStamp > 65 || it.WeaponSequence != e.AttackVisualSequence) return false;
+            a = it.WeaponA; b = it.WeaponB; stamp = it.WeaponStamp; return true;
         }
 
         private static void AdaptInterval()
@@ -385,6 +404,17 @@ namespace GameViewer.App.Forest
                     GltfModel m = GltfModel.Load(path);
                     if (_shutdown) return;
                     g.M = m; g.Hm = Math.Max(0.2f, m.MaxY); g.Palette = new float[m.PaletteCount * 16];
+                    // Optional cosmetic metadata; never fail model loading because of it.
+                    try
+                    {
+                        g.WeaponProbe = WeaponTrailProbe.Find(m, g.Hm);
+                        if (g.WeaponProbe != null)
+                        {
+                            g.ContactPhase = g.WeaponProbe.EstimateContact(m, AnimRoles.Find(m, AnimRole.Attack), g.Hm);
+                            g.AlternateContactPhase = g.WeaponProbe.EstimateContact(m, AnimRoles.Find(m, AnimRole.AttackAlt), g.Hm);
+                        }
+                    }
+                    catch (Exception) { g.ContactPhase = g.AlternateContactPhase = 0f; }
                     if (m.PaletteCount > MonsterShaders.MaxBones) throw new InvalidDataException("관절이 너무 많습니다(" + m.PaletteCount + " > " + MonsterShaders.MaxBones + ")");
                     g.PendingVertices = m.BuildVertexBuffer();
                     if (!_shutdown) g.State = MState.Parsed;

@@ -144,7 +144,7 @@ namespace GameViewer.App.Render
                 edgeMs = ProfileMs(t - stamp);
                 double totalMs = timeMs + fogMs + dustMs + rainMs + snowMs + lightningMs + edgeMs;
                 LandscapeDiagnostics.Write(FormattableString.Invariant(
-                    $"UC08CD22 WEATHER-PROFILE totalMs={totalMs:F2} timeMs={timeMs:F2} fogMs={fogMs:F2} dustMs={dustMs:F2} rainMs={rainMs:F2} snowMs={snowMs:F2} lightningMs={lightningMs:F2} edgeMs={edgeMs:F2} rain={w.Rain:F2} snow={w.Snow:F2} fog={w.Fog:F2} dust={w.Dust:F2} quality={q} gradientHits={_gradientHits} gradientMisses={_gradientMisses} rpOverlayHits={_overlayHits} rpOverlayBuilds={_overlayBuilds}"));
+                    $"UC08CD22 WEATHER-PROFILE totalMs={totalMs:F2} timeMs={timeMs:F2} fogMs={fogMs:F2} dustMs={dustMs:F2} rainMs={rainMs:F2} snowMs={snowMs:F2} lightningMs={lightningMs:F2} edgeMs={edgeMs:F2} rain={w.Rain:F2} snow={w.Snow:F2} fog={w.Fog:F2} dust={w.Dust:F2} quality={q} gradientHits={_gradientHits} gradientMisses={_gradientMisses} rpOverlayHits={_overlayHits} rpOverlayBuilds={_overlayBuilds} singleTimeTrials={_singleTimeTrials} singleTimeLosses={_singleTimeLosses}"));
             }
         }
 
@@ -169,12 +169,17 @@ namespace GameViewer.App.Render
         private readonly OverlayCache _timeOverlay = new OverlayCache();
         private readonly OverlayCache _edgeOverlay = new OverlayCache();
         private long _overlayHits, _overlayBuilds;
+        private object _timeCandidate;
+        private int _timeRepeats, _timeCooldown;
+        private double _directTimeMs;
+        private long _singleTimeTrials, _singleTimeLosses;
 
         private bool DrawCached(IGfx g, int w, int h, OverlayCache cache, object key, Action<IGfx> draw, bool edgeOnly = false)
         {
-            if (!(g is GdiGfx native) || g.CompositingMode != CompositingMode.SourceOver ||
+            if (!(g is GdiGfx native) || !native.TryGetCpuRasterOffset(out float dx, out float dy) || dx != 0 || dy != 0 ||
+                native.Native.CompositingQuality == CompositingQuality.GammaCorrected ||
                 (long)w * h * 4 > 16L * 1024 * 1024) return false;
-            key = (key, native.Native.DpiX, native.Native.DpiY);
+            key = (key, native.Native.DpiX, native.Native.DpiY, native.Native.CompositingQuality);
             if (!cache.Match(key, w, h)) { cache.Set(key, w, h); return false; }
             if (!cache.Valid)
             {
@@ -188,6 +193,7 @@ namespace GameViewer.App.Render
                         target.SmoothingMode = g.SmoothingMode;
                         target.PixelOffsetMode = g.PixelOffsetMode;
                         target.CompositingMode = CompositingMode.SourceOver;
+                        target.Native.CompositingQuality = native.Native.CompositingQuality;
                         draw(target);
                     }
                     cache.Valid = true; ++_overlayBuilds;
@@ -239,7 +245,36 @@ namespace GameViewer.App.Render
             int layers = (state.Night > .01f ? 2 : 0) +
                 (spring && state.Dawn > .01f ? 1 : 0) +
                 (spring && state.Morning > .01f ? 1 : 0) + (evening > .01f ? 1 : 0);
-            if (layers == 1) { DrawTimeOfDay(g, w, h, state, spring); return; }
+            if (layers == 1)
+            {
+                // A stable alpha/color tuple can use the existing full-resolution overlay.
+                // Build only after repeated samples; compare a warm blit against direct paint.
+                object candidate = (key, w, h);
+                if (!Equals(_timeCandidate, candidate))
+                { _timeCandidate = candidate; _timeRepeats = 0; _directTimeMs = 0; }
+                ++_timeRepeats;
+                if (_timeCooldown > 0) --_timeCooldown;
+                long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                long builds = _overlayBuilds;
+                if (_timeRepeats >= 3 && _timeCooldown == 0 &&
+                    DrawCached(g, w, h, _timeOverlay, key, target => DrawTimeOfDay(target, w, h, state, spring)))
+                {
+                    if (_overlayBuilds == builds)
+                    {
+                        ++_singleTimeTrials;
+                        double cost = ProfileMs(System.Diagnostics.Stopwatch.GetTimestamp() - start);
+                        if (_directTimeMs > 0 && cost > _directTimeMs * 1.15)
+                        { ++_singleTimeLosses; _timeCooldown = 120; }
+                    }
+                    return;
+                }
+                // Exclude failed cache/build preflight time from direct measurement.
+                start = System.Diagnostics.Stopwatch.GetTimestamp();
+                DrawTimeOfDay(g, w, h, state, spring);
+                double directMs = ProfileMs(System.Diagnostics.Stopwatch.GetTimestamp() - start);
+                _directTimeMs = _directTimeMs <= 0 ? directMs : _directTimeMs * .8 + directMs * .2;
+                return;
+            }
             if (!DrawCached(g, w, h, _timeOverlay, key, target => DrawTimeOfDay(target, w, h, state, spring)))
                 DrawTimeOfDay(g, w, h, state, spring);
         }

@@ -1,0 +1,277 @@
+{
+  "SchemaVersion": 1,
+  "BuildSettings": {
+    "DefaultConfiguration": "Release",
+    "DefaultOperation": "build",
+    "Configurations": [
+      "Release",
+      "Debug"
+    ],
+    "Operations": [
+      "build",
+      "rebuild",
+      "clean"
+    ]
+  },
+  "BuildDiscovery": {
+    "Patterns": [
+      "*.sln",
+      "*.slnx",
+      "*.csproj"
+    ],
+    "ExcludeDirectories": [
+      "Bin",
+      "obj",
+      ".vs",
+      ".git",
+      "Assets"
+    ]
+  },
+  "BuildTargets": [
+    {
+      "Id": "GameServer",
+      "Name": "GameServer",
+      "Enabled": true,
+      "Path": "GameServer",
+      "Recursive": true,
+      "AutoDiscover": true,
+      "ExplicitTargets": []
+    },
+    {
+      "Id": "GameViewer",
+      "Name": "GameViewer",
+      "Enabled": true,
+      "Path": "GameViewer",
+      "Recursive": true,
+      "AutoDiscover": true,
+      "ExplicitTargets": [],
+      "PublishProject": "App/GameViewer.App.csproj"
+    },
+    {
+      "Id": "GameTool",
+      "Name": "GameTool",
+      "Enabled": true,
+      "Path": "GameTool",
+      "Recursive": true,
+      "AutoDiscover": true,
+      "ExplicitTargets": [
+        "GameTool.sln",
+        "GameTool.csproj"
+      ],
+      "PublishProject": "GameTool.csproj"
+    },
+    {
+      "Id": "XlsxConverter",
+      "Name": "XlsxConverter",
+      "Enabled": true,
+      "Path": "XlsxConverter",
+      "Recursive": true,
+      "AutoDiscover": true,
+      "ExplicitTargets": []
+    },
+    {
+      "Id": "AccountServer",
+      "Name": "AccountServer",
+      "Enabled": true,
+      "Path": "GameServer/AccountServer",
+      "Recursive": true,
+      "AutoDiscover": true,
+      "ExplicitTargets": [
+        "Game.AccountServer.csproj"
+      ],
+      "PublishProject": "Game.AccountServer.csproj"
+    },
+    {
+      "Id": "GatewayServer",
+      "Name": "GatewayServer",
+      "Enabled": true,
+      "Path": "GameServer/GatewayServer",
+      "Recursive": true,
+      "AutoDiscover": true,
+      "ExplicitTargets": [
+        "Game.GatewayServer.csproj"
+      ],
+      "PublishProject": "Game.GatewayServer.csproj"
+    },
+    {
+      "Id": "PatchServer",
+      "Name": "PatchServer",
+      "Enabled": true,
+      "Path": "GameServer/PatchServer",
+      "Recursive": true,
+      "AutoDiscover": true,
+      "ExplicitTargets": [],
+      "PublishProject": "Game.PatchServer.csproj"
+    },
+    {
+      "Id": "ZoneServer",
+      "Name": "ZoneServer",
+      "Enabled": true,
+      "Path": "GameServer/ZoneServer",
+      "Recursive": true,
+      "AutoDiscover": true,
+      "ExplicitTargets": [
+        "Game.ZoneServer.csproj"
+      ],
+      "PublishProject": "Game.ZoneServer.csproj"
+    }
+  ],
+  "Groups": [
+    {
+      "Name": "프로젝트 구조",
+      "Checks": [
+        {
+          "Name": "GameTool 프로젝트",
+          "Enabled": true,
+          "Root": "Repository",
+          "Type": "File",
+          "Path": "GameTool.csproj",
+          "BuildTargetId": "GameTool"
+        },
+        {
+          "Name": "GameViewer 폴더",
+          "Enabled": true,
+          "Root": "Repository",
+          "Type": "Directory",
+          "Path": ".",
+          "BuildTargetId": "GameViewer"
+        },
+        {
+          "Name": "GameServer 폴더",
+          "Enabled": true,
+          "Root": "Repository",
+          "Type": "Directory",
+          "Path": ".",
+          "BuildTargetId": "GameServer"
+        },
+        {
+          "Name": "Library 폴더",
+          "Enabled": true,
+          "Root": "Repository",
+          "Type": "Directory",
+          "Path": "Library"
+        },
+        {
+          "Name": "XlsxConverter 폴더",
+          "Enabled": true,
+          "Root": "Repository",
+          "Type": "Directory",
+          "Path": ".",
+          "BuildTargetId": "XlsxConverter"
+        }
+      ]
+    },
+    {
+      "Name": "게임 서버",
+      "Checks": [
+        {
+          "Name": "AccountServer",
+          "Enabled": true,
+          "Root": "Repository",
+          "Type": "Directory",
+          "Path": ".",
+          "BuildTargetId": "AccountServer"
+        },
+        {
+          "Name": "GatewayServer",
+          "Enabled": true,
+          "Root": "Repository",
+          "Type": "Directory",
+          "Path": ".",
+          "BuildTargetId": "GatewayServer"
+        },
+        {
+          "Name": "PatchServer",
+          "Enabled": true,
+          "Root": "Repository",
+          "Type": "Directory",
+          "Path": ".",
+          "BuildTargetId": "PatchServer"
+        },
+        {
+          "Name": "ZoneServer",
+          "Enabled": true,
+          "Root": "Repository",
+          "Type": "Directory",
+          "Path": ".",
+          "BuildTargetId": "ZoneServer"
+        }
+      ]
+    },
+    {
+      "Name": "스크립트",
+      "Checks": [
+        {
+          "Name": "통합 스크립트",
+          "Enabled": true,
+          "Root": "Repository",
+          "Type": "Directory",
+          "Path": "Scripts",
+          "BuildTargetId": "GameTool"
+        },
+        {
+          "Name": "Client 스크립트",
+          "Enabled": true,
+          "Root": "Repository",
+          "Type": "Directory",
+          "Path": "Scripts/Client",
+          "BuildTargetId": "GameTool"
+        },
+        {
+          "Name": "Server 스크립트",
+          "Enabled": true,
+          "Root": "Repository",
+          "Type": "Directory",
+          "Path": "Scripts/Server",
+          "BuildTargetId": "GameTool"
+        },
+        {
+          "Name": "Tool 스크립트",
+          "Enabled": true,
+          "Root": "Repository",
+          "Type": "Directory",
+          "Path": "Scripts/Tool",
+          "BuildTargetId": "GameTool"
+        },
+        {
+          "Name": "실행 스크립트",
+          "Enabled": true,
+          "Root": "Repository",
+          "Type": "FileCount",
+          "Path": "Scripts",
+          "Patterns": [
+            "*.py",
+            "*.ps1"
+          ],
+          "Recursive": true,
+          "MinCount": 1,
+          "BuildTargetId": "GameTool"
+        }
+      ]
+    },
+    {
+      "Name": "게임 데이터",
+      "Checks": [
+        {
+          "Name": "GameData / Maps",
+          "Enabled": true,
+          "Root": "GameData",
+          "Type": "Directory",
+          "Path": "Maps"
+        },
+        {
+          "Name": "월드 맵",
+          "Enabled": true,
+          "Root": "GameData",
+          "Type": "FileCount",
+          "Path": "Maps",
+          "Patterns": [
+            "*.map.json"
+          ],
+          "Recursive": false,
+          "MinCount": 1
+        }
+      ]
+    }
+  ]
+}

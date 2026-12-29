@@ -18,6 +18,7 @@ namespace GameViewer.App.Render
     {
         private readonly Resources _res;
         private readonly SkillEffects _skill;
+        private readonly SkillSignatureFx _signature;
         private readonly AttackEffects _attack;
         private readonly MaterialFx _mat;
         private readonly BossAttackFx _boss;
@@ -33,7 +34,7 @@ namespace GameViewer.App.Render
         public EffectRenderer(Resources res)
         {
             _res = res;
-            _skill = new SkillEffects(res, this);
+            _skill = new SkillEffects(res, this); _signature = new SkillSignatureFx(res);
             _attack = new AttackEffects(res, this);
             _mat = new MaterialFx(res, this);
             _boss = new BossAttackFx(res, this);
@@ -51,10 +52,28 @@ namespace GameViewer.App.Render
             if (level == 0 || rx < 1 || ry < 1) return;
             int ga = 36 + level * 31;
             Color q = Color.FromArgb(255, c.R & 0xF8, c.G & 0xF8, c.B & 0xF8);
-            _gc = q; _ga = ga; _gs = 64;
-            long key = (1L << 40) | ((long)(uint)(q.ToArgb() & 0xFFFFFF) << 8) | (long)level;
-            SpriteCache.Entry e = _glows.Get(key, 64, 64, 32, 32, _glowPaint);
-            g.DrawImage(e.Bmp, cx - rx, cy - ry, rx * 2, ry * 2);
+            DrawCachedGlow(g,new CombatParticle(new RectangleF(cx-rx,cy-ry,rx*2f,ry*2f),
+                Color.FromArgb(ga,q.R,q.G,q.B),CombatParticleShape.Glow));
+        }
+
+        // Only explicitly selected decorative air motes opt into the GPU air layer.
+        // Core sprites, large halos, smoke, warnings and all non-air drawing stay unchanged.
+        internal void AirGlow(IGfx g,Color c,float cx,float cy,float rx,float ry,float strength)
+        {
+            int level=(int)Math.Max(0,Math.Min(7,Math.Round(strength*7)));
+            if(level==0 || rx<1f || ry<1f) return;
+            var particle=new CombatParticle(new RectangleF(cx-rx,cy-ry,rx*2f,ry*2f),
+                Color.FromArgb(36+level*31,c.R&0xF8,c.G&0xF8,c.B&0xF8),CombatParticleShape.Glow);
+            if(!_attack.TryQueueAirGlow(g,particle)) DrawCachedGlow(g,particle);
+        }
+        internal void DrawCachedGlow(IGfx g,CombatParticle p)
+        {
+            Color q=Color.FromArgb(255,p.Color.R,p.Color.G,p.Color.B);
+            int level=Math.Clamp((p.Color.A-36)/31,1,7);
+            _gc=q; _ga=36+level*31; _gs=64;
+            long key=(1L<<40)|((long)(uint)(q.ToArgb()&0xFFFFFF)<<8)|(long)level;
+            SpriteCache.Entry e=_glows.Get(key,64,64,32,32,_glowPaint);
+            g.DrawImage(e.Bmp,p.Bounds.X,p.Bounds.Y,p.Bounds.Width,p.Bounds.Height);
         }
 
         private static float Rnd(ViewEffect fx, int i) { return Noise.Hash01(i * 7 + (int)(fx.StartMs & 0x7FFF), (int)(fx.EntityId & 0xFF) + i, 0x51u); }
@@ -77,9 +96,9 @@ namespace GameViewer.App.Render
                     case EffectKind.Ring:
                     {
                         SkillFxInfo info = fx.SkillId != 0 ? SkillFxTable.For(w.Data, fx.SkillId) : null;
-                        if (info != null && info.Style != SkillFxStyle.Default && _skill.RingGround(g, info, fx, v, now, fx.X, fx.Y, fx.Radius)) { if (IsBossRing(w, fx)) _boss.ImpactGround(g, fx, v, now, sx, sy); break; }
-                        DrawBurstGround(g, fx, v, now, sx, sy);
-                        if (IsBossRing(w, fx)) _boss.ImpactGround(g, fx, v, now, sx, sy);
+                        if (info == null || info.Style == SkillFxStyle.Default || !_skill.RingGround(g, info, fx, v, now, fx.X, fx.Y, fx.Radius))
+                            DrawBurstGround(g, fx, v, now, sx, sy);
+                        if (IsBossRing(w, fx)) _boss.ImpactGround(g, fx, v, now, sx, sy, info);
                         break;
                     }
                     case EffectKind.Slash:
@@ -126,7 +145,7 @@ namespace GameViewer.App.Render
         }
 
         /// <summary>이 범위 폭발이 보스가 터뜨린 것인가(보스 전용 착탄 연출을 얹는다).</summary>
-        private static bool IsBossRing(WorldModel w, ViewEffect fx) { Entity c = fx.EntityId != 0 ? w.Find(fx.EntityId) : null; return c != null && c.Boss != null; }
+        private static bool IsBossRing(WorldModel w, ViewEffect fx) { if (fx.SkillSourceKind == 3) return true; Entity c = fx.EntityId != 0 ? w.Find(fx.EntityId) : null; return c != null && c.Boss != null; }
 
         private void DrawTelegraph(IGfx g, WorldModel w, ViewEffect fx, ViewState v, long now, float sx, float sy)
         {
@@ -204,13 +223,30 @@ namespace GameViewer.App.Render
         public readonly double[] KindMs = new double[24];
         private static double Ms() { return System.Diagnostics.Stopwatch.GetTimestamp() * 1000.0 / System.Diagnostics.Stopwatch.Frequency; }
 
+        private static bool OutsideBasicCombat(ViewEffect fx, ViewState v)
+        {
+            // Only snapshots with known extents. Keep skills, boss effects, text and projectiles.
+            if (fx.SkillId != 0 || (fx.Kind != EffectKind.Spark &&
+                !((fx.Kind == EffectKind.Slash || fx.Kind == EffectKind.Tracer) && fx.Variant == 0 && fx.HasAttackOrigin))) return false;
+            float x = v.ToScreenX(fx.X), y = v.ToScreenY(fx.Y);
+            float ax = fx.HasAttackOrigin ? v.ToScreenX(fx.AttackOriginX) : x;
+            float ay = fx.HasAttackOrigin ? v.ToScreenY(fx.AttackOriginY) : y;
+            float pad = Math.Max(256f, v.Px(12f));
+            return (x < -pad && ax < -pad) || (y < -pad && ay < -pad) ||
+                (x > v.Width+pad && ax > v.Width+pad) || (y > v.Height+pad && ay > v.Height+pad);
+        }
+
         public void DrawAir(IGfx g, ViewerSession s, ViewState v, long now)
         {
             WorldModel w = s.World;
+            _attack.BeginImpactFrame(g, v.Width, v.Height);
+            try
+            {
             for (int i = 0; i < w.Effects.Count; ++i)
             {
                 ViewEffect fx = w.Effects[i];
                 if (fx.Expired(now) || fx.Kind == EffectKind.Damage || fx.Kind == EffectKind.Text || fx.Kind == EffectKind.Telegraph || fx.Kind == EffectKind.Banner || fx.Kind == EffectKind.RespawnRing || fx.Kind == EffectKind.Streak) continue;
+                if (!v.Is3D && OutsideBasicCombat(fx, v)) continue;
                 double t0 = Ms();
                 bool loc = v.BeginLocal(fx.X, fx.Y);
                 try {
@@ -222,7 +258,7 @@ namespace GameViewer.App.Render
                     case EffectKind.Slash:
                     {
                         SkillFxInfo info = fx.Variant == 1 && fx.SkillId != 0 ? SkillFxTable.For(w.Data, fx.SkillId) : null;
-                        if (info != null && info.Style != SkillFxStyle.Default && _skill.Slash(g, info, w, fx, v, now)) break;
+                        if (info != null && info.Style != SkillFxStyle.Default && _skill.Slash(g, info, w, fx, v, now)) { _signature.Release(g, info, fx, v, now); break; }
                         if (fx.Variant != 1 && _attack.MeleeSlash(g, w, fx, v, now)) break;
                         DrawSlash(g, w, fx, v, now, p, sx, sy);
                         break;
@@ -241,16 +277,17 @@ namespace GameViewer.App.Render
                     case EffectKind.Spark:
                     {
                         SkillFxInfo info = fx.SkillId != 0 ? SkillFxTable.For(w.Data, fx.SkillId) : null;
-                        if (info != null && _skill.Impact(g, info, fx, v, now, p, sx, sy)) break;
+                        if (info != null && _skill.Impact(g, info, fx, v, now, p, sx, sy)) { _signature.Impact(g, info, fx, v, p, sx, sy); break; }
                         _attack.Hit(g, w, fx, v, p, sx, sy);
                         break;
                     }
                     case EffectKind.Ring:
                     {
                         SkillFxInfo info = fx.SkillId != 0 ? SkillFxTable.For(w.Data, fx.SkillId) : null;
-                        if (info != null && info.Style != SkillFxStyle.Default && _skill.RingAir(g, info, fx, v, now, fx.X, fx.Y, fx.Radius)) { if (IsBossRing(w, fx)) _boss.ImpactAir(g, fx, v, p, sx, sy); break; }
-                        DrawBurstDust(g, fx, v, p, sx, sy);
-                        if (IsBossRing(w, fx)) _boss.ImpactAir(g, fx, v, p, sx, sy);
+                        if (info == null || info.Style == SkillFxStyle.Default || !_skill.RingAir(g, info, fx, v, now, fx.X, fx.Y, fx.Radius))
+                            DrawBurstDust(g, fx, v, p, sx, sy);
+                        _signature.Ring(g, info, fx, v, p, sx, sy, fx.Radius);
+                        if (IsBossRing(w, fx)) _boss.ImpactAir(g, fx, v, p, sx, sy, info);
                         break;
                     }
                     case EffectKind.DeathPuff: DrawDeath(g, w, fx, v, p, sx, sy); break;
@@ -262,6 +299,12 @@ namespace GameViewer.App.Render
                 }
                 } finally { if (loc) v.EndLocal(); KindMs[(int)fx.Kind] += Ms() - t0; }
             }
+            // Eligible gravity particles and decorative skill glows share the air overlay below floating text.
+            double batchStart=Ms();
+            _attack.EndImpactFrame(g);
+            KindMs[(int)EffectKind.Spark]+=Ms()-batchStart;
+            }
+            finally { _attack.AbortImpactFrame(); }
             // 글자는 모든 연출 위에 (겹쳐도 읽히게 마지막에)
             double tt = Ms();
             for (int i = 0; i < w.Effects.Count; ++i)
@@ -280,7 +323,8 @@ namespace GameViewer.App.Render
         {
             Entity c = w.Find(fx.EntityId);
             float cx = fx.X, cy = fx.Y;
-            if (c != null) c.PosAt(now, out cx, out cy);
+            if (fx.Variant == 1 && fx.HasAttackOrigin) { cx = fx.AttackOriginX; cy = fx.AttackOriginY; }
+            else if (c != null) c.PosAt(now, out cx, out cy);
             float ang = (float)(Math.Atan2(fx.Y - cy, fx.X - cx) * 180.0 / Math.PI);
             bool skill = fx.Variant == 1;
             float rr = v.Px(skill ? 1.9f : 1.35f);
@@ -420,7 +464,7 @@ namespace GameViewer.App.Render
                 if (target != null) target.PosAt(now, out ex, out ey);
             }
             SkillFxInfo finfo = SkillFxTable.For(s.Data, fx.SkillId);
-            if (finfo != null && _skill.Projectile(g, finfo, fx, v, now, t, ex, ey)) return;
+            if (finfo != null && _skill.Projectile(g, finfo, fx, v, now, t, ex, ey)) { _signature.Projectile(g, finfo, fx, v, t, ex, ey); return; }
             float h = v.Px(1.4f);
             float px = v.ToScreenX(fx.X + (ex - fx.X) * t), py = v.ToScreenY(fx.Y + (ey - fx.Y) * t) - h;
             bool arrow = sk != null && sk.ProjectileSpeed >= 50;

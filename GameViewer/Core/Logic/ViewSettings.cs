@@ -1,5 +1,5 @@
 ﻿//***************************************************************************
-// ViewSettings.cs : 사용자가 고르는 표시/소리 옵션(그래픽 품질, 볼륨, 정보 표시). 파일(settings.json)로 저장/복원한다.
+// ViewSettings.cs : 사용자가 고르는 표시/소리 옵션(그래픽 품질, 볼륨, 정보 표시). 사용자 파일(UserSettings.json)로 저장/복원한다.
 // 순수 데이터라 WinForms/Unity 어디서든 쓴다. 파일이 없거나 깨져 있으면 기본값으로 시작한다.
 //***************************************************************************
 using System;
@@ -8,6 +8,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using GameViewer.Core.Data;
+using GameViewer.Core.Config;
 using Core.Util;
 
 namespace GameViewer.Core.Logic
@@ -208,6 +209,10 @@ namespace GameViewer.Core.Logic
             }
             catch (Exception) { return false; }
         }
+
+        // Game client persistence uses UserSettingsStore; generic Load/Save remain for tools and legacy import.
+        public static ViewSettings LoadUser(string legacyPath) => UserSettingsStore.LoadView(legacyPath);
+        public bool SaveUser() => UserSettingsStore.SaveView(this);
 
         public static ViewSettings Load(string path)
         {

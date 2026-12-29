@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -11,11 +10,14 @@ using System.Windows.Forms;
 
 namespace Game.Tool;
 
-/// <summary>Builds only user-selected solutions/projects under a fixed repository subdirectory.</summary>
+/// <summary>Builds only user-selected solutions/projects from shared project settings.</summary>
 internal sealed class ProjectBuildDialog : Form
 {
     private readonly string root;
-    private readonly string area;
+    private readonly string? initialArea;
+    private ProjectHealthSettingsLoader? loader;
+    private bool refreshing;
+    private readonly ComboBox areas = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     private readonly ComboBox targets = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     private readonly ComboBox configuration = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
     private readonly ComboBox operation = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
@@ -27,24 +29,25 @@ internal sealed class ProjectBuildDialog : Form
     private CancellationTokenSource? running;
     private Process? activeProcess;
 
-    internal ProjectBuildDialog(string repositoryRoot, string area)
+    internal ProjectBuildDialog(string repositoryRoot, string? area = null)
     {
-        if (area != "GameServer" && area != "GameViewer" && area != "GameTool")
-            throw new ArgumentException("지원하지 않는 빌드 대상", nameof(area));
         root = Path.GetFullPath(repositoryRoot);
-        this.area = area;
-        Text = area + " 빌드";
-        Size = new Size(930, 640);
-        MinimumSize = new Size(720, 440);
+        initialArea = area;
+        Text = "빌드 관리";
+        Size = new Size(960, 660);
+        MinimumSize = new Size(760, 440);
         StartPosition = FormStartPosition.CenterParent;
-        configuration.Items.AddRange(new object[] { "Release", "Debug" });
-        configuration.SelectedIndex = 0;
-        operation.Items.AddRange(new object[] { "build", "rebuild", "clean" });
-        operation.SelectedIndex = 0;
+        status.AutoEllipsis = true;
 
-        var top = new TableLayoutPanel { Dock = DockStyle.Top, Height = 96, ColumnCount = 1, RowCount = 2, Padding = new Padding(10, 8, 10, 2) };
+        var top = new TableLayoutPanel { Dock = DockStyle.Top, Height = 138, ColumnCount = 1, RowCount = 3, Padding = new Padding(10, 8, 10, 2) };
         top.RowStyles.Add(new RowStyle(SizeType.Absolute, 39));
         top.RowStyles.Add(new RowStyle(SizeType.Absolute, 39));
+        top.RowStyles.Add(new RowStyle(SizeType.Absolute, 39));
+        var areaRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2 };
+        areaRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 85));
+        areaRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        areaRow.Controls.Add(new Label { Text = "프로젝트", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 0);
+        areaRow.Controls.Add(areas, 1, 0);
         var targetRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2 };
         targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 85));
         targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -58,16 +61,21 @@ internal sealed class ProjectBuildDialog : Form
         options.Controls.Add(run);
         options.Controls.Add(cancel);
         options.Controls.Add(refresh);
-        top.Controls.Add(targetRow, 0, 0);
-        top.Controls.Add(options, 0, 1);
+        top.Controls.Add(areaRow, 0, 0);
+        top.Controls.Add(targetRow, 0, 1);
+        top.Controls.Add(options, 0, 2);
         Controls.Add(log);
         Controls.Add(status);
         Controls.Add(top);
-        refresh.Click += (_, _) => DiscoverTargets();
+        refresh.Click += (_, _) => ReloadSettings();
+        areas.SelectedIndexChanged += (_, _) => { if (!refreshing) DiscoverTargets(); };
+        targets.SelectedIndexChanged += (_, _) => { run.Enabled = running == null && targets.SelectedItem is Target; };
+        KeyPreview = true;
+        KeyDown += (_, e) => { if (e.KeyCode == Keys.F5 && running == null) { ReloadSettings(); e.Handled = true; } };
         run.Click += async (_, _) => await RunBuildAsync();
         cancel.Click += (_, _) => { cancel.Enabled = false; running?.Cancel(); StopProcess(); };
         FormClosing += (_, _) => { running?.Cancel(); StopProcess(); };
-        DiscoverTargets();
+        ReloadSettings(initialArea);
     }
 
     private sealed class Target
@@ -77,100 +85,123 @@ internal sealed class ProjectBuildDialog : Form
         public override string ToString() => System.IO.Path.GetFileName(Path) + " — " + Path;
     }
 
-    private void DiscoverTargets()
+    private void ReloadSettings(string? preferredArea = null)
     {
+        if (running != null) return;
+        var previousArea = preferredArea ?? (areas.SelectedItem as ProjectBuildTarget)?.Id;
+        var previousPath = (targets.SelectedItem as Target)?.Path;
+        var previousConfig = configuration.SelectedItem?.ToString();
+        var previousOperation = operation.SelectedItem?.ToString();
+        refreshing = true;
+        loader = null;
+        run.Enabled = false;
+        areas.Items.Clear();
         targets.Items.Clear();
-        var directory = Path.Combine(root, area);
-        // Accept either the repository root or the selected project directory.
-        if (!Directory.Exists(directory) &&
-            string.Equals(Path.GetFileName(Path.TrimEndingDirectorySeparator(root)), area, StringComparison.OrdinalIgnoreCase))
-            directory = root;
-        if (!Directory.Exists(directory))
-        {
-            status.Text = "대상 폴더가 없습니다: " + directory;
-            run.Enabled = false;
-            return;
-        }
+        configuration.Items.Clear();
+        operation.Items.Clear();
         try
         {
-            // Only project and solution files within the selected area are listed.
-            // Check the root solution first. Recursive discovery may fail on inaccessible
-            // child directories, but the root solution must still be available.
-            var paths = EnumerateBuildTargets(directory)
-                .Where(p => p.EndsWith(".sln", StringComparison.OrdinalIgnoreCase)
-                    || p.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase)
-                    || p.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
-                .Where(p => !p.Split(Path.DirectorySeparatorChar).Any(s =>
-                    s.Equals("bin", StringComparison.OrdinalIgnoreCase) ||
-                    s.Equals("obj", StringComparison.OrdinalIgnoreCase) ||
-                    s.Equals(".vs", StringComparison.OrdinalIgnoreCase)))
-                .OrderBy(p => p.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
-                .ThenBy(p => p, StringComparer.OrdinalIgnoreCase).ToArray();
-            foreach (var path in paths) targets.Items.Add(new Target(path));
-            if (targets.Items.Count == 0)
+            var loaded = ProjectHealthSettingsLoader.Load(root);
+            loaded.ValidateBuildSettings();
+            loader = loaded;
+            var prefs = loaded.Settings.BuildSettings!;
+            configuration.Items.AddRange(prefs.Configurations);
+            operation.Items.AddRange(prefs.Operations);
+            configuration.SelectedItem = prefs.Configurations.Contains(previousConfig) ? previousConfig : prefs.DefaultConfiguration;
+            operation.SelectedItem = prefs.Operations.Contains(previousOperation) ? previousOperation : prefs.DefaultOperation;
+            foreach (var target in loaded.Settings.BuildTargets.Where(t => t.Enabled))
+                areas.Items.Add(target);
+            if (previousArea != null)
             {
-                var expected = Path.Combine(directory, area + ".sln");
-                status.Text = File.Exists(expected)
-                    ? "솔루션이 존재하지만 검색 목록에 추가하지 못했습니다: " + expected
-                    : "빌드 대상 없음 (검색 경로: " + directory + ")";
+                for (int i = 0; i < areas.Items.Count; i++)
+                    if (areas.Items[i] is ProjectBuildTarget item && string.Equals(item.Id, previousArea, StringComparison.OrdinalIgnoreCase))
+                    { areas.SelectedIndex = i; break; }
             }
-            if (targets.Items.Count > 0) targets.SelectedIndex = 0;
-            run.Enabled = targets.Items.Count > 0;
-            if (targets.Items.Count > 0)
-                status.Text = "빌드 대상 " + targets.Items.Count + "개 발견 (" + directory + ")";
+            else if (areas.Items.Count > 0) areas.SelectedIndex = 0;
+            if (areas.SelectedIndex < 0)
+            {
+                status.Text = previousArea == null ? "활성화된 빌드 프로젝트가 없습니다." : "비활성화되었거나 삭제된 프로젝트: " + previousArea + " | 다른 프로젝트를 선택하세요.";
+                AppendLog(status.Text);
+                return;
+            }
+            DiscoverTargets(previousPath);
         }
         catch (Exception ex)
         {
-            status.Text = "대상 검색 실패: " + ex.Message;
+            loader = null;
+            status.Text = "설정 읽기 실패: " + ex.Message;
+            AppendLog(status.Text);
             run.Enabled = false;
         }
+        finally { refreshing = false; }
     }
 
-    private static IEnumerable<string> EnumerateBuildTargets(string directory)
+    private void DiscoverTargets(string? previousPath = null)
     {
-        var pending = new Stack<string>();
-        pending.Push(directory);
-        while (pending.Count > 0)
+        if (running != null) return;
+        targets.Items.Clear();
+        run.Enabled = false;
+        if (loader == null || areas.SelectedItem is not ProjectBuildTarget area) return;
+        try
         {
-            var current = pending.Pop();
-            string[] files;
-            try { files = Directory.GetFiles(current); }
-            catch (IOException) { continue; }
-            catch (UnauthorizedAccessException) { continue; }
-            foreach (var file in files)
-                if (file.EndsWith(".sln", StringComparison.OrdinalIgnoreCase) ||
-                    file.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase) ||
-                    file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
-                    yield return file;
-            string[] children;
-            try { children = Directory.GetDirectories(current); }
-            catch (IOException) { continue; }
-            catch (UnauthorizedAccessException) { continue; }
-            foreach (var child in children)
+            var discovered = loader.Discover(area);
+            foreach (var path in discovered.Paths) targets.Items.Add(new Target(path));
+            foreach (var warning in discovered.Warnings) AppendLog("[확인 필요] " + warning);
+            if (targets.Items.Count > 0)
             {
-                var name = Path.GetFileName(child);
-                if (name.Equals("bin", StringComparison.OrdinalIgnoreCase) ||
-                    name.Equals("obj", StringComparison.OrdinalIgnoreCase) ||
-                    name.Equals(".vs", StringComparison.OrdinalIgnoreCase)) continue;
-                pending.Push(child);
+                int previousIndex = -1;
+                for (int i = 0; i < targets.Items.Count; i++)
+                    if (targets.Items[i] is Target item && string.Equals(item.Path, previousPath, StringComparison.OrdinalIgnoreCase))
+                    { previousIndex = i; break; }
+                targets.SelectedIndex = previousIndex >= 0 ? previousIndex : 0;
             }
+            status.Text = $"빌드 대상 {targets.Items.Count}개 | 확인 필요 {discovered.Warnings.Count}개 | {loader.SettingsPath}";
+            if (targets.Items.Count == 0) AppendLog(status.Text);
+            run.Enabled = targets.Items.Count > 0;
+        }
+        catch (Exception ex)
+        {
+            targets.Items.Clear();
+            status.Text = "대상 검색 실패: " + ex.Message;
+            AppendLog(status.Text);
+            run.Enabled = false;
         }
     }
 
     private async Task RunBuildAsync()
     {
-        if (running != null || targets.SelectedItem is not Target selected) return;
+        if (running != null || targets.SelectedItem is not Target selected ||
+            areas.SelectedItem is not ProjectBuildTarget area || loader == null ||
+            configuration.SelectedItem is not string config || operation.SelectedItem is not string command) return;
+        try
+        {
+            // Re-read settings before execution: never run a removed/disabled/stale path.
+            var current = ProjectHealthSettingsLoader.Load(root);
+            current.ValidateBuildSettings();
+            var prefs = current.Settings.BuildSettings!;
+            var currentArea = current.GetTarget(area.Id);
+            if (!prefs.Configurations.Contains(config) || !prefs.Operations.Contains(command) ||
+                !current.Discover(currentArea).Paths.Contains(selected.Path, StringComparer.OrdinalIgnoreCase))
+                throw new InvalidDataException("빌드 대상 또는 옵션이 변경되었습니다. 대상 새로 고침 후 다시 선택하세요.");
+        }
+        catch (Exception ex)
+        {
+            status.Text = "빌드 대상 검증 실패: " + ex.Message;
+            AppendLog(status.Text);
+            run.Enabled = false;
+            return;
+        }
         var tokenSource = new CancellationTokenSource();
         running = tokenSource;
         run.Enabled = false;
         refresh.Enabled = false;
+        areas.Enabled = targets.Enabled = configuration.Enabled = operation.Enabled = false;
         cancel.Enabled = true;
         var stopwatch = Stopwatch.StartNew();
         var path = selected.Path;
-        var command = operation.SelectedItem?.ToString() ?? "build";
-        var config = configuration.SelectedItem?.ToString() ?? "Release";
+        var cliCommand = command == "rebuild" ? "build" : command;
         log.Clear();
-        AppendLog("dotnet " + command + " \"" + path + "\" --configuration " + config);
+        AppendLog("dotnet " + cliCommand + " \"" + path + "\" --configuration " + config + (command == "rebuild" ? " -t:Rebuild" : ""));
         try
         {
             var info = new ProcessStartInfo("dotnet")
@@ -186,11 +217,12 @@ internal sealed class ProjectBuildDialog : Form
             // Force the .NET CLI to emit UTF-8 rather than a legacy Windows code page.
             info.Environment["DOTNET_CLI_UI_LANGUAGE"] = "ko-KR";
             info.Environment["DOTNET_CLI_FORCE_UTF8_ENCODING"] = "1";
-            info.ArgumentList.Add(command);
+            info.ArgumentList.Add(cliCommand);
             info.ArgumentList.Add(path);
             info.ArgumentList.Add("--configuration");
             info.ArgumentList.Add(config);
-            var process = new Process { StartInfo = info, EnableRaisingEvents = true };
+            if (command == "rebuild") info.ArgumentList.Add("-t:Rebuild");
+            using var process = new Process { StartInfo = info, EnableRaisingEvents = true };
             activeProcess = process;
             if (!process.Start()) throw new InvalidOperationException("dotnet 프로세스를 시작하지 못했습니다.");
             var stdout = PumpAsync(process.StandardOutput);
@@ -206,7 +238,6 @@ internal sealed class ProjectBuildDialog : Form
             var result = tokenSource.IsCancellationRequested ? "취소됨" : process.ExitCode == 0 ? "성공" : "실패";
             status.Text = $"{result} | 종료 코드 {process.ExitCode} | {stopwatch.Elapsed.TotalSeconds:F1}초";
             AppendLog(status.Text);
-            process.Dispose();
         }
         catch (Exception ex)
         {
@@ -222,6 +253,7 @@ internal sealed class ProjectBuildDialog : Form
             {
                 run.Enabled = targets.Items.Count > 0;
                 refresh.Enabled = true;
+                areas.Enabled = targets.Enabled = configuration.Enabled = operation.Enabled = true;
                 cancel.Enabled = false;
             }
         }
@@ -234,7 +266,12 @@ internal sealed class ProjectBuildDialog : Form
         {
             if (!IsDisposed && !Disposing)
             {
-                try { BeginInvoke(new Action(() => AppendLog(line))); }
+                string captured = line;
+                try
+                {
+                    if (InvokeRequired) BeginInvoke(new Action(() => AppendLog(captured)));
+                    else AppendLog(captured);
+                }
                 catch (InvalidOperationException) { break; }
             }
         }

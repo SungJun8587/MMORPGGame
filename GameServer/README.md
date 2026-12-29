@@ -96,7 +96,7 @@ Game/
 
 ### 시험 실행
 
-시험 프로젝트는 모두 `GameTest/`에 있고 `GameTest/GameTest.sln`(시험 6개와 그것이 참조하는 프로젝트)으로 한꺼번에 연다. 시험 출력은 다른 프로젝트처럼 `Bin\<구성>\`에 모인다. 시험이 `GameData`, `Persistence/Schema`, `GameViewer/Assets` 를 찾을 때는 실행 위치에서 위로 올라가며 찾으므로 `GameTest` 밑에 있어도 그대로 동작한다.
+시험 프로젝트는 모두 `GameTest/`에 있고 `GameTest/GameTest.sln`(시험 및 부하/진단 도구와 그것이 참조하는 프로젝트)으로 한꺼번에 연다. 시험 출력은 다른 프로젝트처럼 `Bin\<구성>\`에 모인다. 시험이 `GameData`, `Persistence/Schema`, `GameViewer/Assets` 를 찾을 때는 실행 위치에서 위로 올라가며 찾으므로 `GameTest` 밑에 있어도 그대로 동작한다.
 
 | 시험 | 명령 |
 |---|---|
@@ -868,3 +868,7 @@ Server=127.0.0.1;Port=3306;Database=game;User ID=game;Password=...;MaximumPoolSi
 - 스폰/부활 위치, 드롭, 보스 난수는 `System.Random`에 존 ID로 시드를 준다(같은 존은 같은 수열). 보상 굴림은 `FastRandom`을 쓴다.
 - A* 경로 탐색은 동률일 때 처리 순서에 따라 같은 비용의 다른 경로가 나올 수 있다(경로 길이는 같다).
 - 존 서버가 Gateway 패킷을 받을 때 선언된 패킷 크기가 상한을 넘으면, 상한 검사는 패킷이 모두 도착한 뒤에 한다(Core.Net의 프레이밍이 선검사 훅을 제공하지 않는다).
+
+
+### 독립 도구 경로
+저장소 루트의 `XlsxConverter/`에서 변환기를 빌드하며 출력은 `XlsxConverter/Bin/<Configuration>/`이다. 기존 `GameServer/Tools/`의 ZoneLoad, RelayBenchmark, GatewayLoadTest, JournalDoctor는 루트 `GameTest/`로 이동했다. JournalDoctor는 운영 데이터 진단/복구 도구이므로 자동 실행하지 않는다.

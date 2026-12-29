@@ -1,0 +1,33 @@
+{
+  "Version": 1,
+  "View": {
+    "Quality": 2,
+    "UiScalePercent": 125,
+    "TopHudScalePercent": 110,
+    "CombatHudScalePercent": 110,
+    "DockScalePercent": 115,
+    "TrackerScalePercent": 100,
+    "SfxOn": true,
+    "VolumePercent": 100,
+    "BgmOn": true,
+    "BgmVolumePercent": 60,
+    "ShowFps": true,
+    "ShowDamageNumbers": true,
+    "ShowScreenFx": true,
+    "WeatherOn": true,
+    "ReduceShake": false,
+    "FeedbackPercent": 100,
+    "MiniMapZoom": 2,
+    "MapShowMonsters": true,
+    "MapShowBosses": true,
+    "MapShowNpcs": true,
+    "MapShowRegions": true,
+    "AutoPotionHp": true,
+    "AutoPotionHpPercent": 50,
+    "AutoPotionMp": true,
+    "AutoPotionMpPercent": 30,
+    "AutoPickup": true,
+    "PotionPolicy": 0,
+    "AutoLogin": true
+  }
+}

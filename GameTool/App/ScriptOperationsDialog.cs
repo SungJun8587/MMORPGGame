@@ -50,7 +50,12 @@ internal sealed class ScriptOperationsDialog : Form
         var hint = new Label { Dock = DockStyle.Top, Height = 32, Text = publish
             ? "기존 폴더는 덮어쓰지 않습니다. 새 출력 경로를 입력하세요."
             : "검사만 실행합니다. 파일 삭제는 수행하지 않습니다." };
-        if (publish) header.Controls.Add(output);
+        if (publish)
+        {
+            var outputRow = OutputFolderButton.WithPath(output);
+            outputRow.Dock = DockStyle.Top;
+            header.Controls.Add(outputRow);
+        }
         header.Controls.Add(operation);
         header.Controls.Add(hint);
         Controls.Add(log);

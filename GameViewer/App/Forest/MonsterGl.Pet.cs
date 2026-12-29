@@ -32,6 +32,8 @@ namespace GameViewer.App.Forest
             public PetLook MatrixLook; public bool MatrixValid;
         }
         private static readonly PetGpu Pet = new PetGpu();
+        public static long PetExactPoseHits { get; private set; }
+        public static long PetMatrixHits { get; private set; }
         private static readonly object PetLoadGate = new object();
         private static int _petGeneration;
         private static readonly float[] _petMvp = new float[16], _petRot = new float[16];
@@ -62,10 +64,10 @@ namespace GameViewer.App.Forest
 
                 int cell = (int)Math.Ceiling(MonsterCamera.CellWorld(PetView.Height) * ppu);
                 cell = Math.Max(MinCell, Math.Min(MaxCell, (cell + 15) & ~15));
-                if (Pet.Bmp != null && Pet.Bmp.Width == cell && Pet.Tier == tier && Pet.Hurt == hurt && now >= Pet.Stamp && now - Pet.Stamp < 16 && !look.Moving && !look.Rolling) return Pet.Bmp;
                 if (Pet.Bmp != null && Pet.Bmp.Width == cell && Pet.Tier == tier && Pet.Hurt == hurt &&
                     now >= Pet.Stamp && SamePetPose(look, Pet.RenderedLook))
-                { Pet.Stamp = now; return Pet.Bmp; }
+                { Pet.Stamp = now; ++PetExactPoseHits; return Pet.Bmp; }
+                if (Pet.Bmp != null && Pet.Bmp.Width == cell && Pet.Tier == tier && Pet.Hurt == hurt && now >= Pet.Stamp && now - Pet.Stamp < 16 && !look.Moving && !look.Rolling) return Pet.Bmp;
 
                 if (Pet.Bmp != null && Pet.Bmp.Width != cell) { Release(Pet.Bmp); Pet.Bmp = null; }
                 if (tryDirect == null && Pet.Bmp == null) Pet.Bmp = Take(cell);
@@ -190,7 +192,8 @@ namespace GameViewer.App.Forest
                 PetLimbs.Angles(look.Pitch, look.Quad, look.Waddle, look.Gait, ang); q.Limb = ang;
                 PandaTroop.Compose(Pet.Mesh, PetView.Height, q, 0f, Pet.Inst, 0);
                 Pet.MatrixLook = look; Pet.MatrixValid = true;
-            }        // 몸 높이 = PetView.Height(월드 m). 숲 판다 크기(PlayHeight)와 따로 정한다
+            }
+            else ++PetMatrixHits;        // 몸 높이 = PetView.Height(월드 m). 숲 판다 크기(PlayHeight)와 따로 정한다
 
             MonsterCamera.Build(0f, PetView.Height, _petMvp, _petRot);
             float tr, tg, tb; PetView.TintOf(tier, out tr, out tg, out tb);

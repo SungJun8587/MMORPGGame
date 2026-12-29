@@ -17,12 +17,13 @@ internal sealed class LandscapeEditor : Form
     PointF offset;
     Point last;
     bool dragging;
+    string? lastOutputFolder;
     public LandscapeEditor(string gameData)
     {
         data=gameData; Text="GameTool | Zone1 경관 편집"; Width=1200; Height=800;
         var bar=new FlowLayoutPanel { Dock=DockStyle.Top, Height=80 };
         void Add(string title, Action action) { var b=new Button { Text=title, AutoSize=true }; b.Click+=(_,_)=>{try{action();}catch(Exception ex){MessageBox.Show(this,ex.Message,"경관 편집 오류");}}; bar.Controls.Add(b); }
-        Add("PNG/JPEG 열기", Import); Add("배치 초기화",()=>{offset=PointF.Empty;zoom.Value=100;canvas.Invalidate();}); Add("청크 내보내기", Export); Add("청크 경계 검사", Audit);
+        Add("PNG/JPEG 열기", Import); Add("배치 초기화",()=>{offset=PointF.Empty;zoom.Value=100;canvas.Invalidate();}); Add("청크 내보내기", Export); bar.Controls.Add(OutputFolderButton.Create(() => lastOutputFolder)); Add("청크 경계 검사", Audit);
         bar.Controls.Add(new Label {Text="이미지 확대 %",AutoSize=true}); bar.Controls.Add(zoom);
         Add("월드 영역 설정", Configure); Add("레이어 관리", ManageLayers); Add("기존 청크 검사/교체", () => { using var dialog = new ChunkInspector(data); dialog.ShowDialog(this); });
         zoom.ValueChanged+=(_,_)=>{Clamp();canvas.Invalidate();};
@@ -87,6 +88,7 @@ internal sealed class LandscapeEditor : Form
             string summary = "";
             var details = new Progress<string>(value => summary = value);
             int count = await System.Threading.Tasks.Task.Run(() => LandscapeCompiler.Compile(full, selectedRegion, output, choice == DialogResult.Yes, progress, details));
+            lastOutputFolder = output;
             status.Text = $"원본/LOD 각 {count}개, 빈 청크 {selectedRegion.Count-count}개 | {summary}";
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "빌드 실패"); }

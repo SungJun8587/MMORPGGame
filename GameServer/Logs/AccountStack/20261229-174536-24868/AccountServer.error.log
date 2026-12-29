@@ -1,0 +1,20 @@
+﻿2026-12-29 17:45:38.895 [stdout] info: Microsoft.Hosting.Lifetime[14]
+2026-12-29 17:45:38.895 [stdout]       Now listening on: https://localhost:7443
+2026-12-29 17:45:38.895 [stdout] info: Microsoft.Hosting.Lifetime[0]
+2026-12-29 17:45:38.895 [stdout]       Application started. Press Ctrl+C to shut down.
+2026-12-29 17:45:38.896 [stdout] info: Microsoft.Hosting.Lifetime[0]
+2026-12-29 17:45:38.896 [stdout]       Hosting environment: Production
+2026-12-29 17:45:38.896 [stdout] info: Microsoft.Hosting.Lifetime[0]
+2026-12-29 17:45:38.896 [stdout]       Content root path: K:\GitHub\MMORPGGame\GameServer\AccountServer
+2026-12-29 17:45:38.985 [stderr] [Heartbeat] Key owned by another instance: server:account:01
+2026-12-29 17:45:43.992 [stderr] [Heartbeat] Key owned by another instance: server:account:01
+2026-12-29 17:45:48.504 [stdout] info: Microsoft.AspNetCore.Hosting.Diagnostics[1]
+2026-12-29 17:45:48.504 [stdout]       Request starting HTTP/1.1 POST https://localhost:7443/internal/auth/token - application/json;+charset=utf-8 -
+2026-12-29 17:45:48.558 [stdout] info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]
+2026-12-29 17:45:48.558 [stdout]       Executing endpoint 'HTTP: POST /internal/auth/{operation}'
+2026-12-29 17:45:48.743 [stdout] info: Microsoft.AspNetCore.Http.Result.JsonResult[3]
+2026-12-29 17:45:48.743 [stdout]       Writing value of type 'RemoteAuthResponse' as Json.
+2026-12-29 17:45:48.749 [stdout] info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]
+2026-12-29 17:45:48.749 [stdout]       Executed endpoint 'HTTP: POST /internal/auth/{operation}'
+2026-12-29 17:45:48.751 [stdout] info: Microsoft.AspNetCore.Hosting.Diagnostics[2]
+2026-12-29 17:45:48.751 [stdout]       Request finished HTTP/1.1 POST https://localhost:7443/internal/auth/token - 200 - application/json;+charset=utf-8 246.8611ms

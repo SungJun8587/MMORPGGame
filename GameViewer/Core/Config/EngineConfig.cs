@@ -2,6 +2,7 @@
 using System.IO;
 using System.Collections.Generic;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 namespace GameViewer.Core.Config
 {
     public static class EngineConfig
@@ -10,7 +11,7 @@ namespace GameViewer.Core.Config
         private static readonly JsonSerializerOptions Options = new JsonSerializerOptions { WriteIndented = true, PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
         private static bool ValidProfile;
         private static readonly HashSet<string> ExplicitStartupFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        // Runtime snapshot: UI edits Pending only; restart applies all engine switches consistently.
+        // Engine settings are developer-owned and read-only on disk. Pending retains mutable player layouts.
         public static EngineSettings Current { get; } = Load();
         public static EngineSettings Pending { get; } = JsonSerializer.Deserialize<EngineSettings>(JsonSerializer.Serialize(Current, Options), Options);
         public static string LoadError { get; private set; }
@@ -18,35 +19,51 @@ namespace GameViewer.Core.Config
         static EngineConfig() { }
         private static EngineSettings Load()
         {
+            EngineSettings s = new EngineSettings();
+            JsonObject profile = null;
             try
             {
-                EngineSettings s = new EngineSettings();
-                if (File.Exists(ConfigPath))
+                // Open once. Missing files are not created, and the profile is never saved by the viewer.
+                string text = null;
+                try { text = File.ReadAllText(ConfigPath); }
+                catch (FileNotFoundException) { }
+                catch (DirectoryNotFoundException) { }
+                if (text != null)
                 {
-                    using var doc = JsonDocument.Parse(File.ReadAllText(ConfigPath), new JsonDocumentOptions
-                    {
-                        AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip
-                    });
-                    s = doc.RootElement.Deserialize<EngineSettings>(Options);
+                    var docOptions = new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
+                    using var doc = JsonDocument.Parse(text, docOptions);
+                    var loaded = doc.RootElement.Deserialize<EngineSettings>(Options);
+                    if (loaded == null || loaded.Version != 1) throw new InvalidDataException("Unsupported engine settings version");
+                    profile = JsonNode.Parse(text, documentOptions: docOptions) as JsonObject
+                        ?? throw new InvalidDataException("Engine settings must be a JSON object.");
                     foreach (var section in doc.RootElement.EnumerateObject())
                         if (section.Value.ValueKind == JsonValueKind.Object)
                             foreach (var property in section.Value.EnumerateObject())
                                 ExplicitStartupFields.Add(section.Name + "." + property.Name);
+                    s = loaded;
+                    ValidProfile = true;
                 }
-                if (s == null || s.Version != 1) throw new InvalidDataException("Unsupported engine settings version");
-                s.Graphics ??= new GraphicsSettings(); s.Camera ??= new CameraSettings(); s.Display ??= new DisplaySettings();
-                NormalizeStartup(s);
-                s.Graphics.HqAnisotropy = Math.Clamp(s.Graphics.HqAnisotropy, 1, 16);
-                s.PostProcessing ??= new PostProcessingSettings(); s.Diagnostics ??= new DiagnosticsSettings();
-                if (!(s.Camera.Pitch >= 25f && s.Camera.Pitch <= 85f)) s.Camera.Pitch = null;
-                if (!(s.Camera.Fov >= 15f && s.Camera.Fov <= 70f)) s.Camera.Fov = null;
-                s.PostProcessing.MediumBloomStrength = Math.Clamp(s.PostProcessing.MediumBloomStrength, 0f, .5f);
-                s.PostProcessing.HighBloomStrength = Math.Clamp(s.PostProcessing.HighBloomStrength, 0f, .5f);
-                UiLayoutDefaults.Apply(s, Options);
-                ValidProfile = File.Exists(ConfigPath);
-                return s;
             }
-            catch (Exception ex) { ValidProfile = false; ExplicitStartupFields.Clear(); LoadError = ex.Message; Console.Error.WriteLine("Engine config: " + ex.Message); return new EngineSettings(); }
+            catch (Exception ex)
+            {
+                ValidProfile = false; ExplicitStartupFields.Clear(); profile = null;
+                LoadError = ex.Message; Console.Error.WriteLine("Engine config: " + ex.Message);
+                s = new EngineSettings();
+            }
+
+            // Normalize both loaded profiles and fallback defaults. Never persist these values.
+            s.Graphics ??= new GraphicsSettings(); s.Camera ??= new CameraSettings(); s.Display ??= new DisplaySettings();
+            NormalizeStartup(s);
+            s.Graphics.HqAnisotropy = Math.Clamp(s.Graphics.HqAnisotropy, 1, 16);
+            s.PostProcessing ??= new PostProcessingSettings(); s.Diagnostics ??= new DiagnosticsSettings();
+            if (!(s.Camera.Pitch >= 25f && s.Camera.Pitch <= 85f)) s.Camera.Pitch = null;
+            if (!(s.Camera.Fov >= 15f && s.Camera.Fov <= 70f)) s.Camera.Fov = null;
+            s.PostProcessing.MediumBloomStrength = Math.Clamp(s.PostProcessing.MediumBloomStrength, 0f, .5f);
+            s.PostProcessing.HighBloomStrength = Math.Clamp(s.PostProcessing.HighBloomStrength, 0f, .5f);
+            var personal = UserSettingsStore.LoadSnapshot();
+            UiLayoutDefaults.Apply(s, Options, profile, personal);
+            UiLayoutDefaults.ApplyPersonal(s, personal);
+            return s;
         }
         // Keep the same ranges as the viewer's command-line validation.
         private static string NormalizeRenderer(string value) =>
@@ -78,8 +95,7 @@ namespace GameViewer.Core.Config
             if (useEntity && !ValidEntityScale(entityScale.Value)) return "legacy EntityScale must be 0.5..3";
             if (useWidth && !ValidWidth(width.Value)) return "legacy WindowWidth must be 320..8192";
             if (useHeight && !ValidHeight(height.Value)) return "legacy WindowHeight must be 240..8192";
-            // Both snapshots receive the legacy values before the first window opens,
-            // so an ordinary later UI save cannot accidentally discard these values.
+            // Both in-memory snapshots receive legacy values before the first window opens. Nothing is written.
             if (useRenderer) Current.Graphics.Renderer = Pending.Graphics.Renderer = NormalizeRenderer(renderer);
             if (useScale) Current.Camera.PixelsPerUnit = Pending.Camera.PixelsPerUnit = pixelsPerUnit.Value;
             if (useEntity) Current.Graphics.EntityScale = Pending.Graphics.EntityScale = entityScale.Value;
@@ -108,33 +124,11 @@ namespace GameViewer.Core.Config
             ExplicitStartupFields.Contains("Graphics." + key) ? (configured ? "explicit-on" : "explicit-off") :
                 GpuFeatureRequested(key, configured) ? "auto" : "off";
 
-        // Existing settings UI does not edit these switches. Preserve absent
-        // auto keys when saving unrelated HUD/layout settings. Explicit false
-        // stays false, and an explicitly changed true is written.
-        private static string SerializeWithAutoIntent()
-        {
-            string json = UiLayoutDefaults.SerializePersonal(Pending, Options);
-            var root = System.Text.Json.Nodes.JsonNode.Parse(json).AsObject();
-            if (ValidProfile && root["Graphics"] is System.Text.Json.Nodes.JsonObject graphics)
-                foreach (string key in AutoGpuKeys)
-                    if (!ExplicitStartupFields.Contains("Graphics." + key) &&
-                        graphics[key] is System.Text.Json.Nodes.JsonValue value &&
-                        value.TryGetValue<bool>(out bool enabled) && !enabled)
-                        graphics.Remove(key);
-            return root.ToJsonString(Options);
-        }
+        // Compatibility: the only runtime-persisted engine-related values are personal layout positions.
+        // Do not serialize Current/Pending, even when the source profile is missing or malformed.
+        public static bool TrySavePersonalLayout(out string error) => UserSettingsStore.SaveLayout(Pending, out error);
 
-        public static bool TrySave(out string error)
-        {
-            string temp = ConfigPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath));
-                File.WriteAllText(temp, SerializeWithAutoIntent());
-                File.Move(temp, ConfigPath, true); error = null; return true;
-            }
-            catch (Exception ex) { error = ex.Message; return false; }
-            finally { try { if (File.Exists(temp)) File.Delete(temp); } catch { } }
-        }
+        [Obsolete("EngineSettings is read-only. Use TrySavePersonalLayout for player layout.")]
+        public static bool TrySave(out string error) => TrySavePersonalLayout(out error);
     }
 }

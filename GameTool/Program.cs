@@ -51,6 +51,7 @@ public static class Program
             System.Windows.Forms.Application.SetUnhandledExceptionMode(System.Windows.Forms.UnhandledExceptionMode.ThrowException);
             System.Windows.Forms.Application.EnableVisualStyles();
             System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
+            Game.Tool.InteractionCursor.Install();
             Game.Tool.ToolTheme.Install();
             System.Windows.Forms.Application.Run(new Game.Tool.ToolHome());
             return 0;
@@ -100,6 +101,7 @@ public static class Program
             map = DefaultMap.Create(zone);
             Console.WriteLine("new map for zone " + zone + " (" + map.Width + "x" + map.Height + ", tile " + map.TileSize + ")");
         }
+        Game.Tool.InteractionCursor.Install();
         if (explore)
         {
             System.Windows.Forms.Application.EnableVisualStyles();

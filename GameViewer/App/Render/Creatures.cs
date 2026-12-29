@@ -32,17 +32,18 @@ namespace GameViewer.App.Render
         private const float PadTop = 0.25f, PadBottom = 0.55f;
 
         private readonly SpriteCache _cache;
+        private readonly WeaponTrails _weaponTrails;
         private readonly SpriteCache.PaintFn _paintFn;
         private bool _pMonster; private uint _pTpl; private int _pFrame; private bool _pLeft; private float _ppu;
         private AssetSet _pAsset; private int _pDir;
 
-        public CreatureRenderer(SpriteCache cache)
+        public CreatureRenderer(SpriteCache cache, Resources res = null)
         {
-            _cache = cache;
+            _cache = cache; _weaponTrails = res == null ? null : new WeaponTrails(res);
             _paintFn = PaintCurrent;
         }
 
-        public void Dispose() { }
+        public void Dispose() { _weaponTrails?.Clear(); }
 
         // ------------------------------------------------------------------ 크기
 
@@ -297,6 +298,7 @@ namespace GameViewer.App.Render
                 e.IsPlayer && !e.IsMonster && e.Id != LocalHeroId && e.Id != v.SelectedId && e.Id != v.HoverId, tryDirect);
             if (!direct && bmp != null)
                 Blit(g, bmp, left, top, cw, cw, springHero);
+            if (Alpha == 1f && (direct || bmp != null)) _weaponTrails?.Draw(g, e, now, left, top, cw, v.Settings.Quality != GfxQuality.Low);
             if (measure != null && (attempted || bmp != null))
                 measure(attempted || MonsterGl.DirectActorResolveRequests != resolveRequests, (System.Diagnostics.Stopwatch.GetTimestamp()-costStart)*1000.0/System.Diagnostics.Stopwatch.Frequency);
             return direct || bmp != null;

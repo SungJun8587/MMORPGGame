@@ -16,6 +16,7 @@ internal sealed class LandscapeReleaseDialog : Form
     readonly TextBox log = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill };
     readonly FlowLayoutPanel bar = new() { Dock = DockStyle.Top, Height = 45 };
     bool busy;
+    string? lastOutputFolder;
     public LandscapeReleaseDialog(string data)
     {
         root = Path.Combine(MapAssetPaths.Resolve(data), "Zone1", "Ground");
@@ -24,6 +25,7 @@ internal sealed class LandscapeReleaseDialog : Form
         Add("통합 검사", () => Audit());
         Add("백업 비교 / 복구", () => Backup());
         Add("변경 PNG 패치 ZIP", () => Export());
+        bar.Controls.Add(OutputFolderButton.Create(() => lastOutputFolder));
         FormClosing += (_, e) => { if (busy) e.Cancel = true; };
     }
     void Add(string title, Func<Task> action)
@@ -88,6 +90,7 @@ internal sealed class LandscapeReleaseDialog : Form
         log.Text=await Task.Run(()=> { var a=Verify(target); var b=Verify(backup); return $"현재 {a.Count} files / 백업 {b.Count} files\r\n변경 또는 추가: {b.Count(p=>!a.TryGetValue(p.Key,out var h)||h!=p.Value)}\r\n제거: {a.Keys.Count(k=>!b.ContainsKey(k))}\r\n{backup}"; });
         if(MessageBox.Show(this,"검증된 백업을 복구하시겠습니까? 현재 출력은 별도 백업으로 보존됩니다.",Text,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
         log.AppendText(await Task.Run(()=> { Verify(target); Verify(backup); string saved=target+".backup-"+Guid.NewGuid().ToString("N"); Directory.Move(target,saved); try { Directory.Move(backup,target); } catch { if(!Directory.Exists(target))Directory.Move(saved,target); throw; } return "\r\n복구 완료. 이전 출력: "+saved; }));
+        lastOutputFolder=target;
     }
     async Task Export()
     {
@@ -99,5 +102,6 @@ internal sealed class LandscapeReleaseDialog : Form
             string temp=output+"."+Guid.NewGuid().ToString("N")+".tmp";
             try { using(var zip=ZipFile.Open(temp,ZipArchiveMode.Create)) { foreach(var p in changed) { string file=Path.Combine(target,p.Key); if(Hash(file)!=p.Value)throw new IOException("File changed: "+file); zip.CreateEntryFromFile(file,"Payload/"+p.Key); } var entry=zip.CreateEntry("Delta.json"); using var w=new StreamWriter(entry.Open()); w.Write(JsonSerializer.Serialize(new { Base=b, Target=a, Removed=removed },new JsonSerializerOptions{WriteIndented=true})); } File.Move(temp,output,true); } finally { if(File.Exists(temp))File.Delete(temp); }
             return $"ZIP: {output}\r\n변경 {changed.Length}, 제거 목록 {removed.Length}. 자동 적용되지 않습니다."; });
+        lastOutputFolder=Path.GetDirectoryName(output);
     }
 }

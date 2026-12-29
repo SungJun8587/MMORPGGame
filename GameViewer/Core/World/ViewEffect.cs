@@ -36,6 +36,14 @@ namespace GameViewer.Core.World
         public uint SkillId, ProjectileId;
         public int Value;
         public int Variant;
+        // Basic attack/confirmed hit snapshot. Never used for server movement or combat.
+        public bool HasAttackOrigin, CriticalHit, AlternateBasicAttack;
+        public float AttackOriginX, AttackOriginY, ImpactDirX, ImpactDirY;
+        public uint AttackSequence;
+        // Skill source metadata survives the caster leaving AOI. 0 unknown, 1 hero, 2 monster, 3 boss.
+        public byte SkillSourceKind;
+        public uint SkillSourceTemplate;
+        public byte SkillChainDepth, BossPhaseAtRelease;
         public string Text;
 
         public bool Expired(long now) { return now >= StartMs + DurMs; }

@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -22,6 +21,7 @@ internal sealed class ProjectHealthDialog : Form
         Text = "프로젝트 상태 점검";
         Width = 900; Height = 560; MinimumSize = new Size(650, 400);
         StartPosition = FormStartPosition.CenterParent;
+        results.ShowGroups = true;
         results.Columns.Add("상태", 90);
         results.Columns.Add("검사 항목", 220);
         results.Columns.Add("상세", 550);
@@ -39,45 +39,62 @@ internal sealed class ProjectHealthDialog : Form
     {
         results.BeginUpdate();
         results.Items.Clear();
-        int ok = 0, warning = 0;
-        void Add(bool valid, string name, string description)
+        results.Groups.Clear();
+        int ok = 0, warning = 0, skipped = 0;
+        void Add(ListViewGroup group, string name, string detail, bool? valid)
         {
-            if (valid) ok++; else warning++;
-            var row = new ListViewItem(valid ? "정상" : "확인 필요") { ForeColor = valid ? Color.DarkGreen : Color.DarkOrange };
+            if (valid == true) ok++; else if (valid == false) warning++; else skipped++;
+            var row = new ListViewItem(valid == true ? "정상" : valid == false ? "확인 필요" : "미검사")
+            { Group = group, ForeColor = valid == true ? Color.DarkGreen : valid == false ? Color.DarkOrange : Color.Gray };
             row.SubItems.Add(name);
-            row.SubItems.Add(description);
+            row.SubItems.Add(detail);
             results.Items.Add(row);
         }
         try
         {
-            Add(File.Exists(Path.Combine(repositoryRoot, "GameTool", "GameTool.csproj")), "GameTool 프로젝트", repositoryRoot);
-            foreach (string name in new[] { "GameViewer", "GameServer", "Library" })
-                Add(Directory.Exists(Path.Combine(repositoryRoot, name)), name + " 폴더", Path.Combine(repositoryRoot, name));
-            string scripts = Path.Combine(repositoryRoot, "GameTool", "Scripts");
-            Add(Directory.Exists(scripts), "통합 스크립트", scripts);
-            if (Directory.Exists(scripts))
+            var loader = ProjectHealthSettingsLoader.Load(repositoryRoot);
+            foreach (var definition in loader.Settings.Groups)
             {
-                foreach (string name in new[] { "Client", "Server", "Tool" })
-                    Add(Directory.Exists(Path.Combine(scripts, name)), name + " 스크립트", Path.Combine(scripts, name));
-                int count = Directory.EnumerateFiles(scripts, "*", SearchOption.AllDirectories)
-                    .Count(f => f.EndsWith(".py", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase));
-                Add(count > 0, "실행 스크립트", $"Python/PowerShell {count}개 발견");
-            }
-            bool dataValid = !string.IsNullOrWhiteSpace(gameDataRoot) && Directory.Exists(Path.Combine(gameDataRoot, "Maps"));
-            Add(dataValid, "GameData / Maps", dataValid ? gameDataRoot! : "GameData를 선택하고 새로 고침하세요.");
-            if (dataValid)
-            {
-                int mapCount = Directory.EnumerateFiles(Path.Combine(gameDataRoot!, "Maps"), "*.map.json").Count();
-                Add(mapCount > 0, "월드 맵", $"맵 파일 {mapCount}개");
+                var group = new ListViewGroup(definition.Name);
+                results.Groups.Add(group);
+                foreach (var check in definition.Checks)
+                {
+                    string name = check?.Name ?? "검사 항목";
+                    try
+                    {
+                        if (check == null || string.IsNullOrWhiteSpace(check.Name))
+                            throw new InvalidDataException("검사 항목 이름 누락");
+                        if (!check.Enabled)
+                        { Add(group, name, "설정에서 비활성화", null); continue; }
+                        string path = loader.ResolveCheckPath(check, gameDataRoot);
+                        switch (check.Type)
+                        {
+                            case "File": Add(group, name, path, File.Exists(path)); break;
+                            case "Directory": Add(group, name, path, Directory.Exists(path)); break;
+                            case "FileCount":
+                                if (!Directory.Exists(path)) { Add(group, name, path + " (폴더 없음)", false); break; }
+                                if (check.MinCount < 1) throw new InvalidDataException("MinCount는 1 이상이어야 합니다.");
+                                ProjectHealthSettingsLoader.ValidatePatterns(check.Patterns);
+                                var options = new EnumerationOptions { RecurseSubdirectories = check.Recursive, IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint, MatchCasing = MatchCasing.CaseInsensitive };
+                                int count = check.Patterns.SelectMany(p => Directory.EnumerateFiles(path, p, options)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+                                Add(group, name, $"{count}개 발견 (최소 {check.MinCount}개) | {path}", count >= check.MinCount);
+                                break;
+                            default: throw new InvalidDataException("알 수 없는 Type: " + check.Type);
+                        }
+                    }
+                    catch (Exception ex) { Add(group, name, ex.Message, false); }
+                }
             }
         }
         catch (Exception ex)
         {
-            Add(false, "점검 중 오류", ex.Message);
+            var group = new ListViewGroup("설정 오류");
+            results.Groups.Add(group);
+            Add(group, "ProjectHealthSettings.json", ex.Message, false);
         }
         finally
         {
-            summary.Text = $"  정상 {ok}개  |  확인 필요 {warning}개  |  읽기 전용 검사 (파일 변경 없음)";
+            summary.Text = $"  정상 {ok}개  |  확인 필요 {warning}개  |  미검사 {skipped}개  |  읽기 전용 검사";
             results.EndUpdate();
         }
     }

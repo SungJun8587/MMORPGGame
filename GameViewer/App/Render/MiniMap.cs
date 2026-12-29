@@ -22,6 +22,9 @@ namespace GameViewer.App.Render
         private readonly StringFormat _right = new StringFormat { Alignment = StringAlignment.Far };
         private readonly StringFormat _center = new StringFormat { Alignment = StringAlignment.Center };
         private readonly MapLabelLayout _labels = new MapLabelLayout();
+        private readonly LocalUiLayerCache _chipTextRects = new();
+        internal long ChipTextHits => _chipTextRects.Hits;
+        internal long ChipTextBuilds => _chipTextRects.Builds;
         private readonly Dictionary<(string Text, float Width, Font Font, GdiMetricState State), (string Text, float Width)> _chipLayouts = new();
         private readonly PointF[] _destinationTip = new PointF[3];
         private readonly PointF[] _selfArrow = new PointF[4];
@@ -84,7 +87,7 @@ namespace GameViewer.App.Render
         {
             if (_base != null) _base.Dispose();
             _base = null;
-            _chipLayouts.Clear();
+            _chipLayouts.Clear(); _chipTextRects.Dispose();
             _drawClip?.Dispose(); _drawClip = null;
             _left.Dispose();
             _right.Dispose();
@@ -484,7 +487,10 @@ namespace GameViewer.App.Render
                 }
             }
             float cx = right ? x - cw : x;
-            g.DrawString(text, _res.Small, _res.Brush(textColor), new RectangleF(cx, y, cw, ch), _res.Center);
+            var rect = new RectangleF(cx, y, cw, ch);
+            if (_res.TextCacheOn && _chipTextRects.TryDraw(g, (text, textColor.ToArgb(), _res.Small), rect,
+                target => target.DrawString(text, _res.Small, _res.Brush(textColor), rect, _res.Center))) return;
+            g.DrawString(text, _res.Small, _res.Brush(textColor), rect, _res.Center);
         }
 
         // ------------------------------------------------------------------ 한 번만 그리는 바탕

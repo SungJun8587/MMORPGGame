@@ -21,6 +21,7 @@ internal sealed class ReleaseBuildDialog : Form
     readonly string dataRoot;
     readonly ProgressBar progress = new() { Dock = DockStyle.Bottom, Height = 20 };
     CancellationTokenSource? running;
+    string? lastLogFolder;
     static readonly string[] Projects = {
         "GameServer/AccountServer/Game.AccountServer.csproj",
         "GameServer/GatewayServer/Game.GatewayServer.csproj",
@@ -37,7 +38,7 @@ internal sealed class ReleaseBuildDialog : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill };
-        buttons.Controls.AddRange(new Control[] { browse, start, cancel, toolOnly });
+        buttons.Controls.AddRange(new Control[] { browse, start, cancel, toolOnly, OutputFolderButton.Create(() => lastLogFolder, "빌드 로그 폴더 열기") });
         layout.Controls.Add(root, 0, 0); layout.Controls.Add(buttons, 0, 1); layout.Controls.Add(output, 0, 2);
         Controls.Add(layout); Controls.Add(progress); progress.BringToFront();
         if (Directory.Exists(data))
@@ -70,6 +71,7 @@ internal sealed class ReleaseBuildDialog : Form
             string projectRoot = Path.GetFullPath(root.Text);
             logDir = Path.Combine(picker.SelectedPath, "ReleaseBuild_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(logDir);
+            lastLogFolder = logDir;
             foreach (string project in projects)
                 if (!File.Exists(Path.Combine(projectRoot, project))) throw new FileNotFoundException(project);
             if (string.IsNullOrWhiteSpace(dataRoot) || !Directory.Exists(Path.Combine(dataRoot, "Maps")))

@@ -216,16 +216,18 @@ internal sealed class ToolHome : Form
             ["맵·아틀라스 정리 검사"] = "맵과 아틀라스 리소스 정리 관련 자동화 검사",
             ["GameTool 운영 진단"] = "GameTool 운영 스크립트 및 실행 환경 진단",
             ["뷰어 실행"] = "GameViewer 클라이언트 실행 및 테스트",
+            ["클라이언트 설정 관리"] = "GameViewer.json, EngineSettings.json 및 UserSettings.json 기본 설정 생성·편집·검증·백업",
+            ["UI 편집"] = "GameViewer HUD 레이아웃 편집",
             ["빌드 회귀 검증"] = "빌드 결과의 회귀 여부 검증",
             ["실행 로그 대시보드"] = "작업 실행 로그와 오류 이력 조회",
             ["로컬 서버 관리"] = "로컬 서버 상태, 순차 시작, 안전 종료 및 강제 종료 관리",
-            ["원격 서버 관리 (ServerFleet)"] = "원격 서버 배포·실행·상태 확인",
+            ["원격 서버 관리 (ServerFleet)"] = "원격 서버 설정, 배포, 실행·종료, 상태 확인 및 Redis TTL 모니터링",
             ["로컬 서버 상태·실행 관리"] = "이 PC의 서버 프로세스 상태 확인, 실행·종료 및 로그 확인",
             ["원격 서버 배포·실행 관리 (ServerFleet)"] = "JSON에 등록된 원격 Windows/Linux 서버에 SSH 배포·실행·종료·상태 확인",
             ["서버 배포 스크립트 실행"] = "기존 서버 배포 자동화 스크립트 실행 (ServerFleet과 별개)",
             ["계정 서버 스택 시작"] = "로컬 계정 서버 관련 프로세스를 스크립트로 시작",
             ["로컬 게임 프로세스 종료 (주의)"] = "이 PC의 게임 서버 프로세스를 종료하는 별도 관리 도구",
-            ["서버 배포 관리"] = "서버 패키지 생성·검증, 배포 스크립트 및 원격 서버 관리",
+            ["서버 배포 관리"] = "서버 패키지 생성·검증 및 배포 스크립트 실행",
             ["클라이언트 배포 관리"] = "GameViewer 런처 패키지 및 클라이언트 배포",
             ["정식 릴리스 관리"] = "공식 릴리스 배포 및 Release 패키지 무결성 검증",
             ["개발 패치 내보내기"] = "GameTool 변경 파일을 상대 경로 유지 ZIP으로 내보내기",
@@ -295,7 +297,6 @@ internal sealed class ToolHome : Form
         Add("청크·LOD·도로 통합 관리", () => { using var dialog = new WorldChunkDashboardDialog(data.Text); dialog.ShowDialog(this); });
         Add("Zone1 돌길 편집", () => { try { using var dialog = new RoadDesignDialog(data.Text); dialog.ShowDialog(this); } catch(Exception ex) { MessageBox.Show(this, ex.Message); } });
         Group("UI·리소스 제작");
-        Add("UI 편집", () => { using var editor = new LayoutEditor(); editor.ShowDialog(this); }, requiresGameData: false);
         Add("기능창 편집", () => { using var editor = new WindowLayoutEditor(); editor.ShowDialog(this); }, requiresGameData: false);
         Add("아틀라스 자동 제작", () => { using var dialog = new AtlasStudioDialog(data.Text); dialog.ShowDialog(this); });
         Add("Asset Manager", () => { try { using var dialog = new AssetManagerDialog(data.Text); dialog.ShowDialog(this); } catch(Exception ex) { MessageBox.Show(this,ex.Message); } });
@@ -306,15 +307,21 @@ internal sealed class ToolHome : Form
         Group("서버 관리");
         Add("로컬 서버 관리", () => { using var dialog = new ServerManagerDialog(data.Text, FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
         Add("원격 서버 관리 (ServerFleet)", () => { using var dialog = new ServerFleetDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
+        Group("클라이언트 관리");
+        Add("클라이언트 설정 관리", () => { using var dialog = new ClientSettingsDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("UI 편집", () => { using var editor = new LayoutEditor(ClientSettingsStore.FilePath(ClientSettingsStore.ResolveConfig(FindRepositoryRoot()), ClientSettingsStore.EngineFile)); editor.ShowDialog(this); }, requiresGameData: false);
+        Add("뷰어 실행", () => { using var d = new ViewerLaunchDialog(data.Text, maps.SelectedItem as string, FindRepositoryRoot()); d.ShowDialog(this); }, requiresGameData: false);
         Group("빌드 관리");
+        Add("통합 빌드 관리", () => { using var dialog = new ProjectBuildDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
         Add("서버 빌드", () => { using var dialog = new ProjectBuildDialog(FindRepositoryRoot(), "GameServer"); dialog.ShowDialog(this); }, requiresGameData: false);
         Add("클라이언트 빌드", () => { using var dialog = new ProjectBuildDialog(FindRepositoryRoot(), "GameViewer"); dialog.ShowDialog(this); }, requiresGameData: false);
         Add("GameTool 빌드", () => { using var dialog = new ProjectBuildDialog(FindRepositoryRoot(), "GameTool"); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("XlsxConverter 빌드", () => { using var dialog = new ProjectBuildDialog(FindRepositoryRoot(), "XlsxConverter"); dialog.ShowDialog(this); }, requiresGameData: false);
         Group("배포 관리");
         Add("서버 배포 관리", () => { using var dialog = new ServerDeploymentWorkspaceDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
-        Add("클라이언트 배포 관리", () => { using var dialog = new DeploymentManagementDialog(DeploymentManagementSection.Client, FindRepositoryRoot(), data.Text); dialog.ShowDialog(this); }, requiresGameData: false);
-        Add("정식 릴리스 관리", () => { using var dialog = new DeploymentManagementDialog(DeploymentManagementSection.Release, FindRepositoryRoot(), data.Text); dialog.ShowDialog(this); }, requiresGameData: false);
-        Add("개발 패치 내보내기", () => { using var dialog = new DeploymentManagementDialog(DeploymentManagementSection.Patch, FindRepositoryRoot(), data.Text); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("클라이언트 배포 관리", () => { using var dialog = new LauncherPublishDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("정식 릴리스 관리", () => { using var dialog = new ReleaseDeploymentWorkspaceDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("개발 패치 내보내기", () => { using var dialog = new PatchExportDialog { StartPosition = FormStartPosition.CenterParent }; dialog.ShowDialog(this); }, requiresGameData: false);
         Group("진단·검증");
         Add("GameTool 운영 통합 검사", () => { using var dialog = new GameToolOperationsAuditDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
         var diagnosticActions = new System.Collections.Generic.List<DiagnosticCenterDialog.TaskEntry>
@@ -337,7 +344,6 @@ internal sealed class ToolHome : Form
         Group("성능·로그 — 클라이언트");
         Add("클라이언트 빌드 성능 측정", () => { using var dialog = new BuildPerformanceDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
         Add("클라이언트 프레임 분석", () => { using var dialog = new ClientFrameAnalysisDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
-        Add("뷰어 실행", () => { using var d = new ViewerLaunchDialog(data.Text, maps.SelectedItem as string); d.ShowDialog(this); });
         Group("성능·로그 — GameTool");
         Add("GameTool 실행 로그", () => { using var dialog = new ExecutionLogDashboardDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
         RefreshPins();
