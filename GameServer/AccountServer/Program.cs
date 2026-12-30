@@ -6,6 +6,13 @@ using Game.Persistence;
 using Game.Persistence.MySql;
 using Game.ZoneCommon;
 
+if (!TopologyRuntime.TryPrepareAccount(ref args, out bool topologyPreview))
+{
+    Environment.ExitCode = -1;
+    return;
+}
+if (topologyPreview) return;
+
 // Prefer the source-tree AccountServer configuration when running from the repository.
 // For deployed builds, use the appsettings.json copied beside the executable.
 // The explicit source path avoids depending on the process working directory.
@@ -21,9 +28,12 @@ while (directory is not null)
     }
     directory = directory.Parent;
 }
-var builder = WebApplication.CreateBuilder(args);
+var builder = WebApplication.CreateBuilder(TopologyRuntime.Enabled ? Array.Empty<string>() : args);
 if (sourceAccountSettings is not null)
     builder.Configuration.AddJsonFile(sourceAccountSettings, optional: false, reloadOnChange: false);
+
+if (TopologyRuntime.Read("AccountServer.appsettings.json") is string resolved)
+    builder.Configuration.AddJsonStream(new MemoryStream(Encoding.UTF8.GetBytes(resolved)));
 
 string Required(string key) => builder.Configuration[key] is string value && !string.IsNullOrWhiteSpace(value) ? value : throw new InvalidOperationException($"Missing {key}");
 string secret = Required("Account:AuthSecret");
@@ -32,14 +42,21 @@ if (secret.Length < 32 || gatewayKey.Length < 32 || secret == gatewayKey)
     throw new InvalidOperationException("Distinct secrets of at least 32 characters required.");
 byte[] expected = SHA256.HashData(Encoding.UTF8.GetBytes(gatewayKey));
 string connection = Required("Account:GameDB");
+bool managedDatabase = await MySqlProvisioningFence.VerifyAsync(connection, "account", CancellationToken.None,
+    TopologyRuntime.ManagedDatabaseNamesEnabled);
+if (TopologyRuntime.ManagedDatabaseNamesEnabled && !managedDatabase)
+    throw new InvalidOperationException("CFG24 requires a provisioned managed account DB.");
+if (managedDatabase && !TopologyRuntime.SplitAccountEnabled)
+    throw new InvalidOperationException("Managed account DB requires split topology.");
+
 builder.WebHost.ConfigureKestrel(o =>
 {
     o.Limits.MaxRequestBodySize = 4096;
     o.Limits.MaxConcurrentConnections = 1024;
     o.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(10);
 });
-builder.Services.AddSingleton<MySqlAccountStore>(_ => new MySqlAccountStore(connection));
-builder.Services.AddSingleton<AccountService>(sp => new AccountService(sp.GetRequiredService<MySqlAccountStore>(), new AuthTokenSigner(secret), new AccountOptions
+builder.Services.AddSingleton<MySqlIdentityStore>(_ => new MySqlIdentityStore(connection));
+builder.Services.AddSingleton<AccountService>(sp => new AccountService(sp.GetRequiredService<MySqlIdentityStore>(), null, new AuthTokenSigner(secret), new AccountOptions
 {
     TokenTtlMs = builder.Configuration.GetValue<long>("Account:TokenTtlSec", 43200) * 1000L
 }));
@@ -62,6 +79,8 @@ else throw new InvalidOperationException("Unknown Account:TicketProvider.");
 var directGate = new SemaphoreSlim(64);
 var internalGate = new SemaphoreSlim(64);
 _ = app.Services.GetRequiredService<AccountService>();
+if (TopologyRuntime.SplitAccountEnabled)
+    await app.Services.GetRequiredService<MySqlIdentityStore>().VerifySchemaAsync(CancellationToken.None);
 app.Use(async (context, next) =>
 {
     if (!context.Request.IsHttps || (context.Request.Path.StartsWithSegments("/internal") && !context.Request.Path.StartsWithSegments("/internal/world") && (!context.Request.Headers.TryGetValue("X-Gateway-Key", out var key) || key.Count != 1 || !CryptographicOperations.FixedTimeEquals(expected, SHA256.HashData(Encoding.UTF8.GetBytes(key.ToString()))))))
@@ -74,6 +93,10 @@ app.Use(async (context, next) =>
 });
 app.MapPost("/internal/auth/{operation}", async (string operation, RemoteAuthRequest request, AccountService service, CancellationToken ct) =>
 {
+    if (TopologyRuntime.SplitAccountEnabled &&
+        (TopologyRuntime.Scope == null || request.GroupId != TopologyRuntime.Scope.GroupId ||
+         request.ChannelId != TopologyRuntime.Scope.ChannelId))
+        return Results.Json(RemoteAuthResponse.From(new AuthOutcome(AccountResult.InvalidToken)));
     if (builder.Configuration.GetValue<bool>("Account:TicketOnly") && operation != "ticket")
         return Results.Json(RemoteAuthResponse.From(new AuthOutcome(AccountResult.Disabled)));
     if (string.IsNullOrWhiteSpace(request.RemoteKey) || request.RemoteKey.Length > 128)
@@ -89,6 +112,10 @@ app.MapPost("/internal/auth/{operation}", async (string operation, RemoteAuthReq
         "ticket" => await tickets.ConsumeAsync(request.Token, ct),
         _ => new AuthOutcome(AccountResult.Disabled)
     };
+        // A one-time ticket can outlive removal of its central account; fail closed.
+        if (TopologyRuntime.SplitAccountEnabled && operation == "ticket" && result.Result == AccountResult.Ok &&
+            await app.Services.GetRequiredService<MySqlIdentityStore>().GetAsync(result.AccountId, ct) == null)
+            result = new AuthOutcome(AccountResult.InvalidToken);
         return Results.Json(RemoteAuthResponse.From(result));
     }
     catch (Exception ex) when (ex is MySqlConnector.MySqlException or StackExchange.Redis.RedisException) { return Results.Json(RemoteAuthResponse.From(new AuthOutcome(AccountResult.Busy))); }
@@ -96,6 +123,11 @@ app.MapPost("/internal/auth/{operation}", async (string operation, RemoteAuthReq
 });
 app.MapPost("/auth/{operation}", async (string operation, RemoteAuthRequest request, AccountService service, HttpContext context, CancellationToken ct) =>
 {
+    if (TopologyRuntime.SplitAccountEnabled &&
+        (request.GroupId.HasValue || request.ChannelId.HasValue) &&
+        (TopologyRuntime.Scope == null || request.GroupId != TopologyRuntime.Scope.GroupId ||
+         request.ChannelId != TopologyRuntime.Scope.ChannelId))
+        return Results.Json(new { Result = AccountResult.InvalidToken });
     if (!directGate.Wait(0)) return Results.Json(new { Result = AccountResult.Busy });
     try
     {
@@ -161,6 +193,16 @@ if (!string.IsNullOrWhiteSpace(stopRequestPath))
         }
     });
 }
+string? startupReadyPath = null;
+for (int i = 0; i < args.Length; i++)
+{
+    const string option = "--ready-status-file";
+    if (args[i].StartsWith(option + "=", StringComparison.Ordinal))
+        startupReadyPath = args[i][(option.Length + 1)..].Trim('"');
+    else if (args[i] == option && i + 1 < args.Length)
+        startupReadyPath = args[++i];
+}
+bool startupReceiptFailed = false;
 var shutdownRequested = false;
 var shutdownCompleted = false;
 app.Lifetime.ApplicationStopping.Register(() => shutdownRequested = true);
@@ -170,12 +212,18 @@ app.Lifetime.ApplicationStarted.Register(() =>
 {
     try { ttlHeartbeat = Game.ServerMonitoring.ServerTtlHeartbeat.Start("account", "01"); }
     catch (Exception ex) { Console.Error.WriteLine("[Heartbeat] Account startup: " + ex.Message); }
+    if (!string.IsNullOrWhiteSpace(startupReadyPath) && !StartupReceipt.TryWrite(startupReadyPath, "account"))
+    {
+        startupReceiptFailed = true;
+        app.Lifetime.StopApplication();
+    }
 });
 app.Lifetime.ApplicationStopping.Register(() => ttlHeartbeat?.Dispose());
 app.Run();
 stopMonitorCancellation.Cancel();
 if (stopMonitor is not null) stopMonitor.GetAwaiter().GetResult();
-if (!string.IsNullOrWhiteSpace(shutdownStatusPath) && shutdownRequested && shutdownCompleted)
+if (startupReceiptFailed) Environment.ExitCode = -1;
+if (!startupReceiptFailed && !string.IsNullOrWhiteSpace(shutdownStatusPath) && shutdownRequested && shutdownCompleted)
 {
     try
     {

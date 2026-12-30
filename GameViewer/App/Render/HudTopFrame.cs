@@ -167,6 +167,11 @@ namespace GameViewer.App.Render
             return true;
         }
 
+        internal static void ReleaseGeneratedCaches()
+        {
+            _scaled?.Dispose(); _scaled = null; _sw = _sh = 0;
+        }
+
         /// <summary>틀을 그린다. 막대/원/알약 내용은 이 다음에 그린다.</summary>
         public static void Draw(IGfx g, ViewState v)
         {

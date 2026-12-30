@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../GameServer/GameCommon/ZoneCommon/TopologyRuntime.cs" Link="TopologyRuntime.cs" />
+    <Compile Include="../../GameServer/GameCommon/ZoneCommon/ScopedRecoveryPaths.cs" Link="ScopedRecoveryPaths.cs" />
+    <Compile Include="../../GameServer/GameCommon/ZoneCommon/TopologyScope.cs" Link="TopologyScope.cs" />
+    <Compile Include="../../GameServer/GameCommon/ZoneCommon/StartupReceipt.cs" Link="StartupReceipt.cs" />
+  </ItemGroup>
+</Project>

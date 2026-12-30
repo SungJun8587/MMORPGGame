@@ -21,6 +21,7 @@ internal sealed class DeploymentPackageDialog : Form
     private readonly Button publish = new() { Text = "Release 패키지 생성", AutoSize = true };
     private readonly Button verify = new() { Text = "기존 패키지 SHA-256 검사", AutoSize = true };
     private readonly Button patchTools = new() { Text = "릴리스·패키지 검사", AutoSize = true };
+    private readonly Button versions = new() { Text = "버전 이력 / 복구", AutoSize = true };
     private readonly Button reload = new() { Text = "설정 다시 읽기", AutoSize = true };
     private readonly Button cancel = new() { Text = "취소", AutoSize = true, Enabled = false };
     private readonly TextBox log = new() { Dock = DockStyle.Fill, ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Both };
@@ -49,7 +50,7 @@ internal sealed class DeploymentPackageDialog : Form
         Row("대상", target, 2);
         Row("출력 폴더", OutputFolderButton.WithPath(destination), 3);
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, WrapContents = false };
-        buttons.Controls.AddRange(new Control[] { publish, verify, patchTools, reload, cancel });
+        buttons.Controls.AddRange(new Control[] { publish, verify, versions, patchTools, reload, cancel });
         layout.Controls.Add(buttons, 1, 4); layout.Controls.Add(log, 0, 5); layout.SetColumnSpan(log, 2);
         Controls.Add(layout);
         // The root is discovered from the workspace, not a machine-specific absolute JSON path.
@@ -71,6 +72,11 @@ internal sealed class DeploymentPackageDialog : Form
         publish.Click += async (_, _) => await ExecuteAsync(false);
         verify.Click += async (_, _) => await ExecuteAsync(true);
         cancel.Click += (_, _) => current?.Cancel();
+        versions.Click += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(projectRoot.Text)) { MessageBox.Show(this, "프로젝트 루트를 찾을 수 없습니다."); return; }
+            using var dialog = new ReleaseVersionsDialog(projectRoot.Text); dialog.ShowDialog(this);
+        };
         patchTools.Click += (_, _) =>
         {
             if (string.IsNullOrWhiteSpace(projectRoot.Text)) { MessageBox.Show(this, "프로젝트 루트를 찾을 수 없습니다."); return; }
@@ -167,9 +173,14 @@ internal sealed class DeploymentPackageDialog : Form
             }
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Release 경로 확인", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+        if (!verifyOnly)
+        {
+            var preflight = OperationPreflight.Publish(root, output, new[] { project! }, newParent: createParent);
+            if (!OperationPreflightDialog.Confirm(this, "Release 패키지", $"{targetId} / Release\n{output}", preflight)) return;
+        }
         current = new CancellationTokenSource();
         var token = current.Token;
-        publish.Enabled = verify.Enabled = patchTools.Enabled = reload.Enabled = false;
+        publish.Enabled = verify.Enabled = versions.Enabled = patchTools.Enabled = reload.Enabled = false;
         target.Enabled = baseDirectory.Enabled = destination.Enabled = false;
         cancel.Enabled = true; log.Clear();
         try
@@ -199,6 +210,8 @@ internal sealed class DeploymentPackageDialog : Form
                     token.ThrowIfCancellationRequested();
                     Directory.Move(staging, output);
                     Print("배포 패키지 생성: " + output);
+                    Print("버전 SHA-256 기준 기록 중…");
+                    Print(await ReleaseVersionStore.RecordSuccessAsync(root, output, targetId!, "Release 패키지", token));
                 }
                 finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
             }
@@ -209,7 +222,7 @@ internal sealed class DeploymentPackageDialog : Form
         {
             current.Dispose(); current = null;
             publish.Enabled = target.SelectedItem is ProjectBuildTarget;
-            verify.Enabled = patchTools.Enabled = reload.Enabled = true;
+            verify.Enabled = versions.Enabled = patchTools.Enabled = reload.Enabled = true;
             target.Enabled = baseDirectory.Enabled = destination.Enabled = true;
             cancel.Enabled = false;
         }

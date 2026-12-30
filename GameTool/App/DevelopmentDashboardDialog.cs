@@ -27,6 +27,7 @@ internal sealed class DevelopmentDashboardDialog : Form
     private readonly Button openTrend = new() { Text = "오류 추세 / 상세", AutoSize = true };
     private readonly Button openAudit = new() { Text = "월드 데이터 검사", AutoSize = true };
     private readonly Button openFrame = new() { Text = "프레임 분석", AutoSize = true };
+    private readonly Label workspaceSummary = new() { Dock = DockStyle.Top, Height = 94, Padding = new Padding(10, 4, 10, 4), AutoEllipsis = true };
     private readonly Label diagnosticsSummary = new() { Dock = DockStyle.Top, Height = 76, Padding = new Padding(10, 5, 10, 5), AutoEllipsis = true };
     private readonly Button refreshDiagnostics = new() { Text = "빌드 / 성능 새로고침", AutoSize = true };
     private readonly Button diagnosticHistory = new() { Text = "진단 이력 / 비교", AutoSize = true };
@@ -41,7 +42,7 @@ internal sealed class DevelopmentDashboardDialog : Form
         this.repositoryRoot = repositoryRoot;
         this.gameDataRoot = gameDataRoot;
         Text = "통합 개발 대시보드 / 원클릭 검증";
-        Width = 1050; Height = 680; MinimumSize = new Size(760, 460);
+        Width = 1180; Height = 790; MinimumSize = new Size(820, 610);
         StartPosition = FormStartPosition.CenterParent;
         steps = new()
         {
@@ -55,9 +56,34 @@ internal sealed class DevelopmentDashboardDialog : Form
         checks.Columns.Add("상태", 105);
         checks.Columns.Add("검사 단계", 230);
         checks.Columns.Add("상세", 670);
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 48, Padding = new Padding(8, 6, 8, 4) };
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 84, Padding = new Padding(8, 6, 8, 4), WrapContents = true, AutoScroll = true };
         buttons.Controls.AddRange(new Control[] { run, cancel, copy, refreshHistory, refreshDiagnostics, diagnosticHistory, openTrend, openAudit, openFrame });
-        refreshDiagnostics.Click += (_, _) => { UpdateDiagnostics(); SaveDiagnosticSnapshot(); };
+        var shortcuts = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 76, Padding = new Padding(8, 4, 8, 4), WrapContents = true, AutoScroll = true };
+        void OpenTool(string label, Func<Form> factory)
+        {
+            var button = new Button { Text = label, AutoSize = true, Height = 32 };
+            button.Click += (_, _) =>
+            {
+                if (cancellation != null) { MessageBox.Show(this, "검증 완료 후 실행하세요."); return; }
+                try { using var dialog = factory(); dialog.ShowDialog(this); UpdateWorkspaceSummary(); UpdateAuditHistory(); }
+                catch (Exception ex) { MessageBox.Show(this, ex.Message, label); }
+            };
+            shortcuts.Controls.Add(button);
+        }
+        OpenTool("통합 설정", () => new UnifiedSettingsDialog(repositoryRoot));
+        OpenTool("통합 빌드", () => new ProjectBuildDialog(repositoryRoot));
+        OpenTool("통합 테스트", () => new IntegratedTestDialog(repositoryRoot));
+        OpenTool("프로젝트 상태", () => new ProjectHealthDialog(repositoryRoot, gameDataRoot));
+        OpenTool("GameData 통합 검사", () => new GameDataSafetyDialog(gameDataRoot is { Length: > 0 } && Directory.Exists(gameDataRoot) ? gameDataRoot : throw new DirectoryNotFoundException("GameData를 먼저 선택하세요.")));
+        OpenTool("로컬 서버", () => new ServerManagerDialog(gameDataRoot ?? "", repositoryRoot));
+        OpenTool("리소스 통합 검사", () => new ResourceIntegrityDialog(repositoryRoot, gameDataRoot));
+        OpenTool("MySQL · Redis", () => new DatabaseDiagnosticsDialog(repositoryRoot));
+        OpenTool("Redis Heartbeat", () => new RedisHeartbeatMonitorDialog(repositoryRoot));
+        OpenTool("배포 버전 이력", () => new ReleaseVersionsDialog(repositoryRoot));
+        OpenTool("통합 성능 모니터", () => new UnifiedPerformanceDialog(repositoryRoot));
+        OpenTool("통합 오류 분석", () => new IntegratedIncidentDialog(repositoryRoot));
+        OpenTool("실행 로그", () => new ExecutionLogDashboardDialog());
+        refreshDiagnostics.Click += (_, _) => { UpdateWorkspaceSummary(); UpdateDiagnostics(); SaveDiagnosticSnapshot(); };
         diagnosticHistory.Click += (_, _) => ShowDiagnosticHistory();
         refreshHistory.Click += (_, _) => UpdateAuditHistory();
         openTrend.Click += (_, _) => ShowAuditTrend();
@@ -84,13 +110,25 @@ internal sealed class DevelopmentDashboardDialog : Form
         Controls.Add(historySummary);
         Controls.Add(diagnosticsSummary);
         Controls.Add(buttons);
+        Controls.Add(workspaceSummary);
+        Controls.Add(shortcuts);
         summary.Text = "  검증 대기 | 읽기 전용 검사만 실행하며 빌드·배포·파일 삭제는 수행하지 않습니다.";
         foreach (var step in steps) AddRow("대기", step.Name, "검증 시작을 누르세요.");
-        Shown += (_, _) => { UpdateAuditHistory(); UpdateDiagnostics(); };
+        Shown += (_, _) => { UpdateAuditHistory(); UpdateDiagnostics(); UpdateWorkspaceSummary(); };
         FormClosing += (_, e) =>
         {
             if (cancellation != null) { cancellation.Cancel(); e.Cancel = true; }
         };
+    }
+
+    private void UpdateWorkspaceSummary()
+    {
+        string build = DevelopmentWorkspaceService.LatestHistory(repositoryRoot, "UnifiedBuild");
+        string test = DevelopmentWorkspaceService.LatestHistory(repositoryRoot, "IntegratedTest");
+        string dataState = gameDataRoot != null && Directory.Exists(gameDataRoot) ? "선택됨" : "미선택";
+        string dataHistory = gameDataRoot != null && Directory.Exists(gameDataRoot) ? DevelopmentWorkspaceService.LatestHistory(gameDataRoot, "DataIntegrity") : "미검사";
+        string testState = Directory.Exists(Path.Combine(repositoryRoot, "GameTest")) ? "폴더 발견" : "폴더 없음";
+        workspaceSummary.Text = $"GameData: {dataState} | GameTest: {testState} | 서버 상태는 실제 모니터에서 조회\n최근 통합 빌드: {build}\n최근 통합 테스트: {test}\n최근 GameData 검사: {dataHistory}";
     }
 
     // Phase 22: read-only build artifact and frame-log snapshot. Never infer build success
@@ -465,7 +503,7 @@ internal sealed class DevelopmentDashboardDialog : Form
     private CheckResult CheckProjects(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var paths = new[] { "GameTool/GameTool.csproj", "GameViewer", "GameServer", "Library" };
+        var paths = new[] { "GameTool/GameTool.csproj", "GameViewer", "GameServer", "Library", "XlsxConverter", "GameTest" };
         var missing = paths.Where(p => !File.Exists(Path.Combine(repositoryRoot, p)) && !Directory.Exists(Path.Combine(repositoryRoot, p))).ToArray();
         return new(missing.Length == 0, missing.Length == 0 ? "프로젝트 폴더 및 GameTool.csproj 확인" : "누락: " + string.Join(", ", missing));
     }

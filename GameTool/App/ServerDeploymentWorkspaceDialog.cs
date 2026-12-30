@@ -33,25 +33,11 @@ internal sealed class ServerDeploymentWorkspaceDialog : Form
         var heading = new Panel { Dock = DockStyle.Top, Height = 72, BackColor = Color.FromArgb(247, 249, 252) };
         heading.Controls.Add(new Label { Text = "서버 패키지 생성·검증 및 배포 스크립트 관리 | 원격 서버 배포·실행은 서버 관리 > 원격 서버 관리 (ServerFleet)에서 수행합니다.", Dock = DockStyle.Bottom, Height = 23, ForeColor = Color.FromArgb(104, 116, 132), Padding = new Padding(18, 0, 0, 0) });
         heading.Controls.Add(new Label { Text = "서버 배포 관리", Dock = DockStyle.Top, Height = 40, ForeColor = Color.FromArgb(34, 49, 68), Font = new Font("맑은 고딕", 14F, FontStyle.Bold), Padding = new Padding(17, 8, 0, 0) });
-        tabs.DrawItem += (_, e) =>
-        {
-            bool selected = e.Index == tabs.SelectedIndex;
-            var rect = tabs.GetTabRect(e.Index);
-            using var bg = new SolidBrush(selected ? Color.White : Color.FromArgb(241, 244, 248));
-            e.Graphics.FillRectangle(bg, rect);
-            if (selected)
-            {
-                using var accent = new SolidBrush(Color.FromArgb(39, 111, 192));
-                e.Graphics.FillRectangle(accent, rect.Left + 3, rect.Bottom - 4, rect.Width - 6, 4);
-            }
-            using var font = new Font("맑은 고딕", 7F, FontStyle.Bold);
-            TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, font, rect,
-                selected ? Color.FromArgb(28, 92, 166) : Color.FromArgb(75, 88, 104),
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-        };
+        tabs.ShowToolTips = true;
+        tabs.DrawItem += (_, e) => ToolTheme.DrawWorkspaceTab(tabs, e);
         for (int i = 0; i < Titles.Length; i++)
         {
-            var page = new TabPage(Titles[i]) { BackColor = Color.White, Padding = new Padding(0) };
+            var page = new TabPage(Titles[i]) { ToolTipText = Titles[i], BackColor = Color.White, Padding = new Padding(0) };
             tabs.TabPages.Add(page);
         }
         Controls.Add(tabs);
@@ -99,6 +85,16 @@ internal sealed class ServerDeploymentWorkspaceDialog : Form
     private void OnWorkspaceClosing(object? sender, FormClosingEventArgs e)
     {
         if (closing) return;
+        // Do not partially dispose a tab while the other one is publishing or hashing.
+        if ((hosted[0] is ServerPackageManagerDialog package && package.IsWorkRunning) ||
+            (hosted[1] is ScriptOperationsDialog script && script.IsWorkRunning))
+        {
+            e.Cancel = true;
+            (hosted[0] as ServerPackageManagerDialog)?.RequestCancel();
+            (hosted[1] as ScriptOperationsDialog)?.RequestCancel();
+            MessageBox.Show(this, "진행 중인 작업에 취소를 요청했습니다. 종료 후 창을 다시 닫아 주세요.", "서버 배포 관리");
+            return;
+        }
         closing = true;
         foreach (var view in hosted)
         {

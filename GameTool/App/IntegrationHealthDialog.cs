@@ -32,7 +32,6 @@ internal sealed class IntegrationHealthDialog : Form
         ("스크립트 감사", "GameTool/Scripts/Tool/Diagnostics/Audit-GameToolScripts.py"),
         ("캐시 검사", "GameTool/Scripts/Client/Build/Clear-ClientBuildCache.py"),
         ("맵 검사", "GameTool/Scripts/Client/Map/Remove-LegacyMapAssets.ps1"),
-        ("아틀라스 검사", "GameTool/Scripts/Client/Assets/Atlas/RemoveLegacyAtlas.ps1"),
         ("Project", "GameTool/GameTool.csproj"),
         ("Project", "GameViewer/App/GameViewer.App.csproj")
     };

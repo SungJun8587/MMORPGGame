@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Core.Util;
 using Game.Persistence;
+using Game.ZoneCommon;
 
 namespace Game.GatewayServer;
 
@@ -42,12 +43,13 @@ public sealed partial class GatewayServerMain
     }
 
     // Called by the single maintenance thread, including legacy admission mode.
-    private void RetryAccountReleases()
+    private void RetryAccountReleases(bool duringShutdown = false)
     {
-        if (Volatile.Read(ref _stopping) != 0) return;
+        // Only Stop's bounded drain calls this after stopping admission.
+        if (Volatile.Read(ref _stopping) != 0 && !duringShutdown) return;
         long now = Environment.TickCount64;
         int budget = Math.Min(128, _accountReleaseQueue.Count);
-        while (budget-- > 0 && Volatile.Read(ref _stopping) == 0 && Volatile.Read(ref _accountReleaseRunning) < 4 &&
+        while (budget-- > 0 && (duringShutdown || Volatile.Read(ref _stopping) == 0) && Volatile.Read(ref _accountReleaseRunning) < 4 &&
                _accountReleaseQueue.TryDequeue(out var item))
         {
             if (!_pendingAccountReleases.TryGetValue(item.Owner, out var current) || !ReferenceEquals(current, item)) continue;
@@ -71,12 +73,13 @@ public sealed partial class GatewayServerMain
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 if (_accountRecoveryRegistry == null || _accountRecoveryProducer == null ||
-                    !await _accountRecoveryRegistry.RecordAsync(_accountRecoveryProducer, item.Evidence, timeout.Token).ConfigureAwait(false))
+                    (!TopologyRuntime.GroupClaimDiagnosticEnabled &&
+                     !await _accountRecoveryRegistry.RecordAsync(_accountRecoveryProducer, item.Evidence, timeout.Token).ConfigureAwait(false)))
                     return;
                 if (!item.Claims.TryGetReleaseToken(item.Account, item.Owner, out var token) ||
                     !await _accountRecoveryRegistry.UpdateAccountProofAsync(_accountRecoveryProducer, item.Evidence, token, false, timeout.Token).ConfigureAwait(false))
                     return;
-                if (!await _accountRecoveryRegistry.ReleaseAccountSqlAsync(_accountRecoveryProducer, item.Evidence, timeout.Token).ConfigureAwait(false))
+                if (!await _accountRecoveryRegistry.ReleaseAccountSqlAsync(_accountRecoveryProducer, item.Evidence, timeout.Token, token).ConfigureAwait(false))
                     return;
                 if (!await item.Claims.VerifyRedisReleaseAsync(item.Account, item.Owner).ConfigureAwait(false))
                     return;
@@ -85,7 +88,8 @@ public sealed partial class GatewayServerMain
                     return;
                 item.Claims.RetireVerifiedRedisRelease(item.Owner);
             }
-            else if (!await item.Claims.ReleaseAsync(item.Account, item.Owner).ConfigureAwait(false)) return;
+            else if (TopologyRuntime.GroupClaimDiagnosticEnabled ||
+                !await item.Claims.ReleaseAsync(item.Account, item.Owner).ConfigureAwait(false)) return;
             ((ICollection<KeyValuePair<Guid, PendingAccountRelease>>)_pendingAccountReleases).Remove(new(item.Owner, item));
         }
         catch (Exception ex)

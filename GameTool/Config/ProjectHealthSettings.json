@@ -35,7 +35,10 @@
       "Path": "GameServer",
       "Recursive": true,
       "AutoDiscover": true,
-      "ExplicitTargets": []
+      "ExplicitTargets": [],
+      "DisplayOrder": 0,
+      "BuildOrder": 0,
+      "DefaultSelected": true
     },
     {
       "Id": "GameViewer",
@@ -45,7 +48,11 @@
       "Recursive": true,
       "AutoDiscover": true,
       "ExplicitTargets": [],
-      "PublishProject": "App/GameViewer.App.csproj"
+      "PublishProject": "App/GameViewer.App.csproj",
+      "DisplayOrder": 10,
+      "BuildOrder": 10,
+      "DefaultSelected": true,
+      "PreferredTarget": "App/GameViewer.App.csproj"
     },
     {
       "Id": "GameTool",
@@ -58,7 +65,11 @@
         "GameTool.sln",
         "GameTool.csproj"
       ],
-      "PublishProject": "GameTool.csproj"
+      "PublishProject": "GameTool.csproj",
+      "DisplayOrder": 20,
+      "BuildOrder": 20,
+      "DefaultSelected": true,
+      "PreferredTarget": "GameTool.csproj"
     },
     {
       "Id": "XlsxConverter",
@@ -67,7 +78,11 @@
       "Path": "XlsxConverter",
       "Recursive": true,
       "AutoDiscover": true,
-      "ExplicitTargets": []
+      "ExplicitTargets": [],
+      "DisplayOrder": 30,
+      "BuildOrder": 30,
+      "DefaultSelected": true,
+      "PreferredTarget": "XlsxConverter.csproj"
     },
     {
       "Id": "AccountServer",
@@ -79,7 +94,12 @@
       "ExplicitTargets": [
         "Game.AccountServer.csproj"
       ],
-      "PublishProject": "Game.AccountServer.csproj"
+      "PublishProject": "Game.AccountServer.csproj",
+      "DisplayOrder": 40,
+      "BuildOrder": 40,
+      "DefaultSelected": true,
+      "ParentId": "GameServer",
+      "PreferredTarget": "Game.AccountServer.csproj"
     },
     {
       "Id": "GatewayServer",
@@ -91,7 +111,12 @@
       "ExplicitTargets": [
         "Game.GatewayServer.csproj"
       ],
-      "PublishProject": "Game.GatewayServer.csproj"
+      "PublishProject": "Game.GatewayServer.csproj",
+      "DisplayOrder": 50,
+      "BuildOrder": 50,
+      "DefaultSelected": true,
+      "ParentId": "GameServer",
+      "PreferredTarget": "Game.GatewayServer.csproj"
     },
     {
       "Id": "PatchServer",
@@ -101,7 +126,12 @@
       "Recursive": true,
       "AutoDiscover": true,
       "ExplicitTargets": [],
-      "PublishProject": "Game.PatchServer.csproj"
+      "PublishProject": "Game.PatchServer.csproj",
+      "DisplayOrder": 60,
+      "BuildOrder": 60,
+      "DefaultSelected": true,
+      "ParentId": "GameServer",
+      "PreferredTarget": "Game.PatchServer.csproj"
     },
     {
       "Id": "ZoneServer",
@@ -113,7 +143,12 @@
       "ExplicitTargets": [
         "Game.ZoneServer.csproj"
       ],
-      "PublishProject": "Game.ZoneServer.csproj"
+      "PublishProject": "Game.ZoneServer.csproj",
+      "DisplayOrder": 70,
+      "BuildOrder": 70,
+      "DefaultSelected": true,
+      "ParentId": "GameServer",
+      "PreferredTarget": "Game.ZoneServer.csproj"
     }
   ],
   "Groups": [
@@ -158,6 +193,13 @@
           "Type": "Directory",
           "Path": ".",
           "BuildTargetId": "XlsxConverter"
+        },
+        {
+          "Name": "GameTest 폴더",
+          "Enabled": true,
+          "Root": "Repository",
+          "Type": "Directory",
+          "Path": "GameTest"
         }
       ]
     },

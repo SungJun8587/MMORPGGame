@@ -38,9 +38,13 @@ internal sealed partial class DurableRecoveryRegistry
         cmd.CommandText = "SELECT instance_epoch FROM producer_identity WHERE server_id=@server AND instance_id=@instance FOR UPDATE";
         var epoch = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         if (epoch == null || epoch == DBNull.Value || Convert.ToUInt64(epoch) != identity.InstanceEpoch) return false;
-        const string exact = @" WHERE recovery_id=@id AND server_id=@server AND instance_epoch=@epoch AND instance_id=@instance
+        if (!await VerifyDiagnosticScopeAsync(cmd, identity, ct).ConfigureAwait(false)) return false;
+        if (_diagnosticScope != null && token.Length == 0) return false;
+        string exact = @" WHERE recovery_id=@id AND server_id=@server AND instance_epoch=@epoch AND instance_id=@instance
             AND kind=1 AND subject_id=@account AND owner_id=@owner AND world_id=@world AND zone_id=0
             AND zone_generation='00000000000000000000000000000000' AND ownership_epoch=0 AND transfer_id='00000000000000000000000000000000'";
+        if (_diagnosticScope != null)
+            exact += " AND account_exposure=0 AND redis_lease_token IS NOT NULL AND redis_lease_token<>''";
         cmd.CommandText = "SELECT recovery_phase FROM gateway_recovery" + exact + " FOR UPDATE";
         var phase = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         if (phase == null || phase == DBNull.Value) return false;

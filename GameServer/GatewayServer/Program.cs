@@ -7,12 +7,17 @@ namespace Game.GatewayServer;
 
 public static class Program
 {
-    public static int Main(string[] argv) => ServerMain.Run<GatewayOptions>(
-        argv,
-        System.IO.Path.Combine("Config", "gatewayserver_config.json"),
-        () => new GatewayServerConfig(),
-        ReadArgs,
-        Start);
+    public static int Main(string[] argv)
+    {
+        if (!TopologyRuntime.TryPrepare("GatewayServer", ref argv, out bool preview)) return -1;
+        if (preview) return 0;
+        return ServerMain.Run<GatewayOptions>(
+            argv,
+            System.IO.Path.Combine("Config", "gatewayserver_config.json"),
+            () => new GatewayServerConfig(),
+            ReadArgs,
+            Start, readyRole: "gateway");
+    }
 
     private static bool ReadArgs(MainArgs args, GatewayOptions o)
     {
@@ -41,7 +46,7 @@ public static class Program
             server.Dispose();
             return null;
         }
-        server.StartTtlHeartbeat("01");
+        server.StartTtlHeartbeat(TopologyRuntime.Instance ?? "01");
         Console.WriteLine($"GatewayServer started. client port={o.ClientPort}, zone port={o.ZonePort}. Press Ctrl+C to stop.");
         return server;
     }

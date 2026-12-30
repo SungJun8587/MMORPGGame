@@ -1,0 +1,105 @@
+{
+  "SchemaVersion": 1,
+  "GatewayServer": {
+    "Options": {
+      "Name": "GatewayServer",
+      "MaxSessionCount": 5000,
+      "WorkerThreadCnt": 0,
+      "ZoneMaxSessionCount": 64,
+      "ZoneWorkerThreadCnt": 2,
+      "HeartbeatIntervalMs": 2000,
+      "HeartbeatTimeoutMs": 10000,
+      "ClientMaxPacketsPerSec": 120,
+      "ClientMaxSendQueueBytes": 1048576,
+      "ClientIdleTimeoutMs": 300000,
+      "AdminCommands": false,
+      "SchemaDir": "",
+      "SaveFlushIntervalMs": 1000,
+      "SaveBatchSize": 100,
+      "RequireAccountAuth": false,
+      "AuthTokenTtlSec": 43200,
+      "MaxCharactersPerAccount": 5,
+      "GameDataDir": "../GameData"
+    },
+    "Features": {
+      "Session": {
+        "Namespace": null,
+        "SingleAccountSession": false
+      },
+      "World": {
+        "EnableAccountClaims": false,
+        "Endpoint": null,
+        "Id": null,
+        "Key": null,
+        "StagingZoneEndpoint": null
+      },
+      "Account": {
+        "TicketOnly": false
+      }
+    }
+  },
+  "ZoneServer": {
+    "Options": {
+      "Name": "ZoneServer",
+      "WorkerThreadCnt": 1,
+      "ZoneKind": 1,
+      "Capacity": 500,
+      "TickIntervalMs": 50,
+      "MinX": 0,
+      "MinY": 0,
+      "MaxX": 1000,
+      "MaxY": 1000,
+      "CellSize": 50,
+      "SpawnX": 100,
+      "SpawnY": 100,
+      "RespawnDelayMs": 5000,
+      "RespawnInvulnMs": 3000,
+      "AllowPvp": false,
+      "AllowDuel": true,
+      "GameDataDir": "../GameData",
+      "MonsterThinkIntervalMs": 100,
+      "MaxMonsterCount": 20000,
+      "MetricsIntervalMs": 30000,
+      "RequestGuardEnabled": true,
+      "AdminCommands": true
+    },
+    "Features": {
+      "MultiGateway": {
+        "SecondaryGateways": "",
+        "EnableGameplay": false,
+        "EnableDiscovery": false
+      },
+      "World": {
+        "Endpoint": null,
+        "Id": null,
+        "Key": null
+      },
+      "Diagnostics": {
+        "ProbeSecret": ""
+      },
+      "Admission": {
+        "Enabled": false
+      }
+    }
+  },
+  "Heartbeat": {
+    "Enabled": true,
+    "TtlSeconds": 15,
+    "IntervalSeconds": 5
+  },
+  "AccountServer": {
+    "TokenTtlSec": 43200,
+    "TicketProvider": "Redis"
+  },
+  "PatchServer": {
+    "Patch": {
+      "Root": "../PatchStore",
+      "Release": "REPLACE_WITH_RELEASE_ID"
+    }
+  },
+  "Development": {
+    "EnableSplitAccountDatabase": false,
+    "EnableGroupClaimDiagnostic": false,
+    "ScopedRecoveryRoot": ""
+  }
+}

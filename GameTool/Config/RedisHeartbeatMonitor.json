@@ -7,5 +7,12 @@
     "server:account:01",
     "server:gateway:01",
     "server:zone:01"
-  ]
+  ],
+  "timeoutSeconds": 4,
+  "warningTtlSeconds": 2,
+  "localServerKeys": {
+    "Account": "server:account:01",
+    "Gateway": "server:gateway:01",
+    "Zone 1": "server:zone:01"
+  }
 }

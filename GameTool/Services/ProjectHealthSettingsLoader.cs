@@ -33,7 +33,17 @@ internal sealed class ProjectHealthSettingsLoader
         string path = File.Exists(source) ? source : deployed;
         try
         {
-            var settings = JsonSerializer.Deserialize<ProjectHealthSettings>(File.ReadAllText(path),
+            return Parse(root, path, File.ReadAllText(path));
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is InvalidDataException)
+        {
+            throw new InvalidDataException(path + " | " + ex.Message, ex);
+        }
+    }
+
+    internal static ProjectHealthSettingsLoader Parse(string root, string path, string text)
+    {
+            var settings = JsonSerializer.Deserialize<ProjectHealthSettings>(text,
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
                 ?? throw new InvalidDataException("설정 내용이 비어 있습니다.");
             if (settings.SchemaVersion != 1)
@@ -44,11 +54,6 @@ internal sealed class ProjectHealthSettingsLoader
                 || settings.BuildTargets.Select(t => t.Id).Distinct(IgnoreCase).Count() != settings.BuildTargets.Count)
                 throw new InvalidDataException("BuildTargets의 Id/Name 누락 또는 중복입니다.");
             return new ProjectHealthSettingsLoader(root, path, settings);
-        }
-        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is InvalidDataException)
-        {
-            throw new InvalidDataException(path + " | " + ex.Message, ex);
-        }
     }
 
     public void ValidateBuildSettings()

@@ -1,6 +1,0 @@
-{
-  "Enabled": true,
-  "RedisConnection": "localhost:16379,abortConnect=false",
-  "TtlSeconds": 15,
-  "IntervalSeconds": 5
-}

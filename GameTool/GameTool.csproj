@@ -16,6 +16,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <None Update="Config\RedisHeartbeatMonitor.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="Config\ProjectHealthSettings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
@@ -33,7 +34,15 @@
     <Content Include="Scripts\Client\Build\Test-GameTool*.ps1" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Scripts\Tool\Diagnostics\Audit-GameToolScripts.py" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Scripts\Client\Map\Remove-LegacyMapAssets.ps1" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Scripts\Client\Assets\Atlas\RemoveLegacyAtlas.ps1" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Use the same MySqlConnector version as Library/Core/Data. No independently pinned version. -->
+  <Import Project="..\SharedPackages.props" Condition="'$(CoreMySqlConnectorVersion)' == '' And Exists('..\SharedPackages.props')" />
+  <PropertyGroup Condition="'$(CoreMySqlConnectorVersion)' != '' And '$(SkipMySql)' != 'true'">
+    <DefineConstants>$(DefineConstants);GAMETOOL_MYSQL</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(CoreMySqlConnectorVersion)' != '' And '$(SkipMySql)' != 'true'">
+    <PackageReference Include="MySqlConnector" Version="$(CoreMySqlConnectorVersion)" />
   </ItemGroup>
 
   <ItemGroup>

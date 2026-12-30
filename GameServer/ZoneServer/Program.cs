@@ -12,13 +12,15 @@ public static class Program
     {
         if (argv.Length != 0 && argv[0].StartsWith("recovery-", StringComparison.Ordinal)) return RecoveryMaintenance.Run(argv);
         if (argv.Length != 0 && argv[0] == "multi-gateway-probe") return MultiGatewayProbe.Run(argv);
+        if (!TopologyRuntime.TryPrepare("ZoneServer", ref argv, out bool preview)) return -1;
+        if (preview) return 0;
         return ServerMain.Run<ZoneServerOptions>(
         argv,
         System.IO.Path.Combine("Config", "zoneserver_config.json"),
         () => new ZoneServerConfig(),
         ReadArgs,
         Start,
-        PollAbort);
+        PollAbort, host => ((ZoneServerMain)host).IsRegistered, readyRole: "zone");
     }
 
     private static bool ReadArgs(MainArgs args, ZoneServerOptions o)
@@ -62,7 +64,7 @@ public static class Program
             server.Dispose();
             return null;
         }
-        server.StartTtlHeartbeat(o.ZoneId.ToString("D2"));
+        server.StartTtlHeartbeat(TopologyRuntime.Instance ?? o.ZoneId.ToString("D2"));
         Console.WriteLine($"ZoneServer started. zoneId={o.ZoneId}. Press Ctrl+C to stop.");
         return server;
     }

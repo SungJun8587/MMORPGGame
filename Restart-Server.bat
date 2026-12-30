@@ -1,7 +1,8 @@
 @echo off
-setlocal
+setlocal DisableDelayedExpansion
 cd /d "%~dp0" || exit /b 1
-call "%~dp0Stop-Server.bat"
-if errorlevel 1 exit /b 1
-call "%~dp0Start-Server.bat"
+call "%~dp0Stop-TopologyStack.bat" -WaitForExit
+set "RC=%ERRORLEVEL%"
+if not "%RC%"=="0" exit /b %RC%
+call "%~dp0Start-TopologyStack.bat" %*
 exit /b %ERRORLEVEL%

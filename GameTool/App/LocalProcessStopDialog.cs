@@ -16,10 +16,12 @@ internal sealed class LocalProcessStopDialog : Form
     private readonly Button run = new() { Text = "선택한 프로세스 종료", AutoSize = true };
     private readonly Button cancel = new() { Text = "작업 취소", AutoSize = true, Enabled = false };
     private CancellationTokenSource? cancellation;
+    private readonly BatchedExecutionOutput outputBuffer;
 
     internal LocalProcessStopDialog(string repositoryRoot)
     {
         root = repositoryRoot;
+        outputBuffer = new BatchedExecutionOutput(log);
         Text = "로컬 게임 프로세스 종료";
         Size = new Size(820, 500);
         MinimumSize = new Size(600, 360);
@@ -38,7 +40,7 @@ internal sealed class LocalProcessStopDialog : Form
         Controls.Add(header);
         run.Click += async (_, _) => await StopAsync();
         cancel.Click += (_, _) => cancellation?.Cancel();
-        FormClosing += (_, _) => cancellation?.Cancel();
+        FormClosing += (_, e) => { if (cancellation != null) { e.Cancel = true; cancellation.Cancel(); cancel.Enabled = false; } };
     }
 
     private async Task StopAsync()
@@ -52,18 +54,20 @@ internal sealed class LocalProcessStopDialog : Form
         cancellation = new CancellationTokenSource();
         run.Enabled = false;
         cancel.Enabled = true;
-        log.Clear();
+        outputBuffer.Reset(); log.Clear();
         try
         {
             var args = new List<string> { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Mode", selected, "-Confirmed" };
             int exit = await ToolProcessRunner.RunAsync("powershell.exe", args, root,
-                line => { if (!IsDisposed && IsHandleCreated) BeginInvoke(new Action(() => log.AppendText(line + Environment.NewLine))); }, cancellation.Token);
+                outputBuffer.Enqueue, cancellation.Token);
+            await outputBuffer.FlushRemainingAsync();
             if (!IsDisposed) log.AppendText("종료 코드: " + exit + Environment.NewLine);
         }
-        catch (OperationCanceledException) { if (!IsDisposed) log.AppendText("작업 취소됨" + Environment.NewLine); }
-        catch (Exception ex) { if (!IsDisposed) log.AppendText("오류: " + ex.Message + Environment.NewLine); }
+        catch (OperationCanceledException) { outputBuffer.Enqueue("작업 취소됨"); }
+        catch (Exception ex) { outputBuffer.Enqueue("오류: " + ex.Message); }
         finally
         {
+            if (!IsDisposed && !Disposing) await outputBuffer.FlushRemainingAsync();
             cancellation.Dispose();
             cancellation = null;
             if (!IsDisposed) { run.Enabled = true; cancel.Enabled = false; }

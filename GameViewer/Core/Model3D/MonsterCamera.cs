@@ -6,7 +6,6 @@
 //   행렬은 열 우선 float[16] (GL 의 uniform 에 그대로 올린다).
 //***************************************************************************
 using System;
-using Core.Gfx;
 
 namespace GameViewer.Core.Model3D
 {
@@ -16,21 +15,32 @@ namespace GameViewer.Core.Model3D
         public const float FootFrac = 0.2f;          // 칸 아래에서 발 밑까지(칸 높이에 대한 비율)
         public const float CellModels = 2f;          // 칸 한 변 = 모델 높이의 몇 배
         public const float FootRowFrac = 1f - FootFrac;   // 칸 위에서 발 밑까지(0.8)
+        private static readonly float ElevCos = (float)Math.Cos(ElevDeg * Math.PI / 180.0);
+        private static readonly float ElevSin = (float)Math.Sin(ElevDeg * Math.PI / 180.0);
 
         /// <summary>mvp: 모델 좌표 -> 클립 좌표. rot: 모델 -> 카메라 공간 회전(위 3x3, 법선용). hm: 모델 높이(모델 단위).</summary>
         public static void Build(float yaw, float hm, float[] mvp, float[] rot)
         {
             float c = (float)Math.Cos(yaw), s = (float)Math.Sin(yaw);
-            float ce = (float)Math.Cos(ElevDeg * Math.PI / 180.0), se = (float)Math.Sin(ElevDeg * Math.PI / 180.0);
+            float ce = ElevCos, se = ElevSin;
             // 모델: y 축 둘레로 yaw.  x' = c x + s z,  z' = -s x + c z
-            float[] m = { c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1 };
+            ReadOnlySpan<float> m = stackalloc float[] { c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1 };
             // 보기: y'' = ce y' - se z',  z'' = se y' + ce z'   (z'' 클수록 카메라에 가깝다)
-            float[] v = { 1, 0, 0, 0, 0, ce, se, 0, 0, -se, ce, 0, 0, 0, 0, 1 };
-            Skeleton.Mul(v, 0, m, 0, rot, 0);
+            ReadOnlySpan<float> v = stackalloc float[] { 1, 0, 0, 0, 0, ce, se, 0, 0, -se, ce, 0, 0, 0, 0, 1 };
+            Multiply(v, m, rot);
             float cy = (CellModels * (0.5f - FootFrac)) * hm;     // 칸 가운데의 높이(발 밑 기준): 칸이 [-FootFrac*2hm, (1-FootFrac)*2hm] 를 덮는다
             float inv = 1f / hm, depth = 1f / (4f * hm);
-            float[] o = { inv, 0, 0, 0, 0, inv, 0, 0, 0, 0, -depth, 0, 0, -cy * inv, 0, 1 };
-            Skeleton.Mul(o, 0, rot, 0, mvp, 0);
+            ReadOnlySpan<float> o = stackalloc float[] { inv, 0, 0, 0, 0, inv, 0, 0, 0, 0, -depth, 0, 0, -cy * inv, 0, 1 };
+            Multiply(o, rot, mvp);
+        }
+
+        // RP116: same column-major multiply and arithmetic order as Skeleton.Mul,
+        // without three managed array allocations per actor refresh.
+        private static void Multiply(ReadOnlySpan<float> a, ReadOnlySpan<float> b, Span<float> dst)
+        {
+            for (int c = 0; c < 4; ++c)
+                for (int r = 0; r < 4; ++r)
+                    dst[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
         }
 
         /// <summary>칸(정사각형)의 월드 크기 = 보이는 높이(월드 단위) x CellModels.</summary>

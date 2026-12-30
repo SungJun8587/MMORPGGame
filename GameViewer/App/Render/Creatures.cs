@@ -279,18 +279,16 @@ namespace GameViewer.App.Render
             {
                 bool poseEligible = Alpha == 1f && !e.Dead && !hurt && !e.Casting;
                 gd.ActorCandidate?.Invoke(poseEligible);
-                if (poseEligible && gd.ActorPrefixAvailable?.Invoke() == true)
+                if (poseEligible && gd.ActorPrefixAvailable != null && gd.ActorPrefixAvailable(out float dx, out float dy))
                 {
-                int plannedCell = (int)Math.Ceiling(MonsterCamera.CellWorld(look.H) * renderScale);
-                plannedCell = Math.Clamp((plannedCell + 15) & ~15, 64, MonsterGl.ResolveTextureSide);
-                var transform = gd.GetTransformElements();
-                var style = ActorGpuStyle.Capture(springHero, gd.InterpolationMode);
-                var dest = style.Destination(new RectangleF(left, top, cw, cw));
-                var screenDest = dest; screenDest.Offset(transform[4], transform[5]);
-                if (transform[0] == 1f && transform[1] == 0f && transform[2] == 0f && transform[3] == 1f &&
-                    style.Matches(screenDest, plannedCell))
-                    tryDirect = (texture, cell) => { attempted = true; return direct = gd.DirectActorConsumer(texture, cell, dest, style); };
-                else gd.DirectActorGeometryRejected?.Invoke();
+                    int plannedCell = (int)Math.Ceiling(MonsterCamera.CellWorld(look.H) * renderScale);
+                    plannedCell = Math.Clamp((plannedCell + 15) & ~15, 64, MonsterGl.ResolveTextureSide);
+                    var style = ActorGpuStyle.Capture(springHero, gd.InterpolationMode);
+                    var dest = style.Destination(new RectangleF(left, top, cw, cw));
+                    var screenDest = dest; screenDest.Offset(dx, dy);
+                    if (style.Matches(screenDest, plannedCell))
+                        tryDirect = (texture, cell) => { attempted = true; return direct = gd.DirectActorConsumer(texture, cell, dest, style); };
+                    else gd.DirectActorGeometryRejected?.Invoke();
                 }
             }
             Bitmap bmp = MonsterGl.Frame(e, spec, look.H, renderScale, now, hurt, !e.IsMonster && e.Id == LocalHeroId ? WeaponEnhance : 0, !e.IsMonster && e.Id == LocalHeroId ? WeaponTier : 0,

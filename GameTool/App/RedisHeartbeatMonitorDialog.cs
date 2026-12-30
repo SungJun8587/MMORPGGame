@@ -1,210 +1,113 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.IO;
-using System.Net.Sockets;
-using System.Text;
-using System.Text.Json;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Game.Tool;
 
-// Read-only Redis RESP2 monitor. Does not require a Redis client NuGet package.
+/// <summary>Single shared probe, current snapshot and bounded in-memory transition history.</summary>
 internal sealed class RedisHeartbeatMonitorDialog : Form
 {
-    private sealed class Options
-    {
-        public string Host { get; set; } = "127.0.0.1";
-        public int Port { get; set; } = 6379;
-        public int Database { get; set; }
-        public int RefreshSeconds { get; set; } = 5;
-        public List<string> Keys { get; set; } = new() { "server:account:01", "server:gateway:01", "server:zone:01" };
-    }
-
-    private readonly string path;
-    private Options options = new();
-    private readonly DataGridView grid = new() { Dock = DockStyle.Fill, ReadOnly = true,
-        AllowUserToAddRows = false, AllowUserToDeleteRows = false,
-        AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill };
-    private readonly Label message = new() { Dock = DockStyle.Bottom, Height = 32, TextAlign = ContentAlignment.MiddleLeft };
+    private readonly string root;
+    private ServerHeartbeatProbe.Options? options;
+    private readonly DataGridView grid = new() { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false,
+        AllowUserToDeleteRows = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, RowHeadersVisible = false };
+    private readonly Label message = new() { Dock = DockStyle.Bottom, Height = 52, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
     private readonly System.Windows.Forms.Timer timer = new();
     private readonly Button refresh = new() { Text = "지금 조회", AutoSize = true };
     private readonly Button reload = new() { Text = "설정 다시 읽기", AutoSize = true };
-    private bool busy;
-    private bool disposed;
+    private readonly CheckBox automatic = new() { Text = "자동 갱신", Checked = true, AutoSize = true, Margin = new Padding(8, 8, 3, 0) };
+    private readonly ListBox history = new() { Dock = DockStyle.Fill, HorizontalScrollbar = true };
+    private readonly Dictionary<string, string> previous = new(StringComparer.Ordinal);
+    private CancellationTokenSource? query;
+    private bool closed;
 
     public RedisHeartbeatMonitorDialog(string repositoryRoot)
     {
+        root = repositoryRoot;
         Text = "Redis 서버 생존 모니터";
-        Width = 980; Height = 420; MinimumSize = new Size(700, 300);
-        StartPosition = FormStartPosition.CenterParent;
-        path = Path.Combine(repositoryRoot, "GameTool", "Config", "RedisHeartbeatMonitor.json");
-        grid.Columns.Add("key", "Redis Key");
-        grid.Columns.Add("status", "상태");
-        grid.Columns.Add("ttl", "TTL(초)");
-        grid.Columns.Add("pid", "PID");
-        grid.Columns.Add("instance", "Instance ID");
-        grid.Columns.Add("last", "마지막 갱신");
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 42, Padding = new Padding(8) };
-        bar.Controls.Add(refresh); bar.Controls.Add(reload);
-        Controls.Add(grid); Controls.Add(message); Controls.Add(bar);
+        Width = 1190; Height = 660; MinimumSize = new Size(800, 420); StartPosition = FormStartPosition.CenterParent;
+        foreach (var (key, title) in new[] { ("key", "Redis Key"), ("status", "TTL 상태"), ("ttl", "남은 TTL"), ("pid", "PID"),
+            ("instance", "Instance ID"), ("host", "Host"), ("last", "갱신 시각 (원본)"), ("detail", "판정 근거") }) grid.Columns.Add(key, title);
+        grid.Columns["key"]!.FillWeight = 140; grid.Columns["detail"]!.FillWeight = 200;
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(8) };
+        bar.Controls.AddRange(new Control[] { refresh, reload, automatic });
+        var tabs = new TabControl { Dock = DockStyle.Fill };
+        var current = new TabPage("현재 상태"); current.Controls.Add(grid); tabs.TabPages.Add(current);
+        var changes = new TabPage("상태 변화 (이번 실행)"); changes.Controls.Add(history); tabs.TabPages.Add(changes);
+        Controls.Add(tabs); Controls.Add(message); Controls.Add(bar);
+        ToolTheme.Apply(this);
         refresh.Click += async (_, _) => await UpdateAsync();
         reload.Click += async (_, _) => { LoadOptions(); await UpdateAsync(); };
+        automatic.CheckedChanged += (_, _) => { if (automatic.Checked && options != null && !closed) timer.Start(); else { timer.Stop(); if (query == null) message.Text = "자동 갱신 일시 정지 | 표는 마지막 조회 시점의 관측값입니다."; } };
         timer.Tick += async (_, _) => await UpdateAsync();
-        Shown += async (_, _) => { LoadOptions(); timer.Start(); await UpdateAsync(); };
-        FormClosed += (_, _) => { disposed = true; timer.Stop(); timer.Dispose(); };
+        Shown += async (_, _) => { LoadOptions(); await UpdateAsync(); };
+        FormClosed += (_, _) => { closed = true; query?.Cancel(); timer.Stop(); timer.Dispose(); };
     }
 
     private void LoadOptions()
     {
+        if (query != null || closed) return;
+        timer.Stop(); options = null; previous.Clear(); history.Items.Clear(); grid.Rows.Clear();
         try
         {
-            options = File.Exists(path)
-                ? JsonSerializer.Deserialize<Options>(File.ReadAllText(path), new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new Options()
-                : new Options();
-            if (options.Port < 1 || options.Port > 65535 || options.Database < 0 || options.RefreshSeconds < 1 || options.Keys == null)
-                throw new InvalidDataException("Redis 모니터 설정 값이 올바르지 않습니다.");
-            timer.Interval = checked(Math.Min(options.RefreshSeconds, 3600) * 1000);
-            grid.Rows.Clear();
-            foreach (var key in options.Keys)
-                if (!string.IsNullOrWhiteSpace(key)) grid.Rows.Add(key, "확인 전", "-", "-", "-", "-");
+            options = ServerHeartbeatProbe.Load(root);
+            timer.Interval = options.RefreshSeconds * 1000;
+            foreach (string key in options.Keys) grid.Rows.Add(key, "조회 전", "-", "-", "-", "-", "-", "-");
             message.Text = $"Redis {options.Host}:{options.Port} / DB {options.Database} / {options.RefreshSeconds}초 간격";
+            if (automatic.Checked) timer.Start();
+            refresh.Enabled = true;
         }
-        catch (Exception ex)
+        catch (Exception ex) { message.Text = "설정 오류: " + ex.Message; refresh.Enabled = false; }
+    }
+
+    private void Transition(string key, string state)
+    {
+        if (!previous.TryGetValue(key, out var old) || old != state)
         {
-            timer.Stop();
-            message.Text = "설정 오류: " + ex.Message;
+            history.Items.Insert(0, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} | {key} | {old ?? "조회 전"} → {state}");
+            while (history.Items.Count > 200) history.Items.RemoveAt(history.Items.Count - 1);
         }
+        previous[key] = state;
     }
 
     private async Task UpdateAsync()
     {
-        if (busy || disposed) return;
-        busy = true;
-        refresh.Enabled = false;
+        if (query != null || closed || options == null) return;
+        var settings = options;
+        using var source = new CancellationTokenSource();
+        query = source; refresh.Enabled = reload.Enabled = false;
         try
         {
-            using var client = new TcpClient();
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-            await client.ConnectAsync(options.Host, options.Port, timeout.Token);
-            using var stream = client.GetStream();
-            string? password = Environment.GetEnvironmentVariable("GAMETOOL_REDIS_PASSWORD");
-            if (!string.IsNullOrEmpty(password))
-            {
-                await SendAsync(stream, timeout.Token, "AUTH", password);
-                await ReadAsync(stream, timeout.Token);
-            }
-            if (options.Database != 0)
-            {
-                await SendAsync(stream, timeout.Token, "SELECT", options.Database.ToString());
-                await ReadAsync(stream, timeout.Token);
-            }
+            var snapshot = await ServerHeartbeatProbe.QueryAsync(settings, source.Token);
+            if (closed || IsDisposed) return;
+            int live = 0, low = 0;
             foreach (DataGridViewRow row in grid.Rows)
             {
-                var key = Convert.ToString(row.Cells[0].Value) ?? "";
-                await SendAsync(stream, timeout.Token, "TTL", key);
-                var ttlValue = await ReadAsync(stream, timeout.Token);
-                long ttl = Convert.ToInt64(ttlValue);
-                row.Cells[2].Value = ttl >= 0 ? ttl.ToString() : ttl.ToString();
-                row.Cells[1].Value = ttl >= 0 ? "RUNNING" : ttl == -2 ? "EXPIRED" : "NO TTL";
-                row.Cells[3].Value = "-"; row.Cells[4].Value = "-"; row.Cells[5].Value = "-";
-                if (ttl >= 0)
-                {
-                    await SendAsync(stream, timeout.Token, "HGETALL", key);
-                    if (await ReadAsync(stream, timeout.Token) is List<object?> fields)
-                    {
-                        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                        for (int i = 0; i + 1 < fields.Count; i += 2)
-                            values[Convert.ToString(fields[i]) ?? ""] = Convert.ToString(fields[i + 1]) ?? "";
-                        row.Cells[3].Value = Field(values, "pid", "processId");
-                        row.Cells[4].Value = Field(values, "instanceId", "instance_id");
-                        row.Cells[5].Value = Field(values, "lastHeartbeatUtc", "lastSeenUtc", "updatedAtUtc", "lastHeartbeat");
-                    }
-                }
+                string key = Convert.ToString(row.Cells[0].Value) ?? "";
+                var r = snapshot.Results[key]; if (r.LiveTtl) live++; if (r.Status == "만료 임박") low++;
+                row.Cells[1].Value = r.Status; row.Cells[2].Value = r.Ttl; row.Cells[3].Value = r.Pid; row.Cells[4].Value = r.Instance;
+                row.Cells[5].Value = r.Host; row.Cells[6].Value = r.LastHeartbeat; row.Cells[7].Value = r.Detail;
+                row.Cells[1].Style.ForeColor = r.Status == "TTL 유효" ? Color.DarkGreen : r.Status == "만료 임박" ? Color.DarkGoldenrod : Color.Firebrick;
+                Transition(key, r.Status);
             }
-            message.Text = "마지막 조회: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " (TTL은 서버 생존의 간접 신호입니다.)";
+            message.Text = $"{snapshot.CheckedAt:yyyy-MM-dd HH:mm:ss} | Redis {settings.Host}:{settings.Port} DB {settings.Database} | TTL 유효 {live}/{grid.Rows.Count} (임박 {low}) | 전체 조회 {snapshot.ElapsedMs:F0}ms\nTTL은 서버 가용성·소유권과 별개의 간접 신호입니다.";
         }
         catch (Exception ex)
         {
+            if (closed || IsDisposed) return;
             foreach (DataGridViewRow row in grid.Rows)
             {
-                row.Cells[1].Value = "UNKNOWN";
-                row.Cells[2].Value = "-";
-                row.Cells[3].Value = "-"; row.Cells[4].Value = "-"; row.Cells[5].Value = "-";
+                row.Cells[1].Value = "조회 불가";
+                for (int i = 2; i < row.Cells.Count; i++) row.Cells[i].Value = "-";
+                row.Cells[1].Style.ForeColor = Color.Firebrick;
+                Transition(Convert.ToString(row.Cells[0].Value) ?? "", "조회 불가");
             }
-            message.Text = "Redis 조회 실패 (UNKNOWN): " + ex.Message;
+            message.Text = $"{DateTime.Now:HH:mm:ss} Redis 조회 실패 (상태 미확인): " + (ex is OperationCanceledException ? "요청 시간 초과" : ex.Message);
         }
-        finally { busy = false; if (!disposed) refresh.Enabled = true; }
-    }
-
-    private static string Field(Dictionary<string, string> values, params string[] names)
-    {
-        foreach (var name in names) if (values.TryGetValue(name, out var value)) return value;
-        return "-";
-    }
-
-    private static async Task SendAsync(NetworkStream stream, CancellationToken ct, params string[] args)
-    {
-        var builder = new StringBuilder().Append('*').Append(args.Length).Append("\r\n");
-        foreach (var arg in args)
-        {
-            var bytes = Encoding.UTF8.GetByteCount(arg);
-            builder.Append('$').Append(bytes).Append("\r\n").Append(arg).Append("\r\n");
-        }
-        await stream.WriteAsync(Encoding.UTF8.GetBytes(builder.ToString()), ct);
-    }
-
-    private static async Task<object?> ReadAsync(NetworkStream stream, CancellationToken ct)
-    {
-        var prefix = (char)await ReadByteAsync(stream, ct);
-        var line = await ReadLineAsync(stream, ct);
-        switch (prefix)
-        {
-            case '+': return line;
-            case '-': throw new IOException("Redis: " + line);
-            case ':': return long.Parse(line, System.Globalization.CultureInfo.InvariantCulture);
-            case '$':
-                int size = int.Parse(line, System.Globalization.CultureInfo.InvariantCulture);
-                if (size == -1) return null;
-                if (size < 0 || size > 1024 * 1024) throw new IOException("Invalid Redis bulk length");
-                var data = new byte[size];
-                await stream.ReadExactlyAsync(data, ct);
-                if (await ReadByteAsync(stream, ct) != 13 || await ReadByteAsync(stream, ct) != 10)
-                    throw new IOException("Invalid Redis bulk terminator");
-                return Encoding.UTF8.GetString(data);
-            case '*':
-                int count = int.Parse(line, System.Globalization.CultureInfo.InvariantCulture);
-                if (count == -1) return null;
-                if (count < 0 || count > 2048) throw new IOException("Invalid Redis array length");
-                var items = new List<object?>();
-                for (int i = 0; i < count; i++) items.Add(await ReadAsync(stream, ct));
-                return items;
-            default: throw new IOException("Invalid Redis response");
-        }
-    }
-
-    private static async Task<int> ReadByteAsync(NetworkStream stream, CancellationToken ct)
-    {
-        var b = new byte[1];
-        if (await stream.ReadAsync(b, ct) != 1) throw new EndOfStreamException();
-        return b[0];
-    }
-
-    private static async Task<string> ReadLineAsync(NetworkStream stream, CancellationToken ct)
-    {
-        using var memory = new MemoryStream();
-        while (true)
-        {
-            int b = await ReadByteAsync(stream, ct);
-            if (b == 13)
-            {
-                if (await ReadByteAsync(stream, ct) != 10) throw new IOException("Invalid Redis line ending");
-                return Encoding.UTF8.GetString(memory.ToArray());
-            }
-            if (memory.Length >= 1024 * 1024) throw new IOException("Redis line too long");
-            memory.WriteByte((byte)b);
-        }
+        finally { query = null; if (!closed && !IsDisposed) { refresh.Enabled = options != null; reload.Enabled = true; } }
     }
 }

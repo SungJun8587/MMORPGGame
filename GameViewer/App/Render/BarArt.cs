@@ -194,7 +194,7 @@ namespace GameViewer.App.Render
         /// <summary>왼쪽 위 모서리에 걸치는 키 캡. (x, y)는 캡의 왼쪽 위.</summary>
         public static void KeyCap(IGfx g, Resources res, float x, float y, string key, Color rim)
         {
-            float kw = Math.Max(18f, g.MeasureString(key, res.Bold).Width + 6f), kh = 16f;
+            float kw = Math.Max(18f, res.MeasureStableText(g, key, res.Bold).Width + 6f), kh = 16f;
             using (GraphicsPath kp = P.RoundPath(x, y, kw, kh, 5f))
             {
                 using (LinearGradientBrush b = GfxBrush.Linear(new RectangleF(x, y, kw, kh + 1f), Color.FromArgb(250, 56, 60, 74), Color.FromArgb(250, 18, 20, 28), LinearGradientMode.Vertical))
@@ -207,7 +207,7 @@ namespace GameViewer.App.Render
         /// <summary>오른쪽 아래 작은 칩(MP 비용, 물약 수량). (right, bottom)은 칩의 오른쪽 아래.</summary>
         public static void Badge(IGfx g, Resources res, float right, float bottom, string text, Color fg)
         {
-            float tw = g.MeasureString(text, res.Small).Width, w = Math.Max(14f, tw + 6f), h = 14f;
+            float tw = res.MeasureStableText(g, text, res.Small).Width, w = Math.Max(14f, tw + 6f), h = 14f;
             float x = right - w, y = bottom - h;
             using (GraphicsPath p = P.RoundPath(x, y, w, h, 6f))
             {
@@ -488,7 +488,7 @@ namespace GameViewer.App.Render
         private static void ConsumableCount(IGfx g, Resources res, float x, float y, float size, uint count)
         {
             string text = count.ToString("N0");
-            if (g.MeasureString(text, res.Small).Width + 6f > size - 4f)
+            if (res.MeasureStableText(g, text, res.Small).Width + 6f > size - 4f)
                 text = count.ToString();
             Color fg = count == 0 ? Color.FromArgb(255, 150, 145) : count <= LowStock ? Color.FromArgb(255, 195, 110) : Color.FromArgb(255, 245, 222);
             Badge(g, res, x + size - 2f, y + size - 2f, text, fg);
@@ -608,6 +608,7 @@ namespace GameViewer.App.Render
                 g.DrawImageUnscaled(baseLayer, (int)Math.Round(x) - 3, (int)Math.Round(y) - 3);
             else
                 DrawPotionBase(g, res, x, y, size, hp, grand && has);
+            if (!has || cdFrac > 0f)
             using (GraphicsPath p2 = P.RoundPath(x, y, size, size, 8f))
             {
                 GfxState st = g.Save();

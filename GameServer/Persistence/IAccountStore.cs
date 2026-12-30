@@ -31,7 +31,7 @@ public readonly struct CreateCharacterOutcome
 }
 
 /// <summary>모든 메서드는 실패하면 예외를 던진다("없음"과 "읽기 실패"를 구별해야 한다). 이름 중복 같은 정상적인 거절은 예외가 아니라 반환값으로 알린다.</summary>
-public interface IAccountStore
+public interface IAccountIdentityStore
 {
     /// <summary>계정을 만든다. 같은 이름(대소문자 무시)이 이미 있으면 0. name 은 호출자가 소문자로 정규화해서 준다.</summary>
     Task<ulong> CreateAccountAsync(string name, string passwordHash, CancellationToken ct);
@@ -43,6 +43,11 @@ public interface IAccountStore
     /// <summary>로그인 성공 때 해시 반복 횟수를 올려 저장하는 데 쓴다.</summary>
     Task UpdatePasswordHashAsync(ulong accountId, string passwordHash, CancellationToken ct);
 
+}
+
+/// <summary>Group-local character repository; caller supplies an authenticated AccountId.</summary>
+public interface ICharacterStore
+{
     /// <summary>계정의 캐릭터 목록(만든 순서).</summary>
     Task<IReadOnlyList<CharacterInfo>> ListCharactersAsync(ulong accountId, CancellationToken ct);
 
@@ -52,3 +57,6 @@ public interface IAccountStore
     /// <summary>이 계정의 캐릭터를 읽는다. 없거나 다른 계정 것이면 null(둘을 구별해 알려 주지 않는다).</summary>
     Task<CharacterInfo?> GetCharacterAsync(ulong accountId, ulong charId, CancellationToken ct);
 }
+
+// Legacy implementations continue to satisfy both contracts.
+public interface IAccountStore : IAccountIdentityStore, ICharacterStore { }

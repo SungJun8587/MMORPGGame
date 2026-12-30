@@ -14,6 +14,8 @@ namespace Game.Tool;
 internal sealed class BatchedExecutionOutput : IDisposable
 {
     private const int MaxPendingLines = 12000;
+    private const int MaxPendingCharacters = 2 * 1024 * 1024;
+    private const int MaxBatchCharacters = 128 * 1024;
     // Bound the size of each UI-only line. Disk logging is unaffected.
     private const int MaxUiLineCharacters = 8192;
     private const int MaxFinalDrainBatches = 40;
@@ -28,6 +30,7 @@ internal sealed class BatchedExecutionOutput : IDisposable
     private readonly Timer timer;
     private bool disposed;
     private int dropped;
+    private int pendingCharacters;
     private long receivedTotal;
     private long displayedTotal;
     private long droppedTotal;
@@ -49,6 +52,7 @@ internal sealed class BatchedExecutionOutput : IDisposable
         this.target = target;
         timer = new Timer { Interval = 80 };
         timer.Tick += (_, _) => Flush();
+        target.Disposed += OnTargetDisposed;
         timer.Start();
     }
 
@@ -59,15 +63,16 @@ internal sealed class BatchedExecutionOutput : IDisposable
         {
             if (disposed) return;
             receivedTotal++;
-            if (pending.Count >= MaxPendingLines)
+            if (line.Length > MaxUiLineCharacters)
+                line = line[..MaxUiLineCharacters] + " … [화면 표시 잘림]";
+            while (pending.Count > 0 && (pending.Count >= MaxPendingLines || pendingCharacters + line.Length > MaxPendingCharacters))
             {
-                pending.Dequeue();
+                pendingCharacters -= pending.Dequeue().Length;
                 dropped++;
                 droppedTotal++;
             }
-            if (line.Length > MaxUiLineCharacters)
-                line = line[..MaxUiLineCharacters] + " … [화면 표시 잘림: 전체 로그는 파일 참조]";
             pending.Enqueue(line);
+            pendingCharacters += line.Length;
         }
     }
 
@@ -75,7 +80,7 @@ internal sealed class BatchedExecutionOutput : IDisposable
     {
         lock (gate)
         {
-            pending.Clear(); dropped = 0;
+            pending.Clear(); pendingCharacters = 0; dropped = 0;
             receivedTotal = 0; displayedTotal = 0; droppedTotal = 0;
             lastSampleMilliseconds = throughputClock.ElapsedMilliseconds;
             lastReceivedSample = 0; lastDisplayedSample = 0;
@@ -109,8 +114,8 @@ internal sealed class BatchedExecutionOutput : IDisposable
     {
         lock (gate)
         {
-            string pressure = pending.Count >= 9000 ? "과부하"
-                : pending.Count >= 4000 ? "혼잡"
+            string pressure = pending.Count >= 9000 || pendingCharacters >= MaxPendingCharacters * 3 / 4 ? "과부하"
+                : pending.Count >= 4000 || pendingCharacters >= MaxPendingCharacters / 2 ? "혼잡"
                 : "정상";
             return new OutputMetrics(receivedTotal, displayedTotal, droppedTotal,
                 pending.Count, inputLinesPerSecond, outputLinesPerSecond, pressure);
@@ -126,17 +131,23 @@ internal sealed class BatchedExecutionOutput : IDisposable
             if (dropped != 0)
             {
                 batchBuilder.Append("[화면 출력 대기열 초과: ").Append(dropped)
-                    .Append("줄 생략. 전체 로그는 파일을 확인하세요.]")
+                    .Append("줄 생략. 실행 로그 파일이 생성된 경우 남은 내용을 확인하세요.]")
                     .AppendLine();
                 dropped = 0;
             }
             // Adaptive drain rate: react to backlog without increasing timer
             // frequency or allocating an additional worker thread.
-            int budget = pending.Count >= 9000 ? CriticalLinesPerTick
-                : pending.Count >= 4000 ? BusyLinesPerTick
+            int budget = pending.Count >= 9000 || pendingCharacters >= MaxPendingCharacters * 3 / 4 ? CriticalLinesPerTick
+                : pending.Count >= 4000 || pendingCharacters >= MaxPendingCharacters / 2 ? BusyLinesPerTick
                 : NormalLinesPerTick;
-            int count = Math.Min(budget, pending.Count);
-            for (int i = 0; i < count; i++) batchBuilder.AppendLine(pending.Dequeue());
+            int count = 0;
+            while (count < budget && pending.Count > 0 && batchBuilder.Length < MaxBatchCharacters)
+            {
+                string line = pending.Dequeue();
+                pendingCharacters -= line.Length;
+                batchBuilder.AppendLine(line);
+                count++;
+            }
             displayedTotal += count;
             // Sample over >= 1 second to avoid noisy 80ms instantaneous rates.
             long now = throughputClock.ElapsedMilliseconds;
@@ -156,14 +167,24 @@ internal sealed class BatchedExecutionOutput : IDisposable
             if (target.IsDisposed || target.Disposing) return;
             BoundedExecutionOutput.AppendBatch(target, batchBuilder.ToString());
         }
-        if (batchBuilder.Capacity > 512 * 1024)
+        // Capacity must never be set below Length; clear before shrinking.
+        batchBuilder.Clear();
+        if (batchBuilder.Capacity > 256 * 1024)
             batchBuilder.Capacity = 64 * 1024;
         MetricsUpdated?.Invoke(GetMetrics());
     }
 
+    private void OnTargetDisposed(object? sender, EventArgs args) => Dispose();
+
     public void Dispose()
     {
-        lock (gate) { disposed = true; pending.Clear(); }
+        lock (gate)
+        {
+            if (disposed) return;
+            disposed = true; pending.Clear(); pendingCharacters = 0; dropped = 0;
+        }
+        target.Disposed -= OnTargetDisposed;
+        MetricsUpdated = null;
         timer.Stop();
         timer.Dispose();
     }

@@ -104,7 +104,11 @@ namespace GameViewer.App.Render
         public void Draw(IGfx g, ViewState v, long now, MapKind kind, uint zone, bool screenFx, WeatherState w)
         {
             Last = w;
-            if (!w.Any || v.Width <= 0 || v.Height <= 0) return;
+            if (!w.Any || v.Width <= 0 || v.Height <= 0)
+            {
+                ReleaseOverlayCaches();
+                return;
+            }
             int W = v.Width, H = v.Height;
             GfxQuality q = v.Settings.Quality;
 
@@ -113,7 +117,24 @@ namespace GameViewer.App.Render
             long stamp = profile ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
             double timeMs = 0, fogMs = 0, dustMs = 0, rainMs = 0, snowMs = 0, lightningMs = 0, edgeMs = 0;
 
-            DrawCachedTime(g, W, H, w, zone == 1);
+            // RP117: when no animated pass separates the time and edge layers,
+            // composite them once in their original source-over order.
+            float lt = screenFx ? WeatherRules.Lightning(w.Storm, zone, now) : 0f;
+            float edge = Math.Max(Math.Max(w.Night * 0.75f, w.Rain * 0.5f + w.Storm * 0.3f), Math.Max(w.Dust * 0.6f, w.Snow * 0.3f));
+            bool drawEdge = q != GfxQuality.Low && edge > 0.02f;
+            Color tint = drawEdge
+                ? (w.Dust > w.Rain && w.Dust > w.Night ? Color.FromArgb(70, 40, 12) : (w.Night >= w.Rain ? Color.FromArgb(2, 6, 28) : Color.FromArgb(8, 12, 22)))
+                : Color.Empty;
+            bool staticOnly = w.Fog <= .01f && w.Dust <= .01f && w.Rain <= .01f && w.Snow <= .01f && lt <= .01f;
+            bool combined = staticOnly && drawEdge &&
+                TryDrawClearOverlay(g, W, H, w, zone == 1, tint, edge * 82f);
+            if (!combined)
+            {
+                // Do not retain a third full-resolution bitmap while animated
+                // weather is active. A later clear interval can warm up again.
+                if (!staticOnly || !drawEdge) _clearOverlay.Dispose();
+                DrawCachedTime(g, W, H, w, zone == 1);
+            }
             if (profile) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); timeMs = ProfileMs(t - stamp); stamp = t; }
             if (w.Fog > 0.01f) DrawFog(g, W, H, now, kind, w.Fog * (zone == 2 ? 0.48f : 0.75f));
             if (profile) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); fogMs = ProfileMs(t - stamp); stamp = t; }
@@ -127,24 +148,19 @@ namespace GameViewer.App.Render
             if (profile) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); rainMs = ProfileMs(t - stamp); stamp = t; }
             if (w.Snow > 0.01f) DrawSnow(g, W, H, now, q, w.Snow);
             if (profile) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); snowMs = ProfileMs(t - stamp); stamp = t; }
-            float lt = screenFx ? WeatherRules.Lightning(w.Storm, zone, now) : 0f;
             if (lt > 0.01f) DrawLightning(g, W, H, now, zone, lt);
             if (profile) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); lightningMs = ProfileMs(t - stamp); stamp = t; }
 
             // Preserve the existing weather edge vignette and its original quality gate.
-            float edge = Math.Max(Math.Max(w.Night * 0.75f, w.Rain * 0.5f + w.Storm * 0.3f), Math.Max(w.Dust * 0.6f, w.Snow * 0.3f));
-            if (q != GfxQuality.Low && edge > 0.02f)
-            {
-                Color tint = w.Dust > w.Rain && w.Dust > w.Night ? Color.FromArgb(70, 40, 12) : (w.Night >= w.Rain ? Color.FromArgb(2, 6, 28) : Color.FromArgb(8, 12, 22));
+            if (drawEdge && !combined)
                 DrawCachedEdge(g, W, H, tint, edge * 82f);
-            }
             if (profile)
             {
                 long t = System.Diagnostics.Stopwatch.GetTimestamp();
                 edgeMs = ProfileMs(t - stamp);
                 double totalMs = timeMs + fogMs + dustMs + rainMs + snowMs + lightningMs + edgeMs;
                 LandscapeDiagnostics.Write(FormattableString.Invariant(
-                    $"UC08CD22 WEATHER-PROFILE totalMs={totalMs:F2} timeMs={timeMs:F2} fogMs={fogMs:F2} dustMs={dustMs:F2} rainMs={rainMs:F2} snowMs={snowMs:F2} lightningMs={lightningMs:F2} edgeMs={edgeMs:F2} rain={w.Rain:F2} snow={w.Snow:F2} fog={w.Fog:F2} dust={w.Dust:F2} quality={q} gradientHits={_gradientHits} gradientMisses={_gradientMisses} rpOverlayHits={_overlayHits} rpOverlayBuilds={_overlayBuilds} singleTimeTrials={_singleTimeTrials} singleTimeLosses={_singleTimeLosses}"));
+                    $"UC08CD22 WEATHER-PROFILE totalMs={totalMs:F2} timeMs={timeMs:F2} fogMs={fogMs:F2} dustMs={dustMs:F2} rainMs={rainMs:F2} snowMs={snowMs:F2} lightningMs={lightningMs:F2} edgeMs={edgeMs:F2} rain={w.Rain:F2} snow={w.Snow:F2} fog={w.Fog:F2} dust={w.Dust:F2} quality={q} gradientHits={_gradientHits} gradientMisses={_gradientMisses} rpOverlayHits={_overlayHits} rpOverlayBuilds={_overlayBuilds} singleTimeTrials={_singleTimeTrials} singleTimeLosses={_singleTimeLosses} rp117Combined={combined} rp117CombinedHits={_clearHits} rp117CombinedBuilds={_clearBuilds} rp117CombinedAttempts={_clearAttempts}"));
             }
         }
 
@@ -156,44 +172,72 @@ namespace GameViewer.App.Render
             internal Bitmap Image;
             internal object Key;
             internal int Width, Height;
+            internal int StableSamples;
             internal bool Valid;
             internal bool Match(object key, int w, int h) => Width == w && Height == h && Equals(Key, key);
             internal void Set(object key, int w, int h)
             {
                 // Keep allocated storage across alpha/color changes, never its old pixels.
                 if (Width != w || Height != h) Dispose();
-                Key = key; Width = w; Height = h; Valid = false;
+                Key = key; Width = w; Height = h; Valid = false; StableSamples = 1;
             }
-            public void Dispose() { Image?.Dispose(); Image = null; Key = null; Valid = false; }
+            public void Dispose() { Image?.Dispose(); Image = null; Key = null; Valid = false; StableSamples = 0; }
         }
         private readonly OverlayCache _timeOverlay = new OverlayCache();
         private readonly OverlayCache _edgeOverlay = new OverlayCache();
+        private readonly OverlayCache _clearOverlay = new OverlayCache();
+        private long _clearAttempts, _clearHits, _clearBuilds;
+        private const int ClearStableSamples = 16;
         private long _overlayHits, _overlayBuilds;
         private object _timeCandidate;
         private int _timeRepeats, _timeCooldown;
         private double _directTimeMs;
         private long _singleTimeTrials, _singleTimeLosses;
 
-        private bool DrawCached(IGfx g, int w, int h, OverlayCache cache, object key, Action<IGfx> draw, bool edgeOnly = false)
+        private bool DrawCached(IGfx g, int w, int h, OverlayCache cache, object key, Action<IGfx> draw, bool edgeOnly = false, int minSamples = 2, bool discardOnChange = false)
         {
             if (!(g is GdiGfx native) || !native.TryGetCpuRasterOffset(out float dx, out float dy) || dx != 0 || dy != 0 ||
-                native.Native.CompositingQuality == CompositingQuality.GammaCorrected ||
-                (long)w * h * 4 > 16L * 1024 * 1024) return false;
-            key = (key, native.Native.DpiX, native.Native.DpiY, native.Native.CompositingQuality);
-            if (!cache.Match(key, w, h)) { cache.Set(key, w, h); return false; }
+                (long)w * h * 4 > 16L * 1024 * 1024)
+            {
+                if (discardOnChange) cache.Dispose();
+                return false;
+            }
+            var graphics = native.Native;
+            if (graphics.CompositingQuality == CompositingQuality.GammaCorrected)
+            {
+                if (discardOnChange) cache.Dispose();
+                return false;
+            }
+            // RP120: cache admission includes the complete raster placement
+            // state. Interrupted clear intervals must warm up again.
+            key = (key, graphics.DpiX, graphics.DpiY, graphics.CompositingQuality,
+                graphics.PageUnit, graphics.RenderingOrigin, graphics.InterpolationMode);
+            if (!cache.Match(key, w, h))
+            {
+                // The old combined bitmap will not be drawn for the new key;
+                // release it before individual fallback layers are recreated.
+                if (discardOnChange) cache.Dispose();
+                cache.Set(key, w, h);
+                return false;
+            }
+            if (cache.StableSamples < minSamples) ++cache.StableSamples;
+            if (cache.StableSamples < minSamples) return false;
             if (!cache.Valid)
             {
                 try
                 {
                     Bitmap image = cache.Image ??= new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-                    image.SetResolution(native.Native.DpiX, native.Native.DpiY);
+                    image.SetResolution(graphics.DpiX, graphics.DpiY);
                     using (var target = GdiGfx.FromImage(image))
                     {
                         target.Clear(Color.Transparent);
                         target.SmoothingMode = g.SmoothingMode;
                         target.PixelOffsetMode = g.PixelOffsetMode;
                         target.CompositingMode = CompositingMode.SourceOver;
-                        target.Native.CompositingQuality = native.Native.CompositingQuality;
+                        target.InterpolationMode = graphics.InterpolationMode;
+                        target.Native.PageUnit = graphics.PageUnit;
+                        target.Native.RenderingOrigin = graphics.RenderingOrigin;
+                        target.Native.CompositingQuality = graphics.CompositingQuality;
                         draw(target);
                     }
                     cache.Valid = true; ++_overlayBuilds;
@@ -202,7 +246,6 @@ namespace GameViewer.App.Render
                 { cache.Dispose(); return false; }
             }
             else ++_overlayHits;
-            var graphics = native.Native;
             if (edgeOnly)
             {
                 // The center is completely transparent; preserve the original gradient
@@ -225,11 +268,13 @@ namespace GameViewer.App.Render
             return true;
         }
 
-        private void DrawCachedTime(IGfx g, int w, int h, WeatherState state, bool spring)
+        private static (int NightTop, int NightBottom, int Moon, int DawnTop, int DawnBottom,
+            int MorningTop, int MorningBottom, int EveningTop, int EveningBottom)
+            TimeColors(WeatherState state, bool spring)
         {
             float clear = 1f - .65f * Math.Max(state.Rain, Math.Max(state.Fog, state.Storm));
             float evening = spring ? state.Evening : state.Dusk;
-            var key = (NightTop: state.Night > .01f ? A(88 * state.Night) : 0,
+            return (NightTop: state.Night > .01f ? A(88 * state.Night) : 0,
                 NightBottom: state.Night > .01f ? A(56 * state.Night) : 0,
                 Moon: state.Night > .01f ? A(4 * state.Night) : 0,
                 DawnTop: spring && state.Dawn > .01f ? A(30 * state.Dawn * clear) : 0,
@@ -237,11 +282,48 @@ namespace GameViewer.App.Render
                 MorningTop: spring && state.Morning > .01f ? A(10 * state.Morning * clear) : 0,
                 MorningBottom: spring && state.Morning > .01f ? A(16 * state.Morning * clear) : 0,
                 EveningTop: evening > .01f ? A(24 * evening) : 0,
-                EveningBottom: evening > .01f ? A(36 * evening) : 0,
-                g.SmoothingMode, g.PixelOffsetMode);
-            if ((key.NightTop | key.NightBottom | key.Moon | key.DawnTop | key.DawnBottom | key.MorningTop | key.MorningBottom | key.EveningTop | key.EveningBottom) == 0) return;
+                EveningBottom: evening > .01f ? A(36 * evening) : 0);
+        }
+
+        private static bool HasTimeColors((int NightTop, int NightBottom, int Moon, int DawnTop, int DawnBottom,
+            int MorningTop, int MorningBottom, int EveningTop, int EveningBottom) c)
+            => (c.NightTop | c.NightBottom | c.Moon | c.DawnTop | c.DawnBottom | c.MorningTop | c.MorningBottom | c.EveningTop | c.EveningBottom) != 0;
+
+        private bool TryDrawClearOverlay(IGfx g, int w, int h, WeatherState state, bool spring, Color tint, float alpha)
+        {
+            var colors = TimeColors(state, spring);
+            if (!HasTimeColors(colors) || A(alpha) == 0)
+            {
+                _clearOverlay.Dispose();
+                return false;
+            }
+            var key = (colors, tint.ToArgb(), A(alpha), g.SmoothingMode, g.PixelOffsetMode);
+            ++_clearAttempts;
+            long builds = _overlayBuilds;
+            if (!DrawCached(g, w, h, _clearOverlay, key, target =>
+            {
+                DrawTimeOfDay(target, w, h, state, spring);
+                DrawVignette(target, w, h, tint, alpha);
+            }, minSamples: ClearStableSamples, discardOnChange: true)) return false;
+            if (builds == _overlayBuilds) ++_clearHits;
+            else
+            {
+                ++_clearBuilds;
+                // Only the combined surface is needed in this steady state.
+                _timeOverlay.Dispose();
+                _edgeOverlay.Dispose();
+            }
+            return true;
+        }
+
+        private void DrawCachedTime(IGfx g, int w, int h, WeatherState state, bool spring)
+        {
+            var colors = TimeColors(state, spring);
+            var key = (colors, g.SmoothingMode, g.PixelOffsetMode);
+            if (!HasTimeColors(colors)) return;
             // RP98: one gradient is already a single native draw. Avoid a full-screen
             // bitmap build and alpha composite for this common daytime case.
+            float evening = spring ? state.Evening : state.Dusk;
             int layers = (state.Night > .01f ? 2 : 0) +
                 (spring && state.Dawn > .01f ? 1 : 0) +
                 (spring && state.Morning > .01f ? 1 : 0) + (evening > .01f ? 1 : 0);
@@ -286,9 +368,19 @@ namespace GameViewer.App.Render
                 DrawVignette(g, w, h, tint, alpha);
         }
 
+        // Weather disabled, empty weather, or renderer disposal: do not keep
+        // native-resolution surfaces or stale admission/cost state.
+        internal void ReleaseOverlayCaches()
+        {
+            _timeOverlay.Dispose(); _edgeOverlay.Dispose(); _clearOverlay.Dispose();
+            _timeCandidate = null;
+            _timeRepeats = _timeCooldown = 0;
+            _directTimeMs = 0;
+        }
+
         public void Dispose()
         {
-            _timeOverlay.Dispose(); _edgeOverlay.Dispose();
+            ReleaseOverlayCaches();
             foreach (var entry in _gradients) entry?.Brush.Dispose();
             Array.Clear(_gradients, 0, _gradients.Length);
         }

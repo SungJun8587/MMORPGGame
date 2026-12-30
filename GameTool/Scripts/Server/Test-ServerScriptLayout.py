@@ -13,6 +13,9 @@ REQUIRED = (
     "Process/AccountStack.json",
     "Process/Start-AccountStack.ps1",
     "Process/Stop-LocalGameProcesses.ps1",
+    "Process/Start-TopologyStack.ps1",
+    "Process/Stop-TopologyStack.ps1",
+    "Process/Move-TopologyStackLayout.ps1",
     "Deployment/Publish-GameServer.ps1",
     "Deployment/Publish-AllGameServers.ps1",
     "Configuration/server_config_bundle.py",
@@ -36,6 +39,12 @@ def check_layout(server: pathlib.Path = SERVER) -> list[str]:
             problems.append("Start-AccountStack.ps1 still uses retired Tools config")
         if not re.search(r"Join-Path\s+\$PSScriptRoot\s+['\"]AccountStack\.json['\"]", body):
             problems.append("Start-AccountStack.ps1 does not resolve local config")
+    for name in ("Start-TopologyStack.ps1", "Stop-TopologyStack.ps1"):
+        script = server / "Process" / name
+        if script.is_file():
+            body = script.read_text(encoding="utf-8-sig")
+            if "Join-Path $PSScriptRoot '../../../..'" not in body or "Join-Path $repositoryRoot 'GameServer'" not in body:
+                problems.append(f"{name} does not resolve GameServer from repository root")
     publish = server / "Deployment/Publish-AllGameServers.ps1"
     if publish.is_file() and "Join-Path $PSScriptRoot 'Publish-GameServer.ps1'" not in publish.read_text(encoding="utf-8-sig"):
         problems.append("Publish-AllGameServers.ps1 has unexpected single-server script reference")

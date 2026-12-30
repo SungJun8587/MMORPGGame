@@ -263,7 +263,7 @@ namespace GameViewer.App
                 };
             }
             if (PerfLog) WritePerformanceLog($"RP15 TEXT-METRICS hits={_renderer.Res.TextMetricHits} misses={_renderer.Res.TextMetricMisses} outlinedEntries={_renderer.Res.TextCacheCount} outlinedMisses={_renderer.Res.TextCacheMisses} sharedPaletteHits={GameViewer.Core.Model3D.MonsterAnimState.SharedPaletteHits} petExactPoseHits={Forest.MonsterGl.PetExactPoseHits} petMatrixHits={Forest.MonsterGl.PetMatrixHits}");
-            if (PerfLog) WritePerformanceLog($"PERF {now} FPS {_view.Fps:0.0} | {_view.PerfTiming} | {_view.PerfMemory} | {_view.PerfReadback} | {_view.PerfScene} | {intervalSummary} | {monsterSummary} | {monsterCacheSummary} | {bitmapPoolSummary} | {asyncSummary} | {pboSummary}");
+            if (PerfLog) WritePerformanceLog($"PERF {now} FPS {_view.Fps:0.0} | {_view.PerfTiming} | {_view.PerfMemory} | {_view.PerfReadback} | {_view.PerfScene} | {intervalSummary} | {monsterSummary} | {monsterCacheSummary} | {bitmapPoolSummary} | {asyncSummary} | {pboSummary} | RP114 | expiredReclaim {Forest.MonsterGl.AsyncExpiredReclaim} | expiredAge {Forest.MonsterGl.AsyncExpiredAge} | expiredTimeout {Forest.MonsterGl.AsyncExpiredTimeout} | pollNoOwner {Forest.MonsterGl.AsyncPollNoOwner} | RP115 cooldownStarts {Forest.MonsterGl.AsyncCooldownStarts} | cooldownBypasses {Forest.MonsterGl.AsyncCooldownBypasses} | fencePolls {Forest.MonsterGl.AsyncFencePolls} | fenceTimeouts {Forest.MonsterGl.AsyncFenceTimeouts} | asyncSubmittedBytes {Forest.MonsterGl.AsyncSubmittedBytes} | asyncAbandonedBytes {Forest.MonsterGl.AsyncAbandonedBytes} | asyncSubmitMsTotal {Forest.MonsterGl.AsyncSubmitMilliseconds:0.00}");
             if (PerfLog)
                 WritePerformanceLog(FormattableString.Invariant($"GPU samples={n} modelBytes={Forest.MonsterGl.ObservedModelGpuBytes} evictions={Forest.MonsterGl.ModelCacheEvictions - _perfModelEvictions} trimMs={Forest.MonsterGl.ModelTrimMilliseconds - _perfModelTrimMs:F3} readCalls={Forest.MonsterGl.ReadbackCalls - _perfReadCalls} readBytes={Forest.MonsterGl.ReadbackBytes - _perfReadBytes} readMs={Forest.MonsterGl.ReadbackMilliseconds - _perfReadMs:F3} resolveMs={Forest.MonsterGl.ResolveMilliseconds - _perfResolveMs:F3} copyMs={Forest.MonsterGl.ReadbackCopyMilliseconds - _perfCopyMs:F3}"));
             if (PerfLog) WritePerformanceLog(RqSummary());
@@ -1578,7 +1578,7 @@ namespace GameViewer.App
             if (!PerfLog || now - _gpuGroundReportAt < 5000) return;
             _gpuGroundReportAt = now;
             WritePerformanceLog(FormattableString.Invariant(
-                $"RQ04E4 GPU attempts={_gpuGroundAttempts} accepted={_gpuGroundAccepted} cooldown={_gpuGroundCooldown} errors={_gpuGroundErrors} warming={InitialGroundWarmup} exactPoseBitmapHits={Forest.MonsterGl.ExactPoseBitmapHits} directActor={Forest.MonsterGl.DirectActorComposites} actorGatePasses={_actorGatePasses} actorPixelRejected={_actorPixelRejected} actorCandidates={_actorCandidateCount} actorPoseRejected={_actorPolicyRejected} actorCallbacks={_actorCallbackCount} actorResolveRequests={Forest.MonsterGl.DirectActorResolveRequests} actorResolveRejected={Forest.MonsterGl.DirectActorResolveRejected} uiUnifiedGdi={_uiUnifiedDraws} directAvoidedBytes={Forest.MonsterGl.DirectActorReadbackBytesAvoided} actor3DEnabled={Forest.MonsterGl.Enabled} actor3DState={Forest.MonsterGl.RenderState} actor3DReady={Forest.MonsterGl.IsReady} pet3DReady={Forest.MonsterGl.PetReady} actorDirectUnavailable={!Forest.MonsterGl.DirectActorPresentationAvailable} directSnapshotCopies={Forest.MonsterGl.DirectSnapshotCopies} directSnapshotFaults={Forest.MonsterGl.DirectSnapshotFaults} postRevealBoosts={_postRevealBoosts} groundRecoveryReplays={_groundRecoveryReplays} groundRecoveryAccepted={_groundRecoveryAccepted} wglSwitches={GlContext.Switches} wglNoops={GlContext.NoopActivations} fenceSubmitted={Forest.SharedActorFence.Submitted} fenceCompleted={Forest.SharedActorFence.Completed} fenceAcquired={Forest.SharedActorFence.Acquired} fenceUnconsumed={Forest.SharedActorFence.Unconsumed} fenceRecovery={Forest.SharedActorFence.RecoveryFinishes} fenceUnavailable={Forest.SharedActorFence.Unavailable} fenceAcquireFailures={Forest.SharedActorFence.AcquireFailures} actorShared={Forest.MonsterGl.SharesZone(Forest.ZoneGl.ShareSource)} miniMapAttempts={_gpuMiniMapAttempts} miniMapAccepted={_gpuMiniMapAccepted} hudAttempts={_gpuHudAttempts} hudAccepted={_gpuHudAccepted} prefixAvoided={_gpuPrefixAvoided} composeCooldowns={_gpuCompositionCooldowns} avgAttemptMs={_gpuGroundAttemptMs / Math.Max(1L, _gpuGroundAttempts):F2} retryRemainingMs={Math.Max(0L, _gpuGroundRetryAt - now)} wait={_gpuGroundWaitReason} stalled={_gpuGroundStalledAttempts} last={_gpuGroundLastReport}"));
+                $"RQ04E4 GPU attempts={_gpuGroundAttempts} accepted={_gpuGroundAccepted} cooldown={_gpuGroundCooldown} errors={_gpuGroundErrors} warming={InitialGroundWarmup} exactPoseBitmapHits={Forest.MonsterGl.ExactPoseBitmapHits} directActor={Forest.MonsterGl.DirectActorComposites} actorGatePasses={_actorGatePasses} actorPixelRejected={_actorPixelRejected} actorCandidates={_actorCandidateCount} actorPoseRejected={_actorPolicyRejected} actorCallbacks={_actorCallbackCount} actorResolveRequests={Forest.MonsterGl.DirectActorResolveRequests} actorResolveRejected={Forest.MonsterGl.DirectActorResolveRejected} actorCostCooldownFrames={_actorCostCooldownFrames} rp119ActorPreflightSkippedFrames={_rp119ActorPreflightSkippedFrames} rp119WorldCpuGate={_rp119WorldCpuGate} rp119UiPreflightSkipped={_rp119UiPreflightSkipped} actorCellClears={Forest.MonsterGl.ActorCellClears} actorFullClears={Forest.MonsterGl.ActorFullClears} actorClearPixelsExcluded={Forest.MonsterGl.ActorClearPixelsExcluded} actorAuxBindsAvoided={Forest.MonsterGl.ActorAuxTextureBindsAvoided} petCameraHits={Forest.MonsterGl.PetCameraHits} uiUnifiedGdi={_uiUnifiedDraws} directAvoidedBytes={Forest.MonsterGl.DirectActorReadbackBytesAvoided} actor3DEnabled={Forest.MonsterGl.Enabled} actor3DState={Forest.MonsterGl.RenderState} actor3DReady={Forest.MonsterGl.IsReady} pet3DReady={Forest.MonsterGl.PetReady} actorDirectUnavailable={!Forest.MonsterGl.DirectActorPresentationAvailable} directSnapshotCopies={Forest.MonsterGl.DirectSnapshotCopies} directSnapshotFaults={Forest.MonsterGl.DirectSnapshotFaults} postRevealBoosts={_postRevealBoosts} groundRecoveryReplays={_groundRecoveryReplays} groundRecoveryAccepted={_groundRecoveryAccepted} wglSwitches={GlContext.Switches} wglNoops={GlContext.NoopActivations} fenceSubmitted={Forest.SharedActorFence.Submitted} fenceCompleted={Forest.SharedActorFence.Completed} fenceAcquired={Forest.SharedActorFence.Acquired} fenceUnconsumed={Forest.SharedActorFence.Unconsumed} fenceRecovery={Forest.SharedActorFence.RecoveryFinishes} fenceUnavailable={Forest.SharedActorFence.Unavailable} fenceAcquireFailures={Forest.SharedActorFence.AcquireFailures} actorShared={Forest.MonsterGl.SharesZone(Forest.ZoneGl.ShareSource)} miniMapAttempts={_gpuMiniMapAttempts} miniMapAccepted={_gpuMiniMapAccepted} hudAttempts={_gpuHudAttempts} hudAccepted={_gpuHudAccepted} prefixAvoided={_gpuPrefixAvoided} composeCooldowns={_gpuCompositionCooldowns} avgAttemptMs={_gpuGroundAttemptMs / Math.Max(1L, _gpuGroundAttempts):F2} retryRemainingMs={Math.Max(0L, _gpuGroundRetryAt - now)} wait={_gpuGroundWaitReason} stalled={_gpuGroundStalledAttempts} last={_gpuGroundLastReport}"));
         }
 
         private bool TryLiveGround(MapScene map, ViewState view, bool first, Color clear, float dx, float dy)
@@ -1782,6 +1782,8 @@ namespace GameViewer.App
         private readonly long[] _layerRetryAt = new long[4];
         private readonly WorldGpuSprite[] _uiLayerSingle = new WorldGpuSprite[1];
         private long _gpuCompositionCooldowns, _gpuPrefixAvoided, _actorGatePasses, _actorPixelRejected;
+        private long _actorCostCooldownFrames;
+        private long _rp119ActorPreflightSkippedFrames, _rp119WorldCpuGate, _rp119UiPreflightSkipped;
         private bool _gpuGroundNeedsReset;
         private int _gpuGroundHardFailures;
         private double ChargeComposition(long started, int lane, bool accepted)
@@ -1827,8 +1829,10 @@ namespace GameViewer.App
             long started = measure ? Stopwatch.GetTimestamp() : 0;
             // HUD/minimap share one optional prefix transaction per frame. All
             // other layers retain exact painter order in the final PBO overlay.
-            bool trial = measure && Now >= _layerRetryAt[lane] && lane == _uiTrialLane && _gpuUiCompositions == 0 && _gl.CanUseOptional(lane, _view.Width, _view.Height) &&
-                _gl.PreferCostGpu(lane) && _gpuGroundFrame != null && CanComposeMore &&
+            bool canCompose = CanComposeMore && _gpuGroundFrame != null;
+            if (measure && !canCompose) ++_rp119UiPreflightSkipped;
+            bool trial = measure && canCompose && Now >= _layerRetryAt[lane] && lane == _uiTrialLane && _gpuUiCompositions == 0 && _gl.CanUseOptional(lane, _view.Width, _view.Height) &&
+                _gl.PreferCostGpu(lane) &&
                 (long)_view.Width * _view.Height <= 4194304 && g.TryGetWorldPrefixOffset(out _, out _);
             if (trial) ++_gpuUiCompositions;
             bool accepted = trial && TryLiveStaticLayer(g, image, dest, lane);
@@ -1879,6 +1883,10 @@ namespace GameViewer.App
                 Now < _layerRetryAt[0] || (long)_view.Width * _view.Height > 4194304 ||
                 !_gl.CanUseOptional(0, _view.Width, _view.Height) ||
                 !g.TryGetWorldPrefixOffset(out float dx, out float dy)) return false;
+            // The caller still measures the CPU run; avoid scanning its
+            // geometry a second time before the GPU cost trial can start.
+            g.WorldGpuTrial = _gl.PreferCostGpu(0);
+            if (!g.WorldGpuTrial) { ++_rp119WorldCpuGate; return false; }
             double pixels = 0;
             var screen = new RectangleF(0, 0, _view.Width, _view.Height);
             foreach (var sprite in sprites)
@@ -1887,8 +1895,6 @@ namespace GameViewer.App
                 var visible = RectangleF.Intersect(screen, rect);
                 pixels += (double)visible.Width * visible.Height;
             }
-            g.WorldGpuTrial = _gl.PreferCostGpu(0);
-            if (!g.WorldGpuTrial) return false;
             bool warmOnly = !GameViewer.Core.Logic.RenderWorkPolicy.CommitWorldRun(
                 sprites.Count, pixels, _view.Width, _view.Height, true);
             ++_worldRunAttempts;
@@ -1925,20 +1931,34 @@ namespace GameViewer.App
             if (g is GdiGfx gd)
             {
                 gd.PrefixAvailable = () => _gpuGroundFrame != null && CanComposeMore && _groundShown && (long)_view.Width * _view.Height <= 4194304 && gd.TryGetWorldPrefixOffset(out _, out _);
-                gd.ActorPrefixAvailable = () =>
+                // During the cost trial's cooldown there is no possible GPU attempt
+                // this frame. Avoid per-actor optional capability/clock/transform probes.
+                bool actorAvailable = Forest.MonsterGl.DirectActorPresentationAvailable && _gl != null &&
+                    _gl.CanUseOptional(4, _view.Width, _view.Height) && !_gpuGroundLiveFailed;
+                bool actorCostWindow = actorAvailable && _gl.CanMeasureCost(4);
+                if (actorAvailable && !actorCostWindow) ++_actorCostCooldownFrames;
+                // RP119: a closed optional window cannot commit a prefix.
+                // Keep CPU cost samples but do not expose the direct-actor
+                // candidate callback (geometry and WGL capability probes).
+                bool actorCommitWindow = actorCostWindow && _optionalWorkWindow;
+                if (actorCostWindow && !actorCommitWindow) ++_rp119ActorPreflightSkippedFrames;
+                gd.ActorPrefixAvailable = (out float dx, out float dy) =>
                 {
-                    bool eligible = Forest.MonsterGl.DirectActorPresentationAvailable && _gl != null && _gl.CanUseOptional(4, _view.Width, _view.Height) &&
-                        CanComposeActor && Now >= _gpuActorRetryAt && _gl.PreferCostGpu(4) && gd.PrefixAvailable();
+                    dx = dy = 0f;
+                    bool eligible = CanComposeActor && Forest.MonsterGl.DirectActorPresentationAvailable && _gl != null && _gl.CanUseOptional(4, _view.Width, _view.Height) &&
+                        Now >= _gpuActorRetryAt && _gl.PreferCostGpu(4) &&
+                        _gpuGroundFrame != null && _groundShown && (long)_view.Width * _view.Height <= 4194304 &&
+                        gd.TryGetWorldPrefixOffset(out dx, out dy);
                     if (eligible) ++_actorGatePasses;
                     return eligible;
                 };
                 gd.DirectActorGeometryRejected = () => ++_actorPixelRejected;
-                gd.DirectActorConsumer = Forest.MonsterGl.DirectActorPresentationAvailable && _gl != null && _gl.CanUseOptional(4, _view.Width, _view.Height) && !_gpuGroundLiveFailed
+                gd.DirectActorConsumer = actorCommitWindow
                     ? (actor, cell, rect, style) => TryLiveActor(gd, actor, cell, rect, style) : null;
                 gd.WorldCostSample = _gl != null && _groundShown && _gl.WantsCostTrial(0)
                     ? (gpu, ms, count) => _gl.RecordCost(0, gpu, ms * 16 / Math.Max(1, count)) : null;
                 gd.ActorCandidate = accepted => { ++_actorCandidateCount; if (!accepted) ++_actorPolicyRejected; };
-                gd.ActorCostSample = _gl != null && _groundShown && _gl.WantsCostTrial(4) && _gl.CanMeasureCost(4) && _gl.CanUseOptional(4, _view.Width, _view.Height)
+                gd.ActorCostSample = actorCostWindow && _groundShown && _gl.WantsCostTrial(4)
                     ? (gpu, ms) => _gl.RecordCost(4, gpu, ms) : null;
                 gd.CombatParticleConsumer = _gl != null && _groundShown && !_gpuGroundLiveFailed &&
                     _gl.CanUseCombatParticles(_view.Width,_view.Height) && (_combatParticleCost.CanMeasure(Now) || _crowdParticleCost.CanMeasure(Now) || _glowParticleCost.CanMeasure(Now) || _crowdGlowParticleCost.CanMeasure(Now))

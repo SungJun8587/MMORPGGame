@@ -154,6 +154,14 @@ namespace GameViewer.Core.Logic
             !double.IsFinite(prior) || now - prior >= period ? now + period :
             Math.Max(prior + period, now + period * .95);
 
+        // RP119: a BeginInvoke may sit in the UI message queue. Anchor the
+        // next deadline to the actual dispatch start (not the posted timestamp)
+        // so recovering from a queue stall cannot produce a catch-up burst.
+        // Retain the original 5% phase tolerance for ordinary scheduler jitter.
+        public static double AnchorFrameDeadline(double next, long queued, long started, double period) =>
+            started < queued || !double.IsFinite(period) || period <= 0
+                ? next : Math.Max(next, started + period * .95);
+
         public static int GroundRetryMs(bool hidden, bool progressed, int stalled)
         {
             stalled = Math.Clamp(stalled, 0, 30);

@@ -198,6 +198,16 @@ namespace GameViewer.App.Render
         private readonly List<int> _largeObjects = new List<int>();
         private readonly int[] _seen;
         private readonly byte[] _contactKinds; // 0 ordinary, 1 building, 2 natural
+        // MapScene owns a fixed authored map snapshot (the same lifetime as its
+        // spatial index). Cache ONLY world geometry; projection and effects stay live.
+        private struct ObjectGeometry
+        {
+            public bool Ready;
+            public float Width, Height;
+            public PointF TL, TR, BL, BR;
+        }
+        private readonly ObjectGeometry[] _objectGeometry;
+        private readonly bool[] _ordinaryStaticSprite;
         private int _queryStamp;
         private int _particleBudget;
         private float _airActorX, _airActorY, _airPetX, _airPetY;
@@ -728,9 +738,15 @@ namespace GameViewer.App.Render
             _occlusionTime = new long[n];
             _occlusionSeen = new bool[n];
             _contactKinds = new byte[n];
+            _objectGeometry = new ObjectGeometry[n];
+            _ordinaryStaticSprite = new bool[n];
             for (int i = 0; i < n; i++)
                 if (map.Templates.TryGetValue(map.Objects[i].Template, out var profile))
+                {
                     _contactKinds[i] = HasFoundation(profile.Sprite) ? (byte)1 : HasNaturalContact(profile.Sprite) ? (byte)2 : (byte)0;
+                    _ordinaryStaticSprite[i] = _contactKinds[i] != 0 &&
+                        !HideNorthMeadowProp(map.Objects[i]) && IsOrdinaryStaticSprite(map.Objects[i], profile);
+                }
             _bx0 = new float[n]; _by0 = new float[n]; _bx1 = new float[n]; _by1 = new float[n];
             for (int i = 0; i < n; ++i)
                 if (!ColliderMath.Bounds(map, map.Objects[i], out _bx0[i], out _by0[i], out _bx1[i], out _by1[i])) { _bx0[i] = _by0[i] = _bx1[i] = _by1[i] = float.NaN; }
@@ -3418,31 +3434,53 @@ namespace GameViewer.App.Render
             return o.Y - NaturalObjectLift(o, t);
         }
 
+        // RP114: lazy per-scene geometry; reuse the exact existing float math,
+        // including 360-degree rotation and HQ bamboo variation.
+        private ref ObjectGeometry GeometryAt(int index, ObjectTemplate t, MapObject o)
+        {
+            ref ObjectGeometry geometry = ref _objectGeometry[index];
+            if (!geometry.Ready)
+            {
+                BambooVisualSize(t, o, ref geometry.Width, ref geometry.Height);
+                ObjectVisual.Corner(t, o, geometry.Width, geometry.Height, 0, out float x0, out float y0);
+                ObjectVisual.Corner(t, o, geometry.Width, geometry.Height, 1, out float x1, out float y1);
+                ObjectVisual.Corner(t, o, geometry.Width, geometry.Height, 2, out float x2, out float y2);
+                ObjectVisual.Corner(t, o, geometry.Width, geometry.Height, 3, out float x3, out float y3);
+                geometry.TL = new PointF(x0, y0); geometry.TR = new PointF(x1, y1);
+                geometry.BL = new PointF(x2, y2); geometry.BR = new PointF(x3, y3);
+                geometry.Ready = true;
+            }
+            return ref geometry;
+        }
+
+        private static bool IsOrdinaryStaticSprite(MapObject o, ObjectTemplate t)
+        {
+            string sprite = t.Sprite;
+            if (string.IsNullOrEmpty(sprite) || t.FadeWhenBehind ||
+                (o.Rotation != 0f && o.Rotation != 360f) || o.Scale <= 0f) return false;
+            return sprite.StartsWith("rock_", StringComparison.Ordinal) ||
+                   sprite.StartsWith("house_", StringComparison.Ordinal) ||
+                   sprite.StartsWith("shop_", StringComparison.Ordinal) ||
+                   sprite == "village_carved_bench" || sprite == "village_garden_fence" ||
+                   sprite == "fence_h" || sprite == "prop_bench" || sprite == "crate" ||
+                   sprite == "barrel" || sprite == "sign";
+        }
+
+        internal bool CanStaticWorldSprite(int index) => _ordinaryStaticSprite[index];
+
         // RP16: only complete, ordinary static sprite draws whose contact shadow
         // was already emitted by WorldRenderer. Every other authored effect stays GDI.
         internal bool TryStaticWorldSprite(ViewState v, int index, out WorldGpuSprite draw)
         {
             draw = default;
-            if (v.Cam3D != null || _contactKinds[index] == 0) return false;
+            if (v.Cam3D != null || !CanStaticWorldSprite(index)) return false;
             MapObject o = _map.Objects[index];
-            if (HideNorthMeadowProp(o) || !_map.Templates.TryGetValue(o.Template, out var t)) return false;
+            if (!_map.Templates.TryGetValue(o.Template, out var t)) return false;
             string sprite = t.Sprite;
-            if (string.IsNullOrEmpty(sprite) || t.FadeWhenBehind ||
-                (o.Rotation != 0f && o.Rotation != 360f) || o.Scale <= 0f ||
-                !(sprite.StartsWith("rock_", StringComparison.Ordinal) ||
-                  sprite.StartsWith("house_", StringComparison.Ordinal) ||
-                  sprite.StartsWith("shop_", StringComparison.Ordinal) ||
-                  sprite == "village_carved_bench" || sprite == "village_garden_fence" ||
-                  sprite == "fence_h" || sprite == "prop_bench" || sprite == "crate" ||
-                  sprite == "barrel" || sprite == "sign")) return false;
-            float w = t.Width * o.Scale, h = t.Height * o.Scale;
-            BambooVisualSize(t, o, ref w, ref h);
+            ref readonly ObjectGeometry geometry = ref GeometryAt(index, t, o);
             float lift = v.Px(NaturalObjectLift(o, t));
-            ObjectVisual.Corner(t, o, w, h, 0, out float ax, out float ay);
-            ObjectVisual.Corner(t, o, w, h, 1, out float bx, out _);
-            ObjectVisual.Corner(t, o, w, h, 2, out _, out float by);
-            float x = v.ToScreenX(ax), y = v.ToScreenY(ay) - lift;
-            var dest = new RectangleF(x, y, v.ToScreenX(bx) - x, v.ToScreenY(by) - lift - y);
+            float x = v.ToScreenX(geometry.TL.X), y = v.ToScreenY(geometry.TL.Y) - lift;
+            var dest = new RectangleF(x, y, v.ToScreenX(geometry.TR.X) - x, v.ToScreenY(geometry.BL.Y) - lift - y);
             if (!float.IsFinite(dest.X) || !float.IsFinite(dest.Y) ||
                 !float.IsFinite(dest.Width) || !float.IsFinite(dest.Height) ||
                 dest.Width <= 0 || dest.Height <= 0) return false;
@@ -3459,15 +3497,14 @@ namespace GameViewer.App.Render
             ObjectTemplate t;
             if (!_map.Templates.TryGetValue(o.Template, out t)) return;
             string sprite = t.Sprite;
-            float w = t.Width * o.Scale, h = t.Height * o.Scale;
-            BambooVisualSize(t, o, ref w, ref h);
+            ref readonly ObjectGeometry geometry = ref GeometryAt(index, t, o);
+            float w = geometry.Width, h = geometry.Height;
             float groundLift = v.Px(NaturalObjectLift(o, t));
-            PointF[] p = _corner;                                                                  // 0 왼쪽 위, 1 오른쪽 위, 2 왼쪽 아래, 3 오른쪽 아래
-            for (int i = 0; i < 4; ++i)
-            {
-                ObjectVisual.Corner(t,o,w,h,i,out float rx,out float ry);
-                p[i] = new PointF(v.ToScreenX(rx), v.ToScreenY(ry) - groundLift);
-            }
+            PointF[] p = _corner; // Copy projected corners; never mutate retained world geometry.
+            p[0] = new PointF(v.ToScreenX(geometry.TL.X), v.ToScreenY(geometry.TL.Y) - groundLift);
+            p[1] = new PointF(v.ToScreenX(geometry.TR.X), v.ToScreenY(geometry.TR.Y) - groundLift);
+            p[2] = new PointF(v.ToScreenX(geometry.BL.X), v.ToScreenY(geometry.BL.Y) - groundLift);
+            p[3] = new PointF(v.ToScreenX(geometry.BR.X), v.ToScreenY(geometry.BR.Y) - groundLift);
             // Stretch the existing eastern waterfall towards the raised source; keep its foot fixed.
             bool easternFall = _map.ZoneId == 1 && sprite == "spring_waterfall_hd" && !o.Flip &&
                 (o.Rotation == 0f || o.Rotation == 360f) && Math.Abs(o.X-430f)<1f && Math.Abs(o.Y-233f)<1f;
@@ -4280,7 +4317,7 @@ namespace GameViewer.App.Render
         private int _silhouetteBudget;
         private readonly PointF[] _bambooShadowQuad = new PointF[3];
 
-        private bool DrawBambooSilhouette(IGfx g, ViewState v, MapObject o, ObjectTemplate t, float w, float h)
+        private bool DrawBambooSilhouette(IGfx g, ViewState v, MapObject o, ObjectTemplate t, float w, float h, float groundLift)
         {
             if (!HqShadows || v.Settings.Quality != GfxQuality.High || v.Scale < 5 || w < 36f || _silhouetteBudget <= 0 ||
                 (o.Rotation != 0f && o.Rotation != 360f) || _map.ZoneId != 1) return false;
@@ -4305,7 +4342,7 @@ namespace GameViewer.App.Render
                 }
                 catch { mask.Dispose(); return false; }
             }
-            float x = v.ToScreenX(o.X), y = (v.ToScreenY(o.Y) - v.Px(NaturalObjectLift(o, t)));
+            float x = v.ToScreenX(o.X), y = (v.ToScreenY(o.Y) - groundLift);
             float cast = Math.Min(h * .62f, w * .72f) * Math.Clamp(len, .15f, 1.25f);
             float spread = w * .85f, depth = Math.Max(h * .32f, cast * .24f + 1f);
             float pivot = o.Flip ? 1f - t.PivotX : t.PivotX;
@@ -4330,8 +4367,8 @@ namespace GameViewer.App.Render
             MapObject o = _map.Objects[index];
             if (HideNorthMeadowProp(o)) return;
             if (!_map.Templates.TryGetValue(o.Template, out var t) || !HasNaturalContact(t.Sprite)) return;
-            float w = t.Width * o.Scale, h = t.Height * o.Scale;
-            BambooVisualSize(t, o, ref w, ref h);
+            ref readonly ObjectGeometry geometry = ref GeometryAt(index, t, o);
+            float w = geometry.Width, h = geometry.Height;
             float sw = Math.Abs(w * (float)v.Scale), sh = Math.Abs(h * (float)v.Scale);
             if (sw < 3f || sh < 3f) return;
             // Garden architecture is not vegetation: no dirt patches, forest shafts or canopy shadows.
@@ -4340,6 +4377,8 @@ namespace GameViewer.App.Render
                 DrawGardenShadow(g, v, o, t, sw, sh);
                 return;
             }
+            float groundLift = v.Px(NaturalObjectLift(o, t));
+            float anchorX = v.ToScreenX(o.X), anchorY = v.ToScreenY(o.Y) - groundLift;
             bool bamboo = IsBambooPlant(t.Sprite);
             bool rock = t.Sprite.StartsWith("rock_");
             if (!IsVillageProp(t.Sprite) && sw >= (bamboo ? 36f : 24f) && v.Scale >= 5)
@@ -4357,7 +4396,7 @@ namespace GameViewer.App.Render
             {
                 float daylight = Math.Clamp(1f - ShadowStyle.Dark * 2f, 0f, 1f);
                 float clear = Math.Clamp(1f - .65f * _environmentWeather.Rain - .35f * _environmentWeather.Storm, 0f, 1f);
-                float x = v.ToScreenX(o.X), y = (v.ToScreenY(o.Y) - v.Px(NaturalObjectLift(o, t)));
+                float x = anchorX, y = anchorY;
                 int count = v.Settings.Quality == GfxQuality.High ? 3 : 1;
                 for (int i = 0; i < count && _summerLightBudget > 0; i++)
                 {
@@ -4381,21 +4420,21 @@ namespace GameViewer.App.Render
                 double seed = o.X * .371 + o.Y * .619;
                 if (rock || seed - Math.Floor(seed) < .35)
                 {
-                    ShadowStyle.AmbientPatch(g, _res, v.ToScreenX(o.X), (v.ToScreenY(o.Y) - v.Px(NaturalObjectLift(o, t))),
+                    ShadowStyle.AmbientPatch(g, _res, anchorX, anchorY,
                         sw * (bamboo ? .48f : .40f), sw * (bamboo ? .24f : .18f),
                         bamboo ? 26f : 32f, v.Settings.Quality == GfxQuality.High);
                     _ambientPatchBudget--;
                 }
             }
-            if (bamboo) DrawForestAtmosphere(g, v, o, sw, sh, v.Px(NaturalObjectLift(o, t)));
+            if (bamboo) DrawForestAtmosphere(g, v, o, sw, sh, groundLift);
             // Natural types do not use the building corner array.
-            if (bamboo && DrawBambooSilhouette(g, v, o, t, sw, sh))
+            if (bamboo && DrawBambooSilhouette(g, v, o, t, sw, sh, groundLift))
             {
                 float contact = Math.Min(sw * .30f, Math.Max(t.FootRadius * o.Scale * (float)v.Scale * .85f, sw * .19f));
-                ShadowStyle.HqContact(g, _res, v.ToScreenX(o.X), (v.ToScreenY(o.Y) - v.Px(NaturalObjectLift(o, t))), contact, contact * .42f, 126f, true);
+                ShadowStyle.HqContact(g, _res, anchorX, anchorY, contact, contact * .42f, 126f, true);
             }
             else
-                DrawMapShadow(g, v, t.Sprite, v.ToScreenX(o.X), (v.ToScreenY(o.Y) - v.Px(NaturalObjectLift(o, t))), sw, sh,
+                DrawMapShadow(g, v, t.Sprite, anchorX, anchorY, sw, sh,
                     Math.Abs(t.FootRadius * o.Scale * (float)v.Scale), _corner);
         }
 
@@ -4498,11 +4537,12 @@ namespace GameViewer.App.Render
             Bitmap art = Sprite(sprite, o.Flip);
             if (art == null) return;
             if (o.Flip) u = 1f - u - width;
+            float groundLift = v.Px(NaturalObjectLift(o, t));
             for (int i = 0; i < 3; i++)
             {
                 float px = u + (i == 1 ? width : 0f), py = q + (i == 2 ? height : 0f);
                 ColliderMath.Rotate((px - t.PivotX) * w, (py - t.PivotY) * h, o.Rotation, out float rx, out float ry);
-                _tri[i] = new PointF(v.ToScreenX(o.X + rx), v.ToScreenY(o.Y + ry) - v.Px(NaturalObjectLift(o, t)));
+                _tri[i] = new PointF(v.ToScreenX(o.X + rx), v.ToScreenY(o.Y + ry) - groundLift);
             }
             g.DrawImage(art, _tri);
         }

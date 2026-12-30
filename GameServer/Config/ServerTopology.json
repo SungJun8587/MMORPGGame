@@ -1,0 +1,96 @@
+{
+  "SchemaVersion": 1,
+  "Global": {
+    "AccountDB": "AccountDB",
+    "Redis": "GlobalRedis",
+    "AccountServer": {
+      "Endpoint": "https://localhost:7443"
+    },
+    "PatchServer": {
+      "Endpoint": "http://127.0.0.1:5080"
+    }
+  },
+  "Groups": [
+    {
+      "GroupId": 1,
+      "Name": "그룹1",
+      "Enabled": true,
+      "GameDB": "GameDB01",
+      "Redis": "Group01Redis",
+      "Channels": [
+        {
+          "ChannelId": 1,
+          "Name": "채널1",
+          "Enabled": true,
+          "Gateways": [
+            {
+              "GatewayId": 101,
+              "ClientBind": "127.0.0.1",
+              "ZoneBind": "127.0.0.1",
+              "Host": "127.0.0.1",
+              "ClientPort": 7000,
+              "ZonePort": 7100
+            }
+          ],
+          "Zones": [
+            {
+              "ZoneId": 1,
+              "GatewayId": 101
+            }
+          ]
+        },
+        {
+          "ChannelId": 2,
+          "Name": "채널2",
+          "Enabled": false,
+          "Gateways": [
+            {
+              "GatewayId": 102,
+              "ClientBind": "127.0.0.1",
+              "ZoneBind": "127.0.0.1",
+              "Host": "127.0.0.1",
+              "ClientPort": 7001,
+              "ZonePort": 7101
+            }
+          ],
+          "Zones": [
+            {
+              "ZoneId": 1,
+              "GatewayId": 102
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "GroupId": 2,
+      "Name": "그룹2",
+      "Enabled": false,
+      "GameDB": "GameDB02",
+      "Redis": "Group02Redis",
+      "Channels": [
+        {
+          "ChannelId": 1,
+          "Name": "채널1",
+          "Enabled": true,
+          "Gateways": [
+            {
+              "GatewayId": 201,
+              "ClientBind": "127.0.0.1",
+              "ZoneBind": "127.0.0.1",
+              "Host": "127.0.0.1",
+              "ClientPort": 7020,
+              "ZonePort": 7120
+            }
+          ],
+          "Zones": [
+            {
+              "ZoneId": 1,
+              "GatewayId": 201
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -3,6 +3,7 @@ param([ValidateSet('Server','All')][string]$Mode = 'Server', [switch]$Confirmed)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))
 $serverRoot = [IO.Path]::GetFullPath((Join-Path $root 'GameServer')) + '\'
+if (Test-Path -LiteralPath (Join-Path $serverRoot 'Runtime/TopologyStack/active.json')) { throw 'Topology stack active or recovery pending. Use ordered TopologyStack shutdown; no forced termination.' }
 $clientRoot = [IO.Path]::GetFullPath((Join-Path $root 'GameViewer')) + '\'
 $names = @('Game.ZoneServer','Game.GatewayServer','Game.AccountServer')
 if ($Mode -eq 'All') { $names = @('GameViewer.App') + $names }

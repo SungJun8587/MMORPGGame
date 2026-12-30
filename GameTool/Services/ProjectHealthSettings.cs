@@ -59,6 +59,12 @@ internal sealed class ProjectBuildTarget
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public bool Enabled { get; set; } = true;
+    public string? DisplayName { get; set; }
+    public string? ParentId { get; set; }
+    public int DisplayOrder { get; set; }
+    public int BuildOrder { get; set; }
+    public bool DefaultSelected { get; set; } = true;
+    public string? PreferredTarget { get; set; }
     public string Path { get; set; } = "";
     public bool Recursive { get; set; } = true;
     public bool AutoDiscover { get; set; } = true;

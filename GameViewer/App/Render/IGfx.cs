@@ -189,7 +189,10 @@ namespace GameViewer.App.Render
         private Graphics _g;
         private int _saveDepth;
         internal Func<bool> PrefixAvailable { get; set; }
-        internal Func<bool> ActorPrefixAvailable { get; set; }
+        // Return the validated offset with the gate; the painter need not read
+        // another native Matrix. The commit transaction independently revalidates.
+        internal delegate bool ActorPrefixProbe(out float dx, out float dy);
+        internal ActorPrefixProbe ActorPrefixAvailable { get; set; }
         internal Action DirectActorGeometryRejected { get; set; }
         internal Func<uint, int, RectangleF, ActorGpuStyle, bool> DirectActorConsumer { get; set; }
         internal Action<bool, double> ActorCostSample { get; set; }

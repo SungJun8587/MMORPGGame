@@ -146,7 +146,8 @@ public static class ServerMain
         Func<IServerConfig<TOptions>> newConfig,
         Func<MainArgs, TOptions, bool> readArgs,
         Func<TOptions, IServerHost?> start,
-        Func<IServerHost, string?>? pollAbort = null)
+        Func<IServerHost, string?>? pollAbort = null,
+        Func<IServerHost, bool>? pollReady = null, string readyRole = "server")
     {
         using ShutdownCoordinator shutdown = new ShutdownCoordinator(StopTimeoutMs + 5_000);
         shutdown.AttachProcessSignals();
@@ -154,6 +155,7 @@ public static class ServerMain
 
         // Optional per-launch shutdown receipt. A unique path is supplied by GameTool.
         // No receipt is written on startup failure or a killed process.
+        string readyPath = args.GetString("ready-status-file", string.Empty);
         string receiptPath = args.GetString("shutdown-status-file", string.Empty);
         string stopRequestPath = args.GetString("shutdown-request-file", string.Empty);
         if (!string.IsNullOrWhiteSpace(stopRequestPath) && File.Exists(stopRequestPath))
@@ -179,6 +181,7 @@ public static class ServerMain
 
         shutdown.Register("server-stop", host.Stop, order: 0, timeoutMs: StopTimeoutMs);
 
+        bool readyPublished = string.IsNullOrWhiteSpace(readyPath);
         int exitCode = 0;
         while (!shutdown.IsRequested)
         {
@@ -195,6 +198,11 @@ public static class ServerMain
                 LogManager.Error("{0}", abort);
                 exitCode = -1;      // 서버가 스스로 중단을 요청한 경우는 실패로 끝낸다(프로세스 관리자가 정상 종료로 오인해 재시작을 멈추지 않게)
                 break;
+            }
+            if (!readyPublished && (pollReady?.Invoke(host) ?? true))
+            {
+                if (!StartupReceipt.TryWrite(readyPath, readyRole)) { exitCode = -1; break; }
+                readyPublished = true;
             }
             shutdown.WhenRequested.Wait(100);
         }

@@ -49,6 +49,9 @@ public sealed partial class GatewayServerMain
         bool Current() => IsOwnedExchangeLink(session) && (admission == null ||
             (session.Node != null && admission.MatchesNode(session.Node) && !admission.LeaveRequested));
         if (!Current()) return null;
+        // Caller already holds the exact durable reservation and serialized admission.
+        // Never reuse the old process-local player snapshot for this new ownership epoch.
+        _states.TryRemove(reserved.CharId, out _);
         // Before PrepareOwnedRestoreAsync can mutate durable state, retain the
         // exact reservation and ownership identity. Failure remains fenced.
         if (admission != null && !TrackEarlyUnifiedRestore(client, session, admission, reserved)) return null;

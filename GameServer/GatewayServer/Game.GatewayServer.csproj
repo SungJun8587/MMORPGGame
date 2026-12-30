@@ -8,6 +8,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
+    <DefineConstants>$(DefineConstants);CONFIG_TOPOLOGY</DefineConstants>
     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
     <!-- MySQL 저장소(Dapper/MySqlConnector NuGet 필요)는 -p:SkipMySql=true 로 뺄 수 있다. 빼면 연결 문자열을 설정해도 시작하지 않는다. -->
     <DefineConstants Condition="'$(SkipMySql)' != 'true'">$(DefineConstants);USE_MYSQL</DefineConstants>

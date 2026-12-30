@@ -104,8 +104,8 @@ internal sealed class ClientDataAuditDialog : Form
         var current = new DirectoryInfo(Path.GetFullPath(folder));
         while (current != null)
         {
-            if (File.Exists(Path.Combine(current.FullName, "GameTool", "Scripts", "Data", "Manifest", "manage_game_data_manifest.py")) &&
-                File.Exists(Path.Combine(current.FullName, "GameTool", "Scripts", "Data", "Manifest", "manage_asset_manifest.py")))
+            if (File.Exists(Path.Combine(current.FullName, "GameTool", "Scripts", "Client", "Data", "Manifest", "manage_game_data_manifest.py")) &&
+                File.Exists(Path.Combine(current.FullName, "GameTool", "Scripts", "Client", "Data", "Manifest", "manage_asset_manifest.py")))
                 return current.FullName;
             current = current.Parent;
         }
@@ -135,7 +135,6 @@ internal sealed class ClientDataAuditDialog : Form
         try
         {
             var token = cancellation.Token;
-            string script = Path.Combine(repo, "GameTool", "Scripts", "Data", "Manifest", assets ? "manage_asset_manifest.py" : "manage_game_data_manifest.py");
             var targets = assets
                 ? new[] { ("서버 Assets", Path.Combine(repo, "GameServer", "Assets")),
                           ("클라이언트 Assets", Path.Combine(repo, "GameViewer", "Assets")) }
@@ -148,16 +147,9 @@ internal sealed class ClientDataAuditDialog : Form
                     findings.Add(("주의", target.Item1, "폴더가 없어 검증을 건너뜀: " + target.Item2));
                     continue;
                 }
-                var lines = new List<string>();
-                var args = new List<string>();
-                // python <script> verify --root <path> [--scope ...]
-                args.Add(script); args.Add("verify"); args.Add("--root"); args.Add(target.Item2);
-                if (!assets) { args.Add("--scope"); args.Add(target.Item1.StartsWith("서버", StringComparison.Ordinal) ? "server" : "client"); }
-                int exit = await ToolProcessRunner.RunAsync("python", args, repo,
-                    line => { lock (lines) lines.Add(line); }, token);
-                var detail = string.Join(" | ", lines.Where(x => !string.IsNullOrWhiteSpace(x)).TakeLast(5));
-                findings.Add((exit == 0 ? "일치" : "오류", target.Item1,
-                    (exit == 0 ? "매니페스트 검증 성공" : "매니페스트 검증 실패") + " (exit=" + exit + ") " + detail));
+                var result = await ResourceIntegrityService.VerifyManifestAsync(repo, target.Item2, assets,
+                    target.Item1.StartsWith("서버", StringComparison.Ordinal) ? "server" : "client", token);
+                findings.Add((result.State, target.Item1, result.Detail));
             }
             if (!IsDisposed && !Disposing)
             {

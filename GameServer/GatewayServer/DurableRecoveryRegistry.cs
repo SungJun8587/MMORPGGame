@@ -30,7 +30,8 @@ internal sealed record RecoveryIdentity(Guid RecoveryId, Guid ServerId, ulong In
 internal sealed partial class DurableRecoveryRegistry
 {
     private readonly string _connectionString;
-    internal DurableRecoveryRegistry(string connectionString) => _connectionString = connectionString;
+    internal DurableRecoveryRegistry(string connectionString, Game.ZoneCommon.TopologyScope? diagnosticScope = null)
+    { _connectionString = connectionString; _diagnosticScope = diagnosticScope; }
 
     internal async Task<bool> IsCurrentAsync(ProducerIdentity producer, CancellationToken ct)
     {
@@ -53,7 +54,7 @@ internal sealed partial class DurableRecoveryRegistry
 
     // Only the live release worker may call this, after its local release proof.
     // The registry row alone is not authorization. SQL release and phase are atomic.
-    internal async Task<bool> ReleaseAccountSqlAsync(ProducerIdentity producer, RecoveryIdentity identity, CancellationToken ct)
+    internal async Task<bool> ReleaseAccountSqlAsync(ProducerIdentity producer, RecoveryIdentity identity, CancellationToken ct, string? diagnosticToken = null)
     {
         if (!identity.IsValid || identity.Kind != RecoveryKind.AccountRelease ||
             identity.RecoveryId != identity.OwnerId || producer.ServerId != identity.ServerId ||
@@ -76,11 +77,20 @@ internal sealed partial class DurableRecoveryRegistry
         cmd.CommandText = "SELECT instance_epoch FROM producer_identity WHERE server_id=@server AND instance_id=@instance FOR UPDATE";
         var epoch = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         if (epoch == null || epoch == DBNull.Value || Convert.ToUInt64(epoch) != identity.InstanceEpoch) return false;
+        if (!await VerifyDiagnosticScopeAsync(cmd, identity, ct).ConfigureAwait(false)) return false;
         cmd.CommandText = @"SELECT recovery_phase FROM gateway_recovery WHERE recovery_id=@id
             AND server_id=@server AND instance_epoch=@epoch AND instance_id=@instance
             AND kind=1 AND subject_id=@account AND owner_id=@owner AND world_id=@world
             AND zone_id=0 AND zone_generation='00000000000000000000000000000000'
             AND ownership_epoch=0 AND transfer_id='00000000000000000000000000000000' FOR UPDATE";
+        // Diagnostic release requires the original never-exposed acquisition and Redis token.
+        if (_diagnosticScope != null)
+        {
+            if (!Guid.TryParseExact(diagnosticToken, "N", out var parsed) || parsed == Guid.Empty) return false;
+            cmd.Parameters.AddWithValue("@diagnosticToken", diagnosticToken);
+            cmd.CommandText = cmd.CommandText.Replace(" FOR UPDATE",
+                " AND account_exposure=0 AND redis_lease_token=@diagnosticToken FOR UPDATE");
+        }
         var phase = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         if (phase == null || phase == DBNull.Value) return false;
         int state = Convert.ToInt32(phase);
@@ -113,6 +123,7 @@ internal sealed partial class DurableRecoveryRegistry
         if (entryAttemptId.HasValue && (!accountRecoveryId.HasValue || entryAttemptId == Guid.Empty)) return false;
         if (zoneAccount.HasValue && (zoneAccount.Value == 0 || identity.Kind != RecoveryKind.ZoneReservation)) return false;
         if (accountRecoveryId.HasValue && (!zoneAccount.HasValue || accountRecoveryId.Value == Guid.Empty)) return false;
+        if (_diagnosticScope != null) return false; // original acquisition is the only diagnostic evidence
         ArgumentNullException.ThrowIfNull(producer);
         producer.Validate();
         if (producer.ServerId != identity.ServerId || producer.InstanceEpoch != identity.InstanceEpoch ||

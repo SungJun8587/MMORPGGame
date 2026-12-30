@@ -168,7 +168,7 @@ namespace GameViewer.App.Render
             if (v.Settings.DrawAir) _air.Draw(g, v, now);
             Lap(3);
             if (v.Settings.WeatherOn) { _weather.Draw(g, v, now, ZoneTheme.Current, s.ZoneId, v.Settings.ShowScreenFx, frameWeather); v.WeatherLabel = WeatherRules.Label(frameWeather); _world.DrawLights(g, s, v, now, WeatherRules.LightNeed(ZoneTheme.Current, frameWeather)); }
-            else v.WeatherLabel = null;
+            else { v.WeatherLabel = null; _weather.ReleaseOverlayCaches(); }
             Lap(4);
             if (v.Settings.DrawVignette) DrawVignette(g, v);
             Lap(5);

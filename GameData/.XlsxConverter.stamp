@@ -1,13 +1,10 @@
-XlsxConverter stamp v4 exe=639341291548859691/639341291548859691
+XlsxConverter stamp v4 exe=639342223558471780/639342223558471780
 xlsx=K:\GitHub\MMORPGGame\GameData
 out=K:\GitHub\MMORPGGame\GameData
 cs=K:\GitHub\MMORPGGame\GameServer\GameCommon\Generated
 ns=Game.Generated
-pcs=K:\GitHub\MMORPGGame\GameViewer\Core\Protocol\Generated
-pns=GameViewer.Core.Protocol
-psz=K:\GitHub\MMORPGGame\GameTest\GameViewer.Tests\cpp_packet_sizes.txt
 --
-src=Attendance.xlsx=639324857098977683/8261;Definitions.xlsx=639324857099689656/10504;Equip.xlsx=639325706722762607/8844;Hero.xlsx=639325706722345712/25542;Monster.xlsx=639325706720023090/367477;Package.xlsx=639324857100788427/7041;Packet.xlsx=639324857100939637/22483;Pet.xlsx=639324857101042864/8841;Quest.xlsx=639341304339301299/24448;World.xlsx=639341190811827605/64611;
+src=Attendance.xlsx=639324857098977683/8261;Definitions.xlsx=639324857099689656/10504;Equip.xlsx=639325706722762607/8844;Hero.xlsx=639325706722345712/25542;Monster.xlsx=639325706720023090/367477;Package.xlsx=639324857100788427/7041;Packet.xlsx=639324857100939637/22483;Pet.xlsx=639324857101042864/8841;Quest.xlsx=639341307201463332/19532;World.xlsx=639341307201536832/65015;
 K:\GitHub\MMORPGGame\GameData\Attendance.json
 K:\GitHub\MMORPGGame\GameData\AttendanceReward.json
 K:\GitHub\MMORPGGame\GameData\Equip.json
@@ -82,6 +79,3 @@ K:\GitHub\MMORPGGame\GameServer\GameCommon\Generated\Block.gen.cs
 K:\GitHub\MMORPGGame\GameServer\GameCommon\Generated\Npc.gen.cs
 K:\GitHub\MMORPGGame\GameServer\GameCommon\Generated\ProtocolTypes.gen.cs
 K:\GitHub\MMORPGGame\GameServer\GameCommon\Generated\Packets.gen.cs
-K:\GitHub\MMORPGGame\GameViewer\Core\Protocol\Generated\ProtocolTypes.gen.cs
-K:\GitHub\MMORPGGame\GameViewer\Core\Protocol\Generated\Packets.gen.cs
-K:\GitHub\MMORPGGame\GameTest\GameViewer.Tests\cpp_packet_sizes.txt

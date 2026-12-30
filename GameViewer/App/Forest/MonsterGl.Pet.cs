@@ -37,6 +37,9 @@ namespace GameViewer.App.Forest
         private static readonly object PetLoadGate = new object();
         private static int _petGeneration;
         private static readonly float[] _petMvp = new float[16], _petRot = new float[16];
+        private static bool _petCameraValid;
+        private static float _petCameraHeight;
+        public static long PetCameraHits { get; private set; }
 
         /// <summary>펫을 그릴 수 있는 상태인가(모델을 읽는 중이거나 GL 을 못 쓰면 false).</summary>
         internal static void WarmPet()
@@ -180,7 +183,7 @@ namespace GameViewer.App.Forest
             Gl.Enable(Gl.DEPTH_TEST); Gl.DepthFunc(Gl.LESS);
             Gl.Disable(Gl.CULL_FACE);                          // 양면(셰이더가 뒷면 법선을 뒤집는다)
             Gl.Disable(Gl.BLEND);
-            Gl.Clear(Gl.COLOR_BUFFER_BIT | Gl.DEPTH_BUFFER_BIT);
+            ClearActorCell(cell);
 
             // 칸 가운데에 두고(자리 0,0) 월드 방향은 yaw 로 돌린다: 화면 방향은 카메라(yaw 0)가 정하고 판다 자신이 look.Yaw 로 돈다
             PandaTroop.Pose q = new PandaTroop.Pose();
@@ -195,7 +198,13 @@ namespace GameViewer.App.Forest
             }
             else ++PetMatrixHits;        // 몸 높이 = PetView.Height(월드 m). 숲 판다 크기(PlayHeight)와 따로 정한다
 
-            MonsterCamera.Build(0f, PetView.Height, _petMvp, _petRot);
+            float cameraHeight = PetView.Height;
+            if (!_petCameraValid || _petCameraHeight != cameraHeight)
+            {
+                MonsterCamera.Build(0f, cameraHeight, _petMvp, _petRot);
+                _petCameraHeight = cameraHeight; _petCameraValid = true;
+            }
+            else ++PetCameraHits;
             float tr, tg, tb; PetView.TintOf(tier, out tr, out tg, out tb);
             Gl.UseProgram(Pet.Prog);
             Gl.UniformMatrix4fv(Pet.UBody, 1, 0, SubArray(Pet.Inst, 0)); Gl.UniformMatrix4fv(Pet.UHead, 1, 0, SubArray(Pet.Inst, 16));
@@ -224,7 +233,7 @@ namespace GameViewer.App.Forest
                 ++_petGeneration;
             { try { Gl.DeleteVao(Pet.Vao); Gl.DeleteBuf(Pet.Vbo); Gl.DeleteBuf(Pet.LimbVbo); Gl.DeleteBuf(Pet.Ibo); Gl.DeleteTex(Pet.Tex); Gl.DeleteProgram(Pet.Prog); } catch { } }
             Pet.Vao = Pet.Vbo = Pet.LimbVbo = Pet.Ibo = Pet.Tex = Pet.Prog = 0;
-            Pet.MatrixValid = false; Pet.Mesh = null; Pet.UploadStep = 0; Pet.Stamp = long.MinValue;
+            _petCameraValid = false; Pet.MatrixValid = false; Pet.Mesh = null; Pet.UploadStep = 0; Pet.Stamp = long.MinValue;
             Pet.Bmp = null; Pet.State = PState.Idle;
             }
         }

@@ -12,7 +12,10 @@ namespace Game.Tool;
 
 internal sealed partial class ServerManagerDialog
 {
-    private readonly Dictionary<int, (TimeSpan Cpu, DateTime At)> cpuSamples = new();
+    private readonly Dictionary<int, (TimeSpan Cpu, DateTime At, DateTime StartedUtc, double? Last)> cpuSamples = new();
+    private readonly Dictionary<string, (int Port, DateTime CheckedUtc, string State)> tcpSamples = new(StringComparer.OrdinalIgnoreCase);
+    private sealed record ProcessObservation(int[] ConfirmedPids, int[] CandidatePids, bool QueryFailed);
+    private readonly Dictionary<string, ProcessObservation> processObservations = new(StringComparer.OrdinalIgnoreCase);
     private bool healthBusy;
     private DateTime lastHealthCheck = DateTime.MinValue;
 
@@ -33,18 +36,18 @@ internal sealed partial class ServerManagerDialog
                 if (closing || IsDisposed) break;
                 string key = row.Cells[0].Value?.ToString() ?? "";
                 int port = GetHealthPort(key);
-                if (port == 0) { row.Cells[4].Value = "포트 미설정"; continue; }
+                if (port == 0) { row.Cells[4].Value = "포트 미설정"; tcpSamples.Remove(key); continue; }
                 row.Cells[4].Value = "TCP 점검 중";
                 try
                 {
                     using var tcp = new TcpClient();
                     using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(800));
                     await tcp.ConnectAsync("127.0.0.1", port, timeout.Token);
-                    if (!closing && !IsDisposed && row.DataGridView == grid) row.Cells[4].Value = "TCP 포트 연결 성공";
+                    if (!closing && !IsDisposed && row.DataGridView == grid && GetHealthPort(key) == port) { tcpSamples[key] = (port, DateTime.UtcNow, "TCP 포트 연결 성공"); row.Cells[4].Value = "TCP 포트 연결 성공"; }
                 }
                 catch (Exception ex) when (ex is SocketException or OperationCanceledException or System.IO.IOException)
                 {
-                    if (!closing && !IsDisposed && row.DataGridView == grid) row.Cells[4].Value = "연결 실패";
+                    if (!closing && !IsDisposed && row.DataGridView == grid && GetHealthPort(key) == port) { tcpSamples[key] = (port, DateTime.UtcNow, "연결 실패"); row.Cells[4].Value = "연결 실패"; }
                 }
             }
         }
@@ -57,25 +60,28 @@ internal sealed partial class ServerManagerDialog
     {
         var now = DateTime.UtcNow;
         var cpu = process.TotalProcessorTime;
+        var startedUtc = process.StartTime.ToUniversalTime();
         double? percentage = null;
-        if (cpuSamples.TryGetValue(process.Id, out var previous))
+        if (cpuSamples.TryGetValue(process.Id, out var previous) && previous.StartedUtc == startedUtc)
         {
             double elapsed = (now - previous.At).TotalSeconds;
-            if (elapsed > 0.1 && cpu >= previous.Cpu)
+            if (elapsed <= 0.4) return previous.Last;
+            if (cpu >= previous.Cpu)
                 percentage = Math.Clamp(
                     (cpu - previous.Cpu).TotalSeconds / (elapsed * Environment.ProcessorCount) * 100.0,
                     0, 100);
         }
-        cpuSamples[process.Id] = (cpu, now);
+        cpuSamples[process.Id] = (cpu, now, startedUtc, percentage);
+        if (cpuSamples.Count > 1024) foreach (int pid in cpuSamples.Where(p => now - p.Value.At > TimeSpan.FromMinutes(5)).Select(p => p.Key).ToArray()) cpuSamples.Remove(pid);
         return percentage;
     }
 
     // Observe only processes whose executable path exactly matches the selected build.
     // A process launched elsewhere is never added to owned and cannot be stopped here.
     // Zone ID cannot be inferred from the executable path; this is a process-level view.
-    private Dictionary<string, List<(int Pid, double Cpu, double MemoryMb)>> GetObservedProcesses()
+    private Dictionary<string, List<(int Pid, double? Cpu, double MemoryMb)>> GetObservedProcesses()
     {
-        var result = new Dictionary<string, List<(int Pid, double Cpu, double MemoryMb)>>(StringComparer.OrdinalIgnoreCase);
+        var result = new Dictionary<string, List<(int Pid, double? Cpu, double MemoryMb)>>(StringComparer.OrdinalIgnoreCase);
         var seen = new HashSet<int>();
         var paths = grid.Rows.Cast<DataGridViewRow>()
             .Select(r => r.Cells[1].Value?.ToString())
@@ -103,10 +109,10 @@ internal sealed partial class ServerManagerDialog
                         if (process.HasExited) continue;
                         var actual = process.MainModule?.FileName;
                         if (actual == null || !acceptable.Contains(Path.GetFullPath(actual))) continue;
-                        double percent = SampleCpu(process) ?? 0;
+                        double? percent = SampleCpu(process);
                         seen.Add(process.Id);
                         double memoryMb = process.WorkingSet64 / (1024.0 * 1024.0);
-                        if (!result.TryGetValue(path, out var ids)) result[path] = ids = new List<(int, double, double)>();
+                        if (!result.TryGetValue(path, out var ids)) result[path] = ids = new List<(int, double?, double)>();
                         ids.Add((process.Id, percent, memoryMb));
                     }
                     catch (System.ComponentModel.Win32Exception) { /* access denied: unknown, never assume ownership */ }

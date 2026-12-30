@@ -11,7 +11,10 @@ namespace GameViewer.App
         private readonly double[] _intervals = new double[512];
         private int _count, _frames, _over20, _over33;
         private long _last, _window, _allocated, _skipped;
-        private int _over50, _over250;
+        private int _over50, _over250, _overTargetWork;
+        private long _lastEnd, _reanchors, _shiftTicks;
+        private double _afterWorkGap, _afterWorkPeak;
+        private int _gapSamples;
         private int _gc0, _gc1, _gc2;
         private double _tick, _render, _queue, _max, _intervalSum, _queuePeak, _renderPeak;
         private static double Ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
@@ -19,18 +22,31 @@ namespace GameViewer.App
         {
             _count = _frames = _over20 = _over33 = _over50 = _over250 = 0;
             _skipped = 0;
-            _last = _window = 0;
+            _last = _window = _lastEnd = 0;
+            _reanchors = _shiftTicks = 0;
+            _overTargetWork = _gapSamples = 0;
+            _afterWorkGap = _afterWorkPeak = 0;
             _allocated = GC.GetAllocatedBytesForCurrentThread();
             _gc0 = GC.CollectionCount(0);
             _gc1 = GC.CollectionCount(1);
             _gc2 = GC.CollectionCount(2);
             _tick = _render = _queue = _max = _intervalSum = _queuePeak = _renderPeak = 0;
         }
-        public void Sample(long start, long queued, long tickEnd, long end, long skipped)
+        public void Sample(long start, long queued, long tickEnd, long end, long skipped,
+            int targetFps, long reanchors, long shiftTicks)
         {
             if (!_enabled) return;
             if (_window == 0) { Reset(); _window = start; }
             _skipped += skipped;
+            _reanchors += reanchors;
+            _shiftTicks += shiftTicks;
+            if (Ms(end - start) > 1000.0 / Math.Max(1, targetFps)) ++_overTargetWork;
+            if (_lastEnd != 0)
+            {
+                double gap = Ms(Math.Max(0, start - _lastEnd));
+                _afterWorkGap += gap; _afterWorkPeak = Math.Max(_afterWorkPeak, gap); ++_gapSamples;
+            }
+            _lastEnd = end;
             if (_last != 0)
             {
                 double ms = Ms(start - _last);
@@ -62,9 +78,10 @@ namespace GameViewer.App
             int gc1 = GC.CollectionCount(1) - _gc1;
             int gc2 = GC.CollectionCount(2) - _gc2;
             GameCanvas.WritePerformanceLog(FormattableString.Invariant(
-                $"PACING samples={_count} fps={1000 * _count / Math.Max(_intervalSum, 0.001):F1} avgMs={_intervalSum / _count:F2} low1={1000 * tail / Math.Max(slow, 0.000001):F1} p95Ms={p95:F2} p99Ms={p99:F2} maxMs={_max:F2} tickAvgMs={_tick / _frames:F2} paintUpdateAvgMs={_render / _frames:F2} queueAvgMs={_queue / _frames:F2} queuePeakMs={_queuePeak:F2} paintPeakMs={_renderPeak:F2} over20={_over20} over33={_over33} over50={_over50} over250={_over250} skipped={_skipped} uiAllocBytes={allocated} uiAllocKiBPerSec={allocated / 1024.0 * 1000 / Math.Max(elapsed, 0.001):F1} gc0={gc0} gc1={gc1} gc2={gc2}"));
+                $"PACING samples={_count} fps={1000 * _count / Math.Max(_intervalSum, 0.001):F1} avgMs={_intervalSum / _count:F2} low1={1000 * tail / Math.Max(slow, 0.000001):F1} p95Ms={p95:F2} p99Ms={p99:F2} maxMs={_max:F2} tickAvgMs={_tick / _frames:F2} paintUpdateAvgMs={_render / _frames:F2} queueAvgMs={_queue / _frames:F2} queuePeakMs={_queuePeak:F2} paintPeakMs={_renderPeak:F2} over20={_over20} over33={_over33} over50={_over50} over250={_over250} skipped={_skipped} uiAllocBytes={allocated} uiAllocKiBPerSec={allocated / 1024.0 * 1000 / Math.Max(elapsed, 0.001):F1} gc0={gc0} gc1={gc1} gc2={gc2} rp119TargetFps={targetFps} rp119OverTargetWork={_overTargetWork} rp119AfterWorkGapMs={_afterWorkGap/Math.Max(1,_gapSamples):F2} rp119AfterWorkPeakMs={_afterWorkPeak:F2} rp119QueueReanchors={_reanchors} rp119ShiftMs={Ms(_shiftTicks):F2}"));
             Reset();
             _window = _last = start;
+            _lastEnd = end;
         }
     }
 }

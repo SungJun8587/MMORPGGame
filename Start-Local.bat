@@ -1,12 +1,8 @@
 @echo off
-setlocal
+setlocal DisableDelayedExpansion
 cd /d "%~dp0" || exit /b 1
 call "%~dp0Build-Client.bat" %*
-if errorlevel 1 exit /b 1
-start "MMORPG Server" cmd.exe /d /k call "%~dp0Start-Server.bat"
-if errorlevel 1 exit /b 1
-echo Wait for Processes launched and confirm Zone1 is ready.
-choice /C YN /M "Start client now"
-if errorlevel 2 exit /b 1
-call "%~dp0Start-Client.bat"
+set "RC=%ERRORLEVEL%"
+if not "%RC%"=="0" exit /b %RC%
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0GameTool\Scripts\Server\Process\Start-LocalTopology.ps1"
 exit /b %ERRORLEVEL%

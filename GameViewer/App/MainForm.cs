@@ -23,7 +23,9 @@ namespace GameViewer.App
         private int _targetFps;
         private int _minimized;
         private long _queuedAt;
+        private long _dispatchStarted;
         private long _skipped;
+        private long _pacingReanchors, _pacingShiftTicks;
         private readonly Action _frameCallback;
         private bool _periodRaised;
         private bool _stopped;
@@ -83,6 +85,7 @@ namespace GameViewer.App
         {
             double period = 0;
             double next = Stopwatch.GetTimestamp();
+            long postedAt = -1;
             WaitHandle[] waits = { _stop, _frameCompleted, _pacingChanged };
             WaitHandle[] pacingWaits = { _stop, _pacingChanged };
             while (!_stop.WaitOne(0))
@@ -98,7 +101,30 @@ namespace GameViewer.App
 
                 long now = Stopwatch.GetTimestamp();
                 double desired = Stopwatch.Frequency / (double)(Volatile.Read(ref _minimized) != 0 ? 30 : _targetFps);
-                if (period != desired) { period = desired; next = now; }
+                if (period != desired)
+                {
+                    // Mode changes deliberately reset cadence (minimize/restore).
+                    period = desired; next = now; postedAt = -1;
+                }
+                else if (postedAt >= 0)
+                {
+                    // _pending was cleared only after the UI callback completed.
+                    // Read its actual start once, then leave long renders unthrottled
+                    // when the next target deadline has already passed.
+                    long started = Interlocked.Read(ref _dispatchStarted);
+                    double anchored = GameViewer.Core.Logic.RenderWorkPolicy.AnchorFrameDeadline(next, postedAt, started, period);
+                    if (anchored > next)
+                    {
+                        // Count deadlines already elapsed before the late callback
+                        // even though the schedule is now re-anchored.
+                        if (started >= next)
+                            Interlocked.Add(ref _skipped, (long)Math.Floor((started - next) / period) + 1);
+                        Interlocked.Increment(ref _pacingReanchors);
+                        Interlocked.Add(ref _pacingShiftTicks, (long)Math.Ceiling(anchored - next));
+                        next = anchored;
+                    }
+                    postedAt = -1;
+                }
                 if (now < next)
                 {
                     double remainingMs = (next - now) * 1000.0 / Stopwatch.Frequency;
@@ -117,6 +143,8 @@ namespace GameViewer.App
                     Interlocked.Increment(ref _skipped);
                     continue;
                 }
+                postedAt = now;
+                Interlocked.Exchange(ref _dispatchStarted, -1);
                 Interlocked.Exchange(ref _queuedAt, now);
                 try { BeginInvoke(_frameCallback); }
                 catch (InvalidOperationException)
@@ -129,19 +157,28 @@ namespace GameViewer.App
 
         private void DispatchFrame()
         {
-            try { if (!_stopped) RunFrame(Interlocked.Read(ref _queuedAt)); }
+            try
+            {
+                if (!_stopped)
+                {
+                    long start = Stopwatch.GetTimestamp();
+                    Interlocked.Exchange(ref _dispatchStarted, start);
+                    RunFrame(Interlocked.Read(ref _queuedAt), start);
+                }
+            }
             finally
             {
                 Interlocked.Exchange(ref _pending, 0);
-                _frameCompleted.Set();
+                // A BeginInvoke callback may survive shutdown. Dispose joins the
+                // worker and disposes its events on the UI thread.
+                if (!_stopped) _frameCompleted.Set();
             }
         }
 
         private int _ticks;
-        private void RunFrame(long queued)
+        private void RunFrame(long queued, long start)
         {
             if (IsDisposed || _canvas.IsDisposed) return;
-            long start = Stopwatch.GetTimestamp();
             _canvas.Tick();
             long tickEnd = Stopwatch.GetTimestamp();
             bool visible = WindowState != FormWindowState.Minimized && _canvas.Visible && _canvas.IsHandleCreated;
@@ -153,7 +190,9 @@ namespace GameViewer.App
             }
             long end = Stopwatch.GetTimestamp();
             long skipped = Interlocked.Exchange(ref _skipped, 0);
-            if (visible) _metrics.Sample(start, queued, tickEnd, end, skipped);
+            long reanchors = Interlocked.Exchange(ref _pacingReanchors, 0);
+            long shiftTicks = Interlocked.Exchange(ref _pacingShiftTicks, 0);
+            if (visible) _metrics.Sample(start, queued, tickEnd, end, skipped, _targetFps, reanchors, shiftTicks);
             else _metrics.Reset();
             if ((_ticks++ & 31) == 0) Text = BuildTitle();
         }

@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -39,22 +38,41 @@ internal static class ToolProcessRunner
             writer = new StreamWriter(Path.Combine(folder, name), false, new UTF8Encoding(false))
             { AutoFlush = true };
         }
-        catch (IOException) { writer?.Dispose(); writer = null; }
-        catch (UnauthorizedAccessException) { writer?.Dispose(); writer = null; }
-        catch (ArgumentException) { writer?.Dispose(); writer = null; }
+        catch (IOException) { try { writer?.Dispose(); } catch (Exception) { } writer = null; }
+        catch (UnauthorizedAccessException) { try { writer?.Dispose(); } catch (Exception) { } writer = null; }
+        catch (ArgumentException) { try { writer?.Dispose(); } catch (Exception) { } writer = null; }
 
         var logGate = new object();
+        const long maxLogCharacters = 8 * 1024 * 1024;
+        long loggedCharacters = 0;
+        bool bodyLimited = false;
+        void SafeDisposeWriter()
+        {
+            try { writer?.Dispose(); } catch (Exception) { }
+            writer = null;
+        }
         var stopwatch = Stopwatch.StartNew();
-        void Report(string line)
+        void Report(string line, bool terminal = false)
         {
             lock (logGate)
             {
                 if (writer != null)
                 {
-                    try { writer.WriteLine(DateTimeOffset.Now.ToString("O") + " " + line); }
-                    catch (IOException) { writer.Dispose(); writer = null; }
-                    catch (UnauthorizedAccessException) { writer.Dispose(); writer = null; }
-                    catch (ObjectDisposedException) { writer = null; }
+                    try
+                    {
+                        string safe = IncidentAnalysisService.Redact(line);
+                        if (!bodyLimited && loggedCharacters + safe.Length + 48 > maxLogCharacters)
+                        {
+                            writer.WriteLine("[경고] 로그 본문 크기 제한 도달 — 후속 본문은 저장하지 않습니다.");
+                            bodyLimited = true;
+                        }
+                        if (!bodyLimited || terminal)
+                        {
+                            writer.WriteLine(DateTimeOffset.Now.ToString("O") + " " + safe);
+                            loggedCharacters += safe.Length + 48;
+                        }
+                    }
+                    catch (Exception) { SafeDisposeWriter(); }
                 }
             }
             try { onLine(line); }
@@ -62,70 +80,46 @@ internal static class ToolProcessRunner
             catch (InvalidOperationException) { /* UI window closed while output was arriving. */ }
         }
 
-        using var process = new Process { StartInfo = start };
         try
         {
-            if (!process.Start()) throw new InvalidOperationException("프로세스 시작 실패");
+            Report("[START] " + Path.GetFileName(executable));
+            // Persist only non-sensitive, allowlisted execution attributes. Never log full
+            // command lines or arbitrary argument values (which could contain secrets).
+            var argv = new List<string>(start.ArgumentList);
+            string Attribute(string key)
+            {
+                for (int i = 0; i + 1 < argv.Count; i++)
+                    if (argv[i].Equals(key, StringComparison.OrdinalIgnoreCase))
+                        return argv[i + 1];
+                return "";
+            }
+            var script = Path.GetFileName(Attribute("-File"));
+            var configuration = Attribute("-Configuration");
+            if (configuration is not ("Debug" or "Release")) configuration = "Unknown";
+            var role = Attribute("-Role");
+            if (role.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(role, "^[A-Za-z0-9_-]{1,48}$"))
+                role = "Unknown";
+            if (!string.IsNullOrEmpty(script) && System.Text.RegularExpressions.Regex.IsMatch(script, "^[A-Za-z0-9_.-]{1,100}$"))
+                Report("[META] script=" + script + ";config=" + configuration + ";role=" + role);
+            int exitCode = await ProcessExecutionCore.RunAsync(start,
+                (error, line) => Report((error ? "[ERR] " : "") + line), cancellationToken).ConfigureAwait(false);
+            Report("[END] exit=" + exitCode + ", elapsed=" + stopwatch.Elapsed, terminal: true);
+            return exitCode;
         }
-        catch
+        catch (OperationCanceledException)
         {
-            writer?.Dispose();
+            Report("[END] canceled, elapsed=" + stopwatch.Elapsed, terminal: true);
             throw;
         }
-        Report("[START] " + Path.GetFileName(executable));
-        // Persist only non-sensitive, allowlisted execution attributes. Never log full
-        // command lines or arbitrary argument values (which could contain secrets).
-        var argv = new List<string>(start.ArgumentList);
-        string Attribute(string key)
+        catch (Exception ex)
         {
-            for (int i = 0; i + 1 < argv.Count; i++)
-                if (argv[i].Equals(key, StringComparison.OrdinalIgnoreCase))
-                    return argv[i + 1];
-            return "";
-        }
-        var script = Path.GetFileName(Attribute("-File"));
-        var configuration = Attribute("-Configuration");
-        if (configuration is not ("Debug" or "Release")) configuration = "Unknown";
-        var role = Attribute("-Role");
-        if (role.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(role, "^[A-Za-z0-9_-]{1,48}$"))
-            role = "Unknown";
-        if (!string.IsNullOrEmpty(script) && System.Text.RegularExpressions.Regex.IsMatch(script, "^[A-Za-z0-9_.-]{1,100}$"))
-            Report("[META] script=" + script + ";config=" + configuration + ";role=" + role);
-        using var registration = cancellationToken.Register(() =>
-        {
-            try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-            catch (InvalidOperationException) { }
-            catch (Win32Exception) { }
-        });
-        async Task DrainAsync(StreamReader reader, string prefix)
-        {
-            string? line;
-            while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) != null)
-                Report(prefix + line);
-        }
-        var stdout = DrainAsync(process.StandardOutput, "");
-        var stderr = DrainAsync(process.StandardError, "[ERR] ");
-        try
-        {
-            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-            await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            Report("[END] exit=" + process.ExitCode + ", elapsed=" + stopwatch.Elapsed);
-            return process.ExitCode;
-        }
-        catch
-        {
-            try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-            catch (InvalidOperationException) { }
-            catch (Win32Exception) { }
-            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-            await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
-            Report("[END] canceled or failed, elapsed=" + stopwatch.Elapsed);
+            Report("[ERROR] " + IncidentAnalysisService.Redact(ex.Message));
+            Report("[END] failed, elapsed=" + stopwatch.Elapsed, terminal: true);
             throw;
         }
         finally
         {
-            writer?.Dispose();
+            lock (logGate) { SafeDisposeWriter(); }
         }
     }
 }

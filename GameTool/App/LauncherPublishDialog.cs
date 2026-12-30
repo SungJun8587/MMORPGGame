@@ -17,6 +17,7 @@ internal sealed class LauncherPublishDialog : Form
     private readonly Button run = new() { Text = "배포 시작", AutoSize = true };
     private readonly Button cancel = new() { Text = "작업 취소", AutoSize = true, Enabled = false };
     private Process? process;
+    private System.Threading.CancellationTokenSource? versionCancellation;
 
     internal LauncherPublishDialog(string repositoryRoot)
     {
@@ -40,8 +41,8 @@ internal sealed class LauncherPublishDialog : Form
         Add(4, "실행", buttons);
         Controls.Add(log); Controls.Add(fields);
         run.Click += async (_, _) => await PublishAsync();
-        cancel.Click += (_, _) => { try { if (process is { HasExited: false }) process.Kill(entireProcessTree: true); } catch (Exception ex) { Append(ex.Message); } };
-        FormClosing += (_, _) => { if (process is { HasExited: false }) { MessageBox.Show(this, "배포 작업을 취소하거나 완료한 후 창을 닫으세요."); } };
+        cancel.Click += (_, _) => { versionCancellation?.Cancel(); try { if (process is { HasExited: false }) process.Kill(entireProcessTree: true); } catch (Exception ex) { Append(ex.Message); } };
+        FormClosing += (_, e) => { if (!run.Enabled) { e.Cancel = true; MessageBox.Show(this, "배포 작업을 취소하거나 완료한 후 창을 닫으세요."); } };
         Append("출력 폴더는 존재하지 않아야 합니다. 비밀키가 아닌 공개키 PEM만 선택하세요.");
     }
 
@@ -61,7 +62,16 @@ internal sealed class LauncherPublishDialog : Form
         catch { MessageBox.Show(this, "출력 폴더와 공개키 경로를 확인하세요."); return; }
         if (Directory.Exists(dest) || File.Exists(dest) || !Directory.Exists(Path.GetDirectoryName(dest)) || !File.Exists(pem)) { MessageBox.Show(this, "출력 폴더는 새 경로여야 하며, 상위 폴더와 공개키 파일은 존재해야 합니다."); return; }
         if (!Uri.TryCreate(url.Text.Trim(), UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && !(mode.Text == "Development" && uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)) || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0) { MessageBox.Show(this, "패치 URL은 HTTPS여야 합니다. 개발 모드에서는 localhost HTTP도 허용됩니다."); return; }
-        if (MessageBox.Show(this, "클라이언트·런처·업데이터를 Release로 빌드하여 배포하시겠습니까?", "배포 확인", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        var preflight = OperationPreflight.Publish(root, dest, new[] { OperationPreflight.ViewerProject(root),
+            Path.Combine(root, "GameViewer", "Launcher", "GameViewer.Launcher.csproj"),
+            Path.Combine(root, "GameViewer", "Updater", "GameViewer.Updater.csproj") }, script, outside: false, python: true, pem: pem);
+        preflight.ViewerInputs();
+        preflight.RequireFile(Path.Combine(Path.GetDirectoryName(script)!, "Patch", "Verify-LauncherPackage.py"), "런처 패키지 검사 스크립트");
+        preflight.RequireFile(Path.Combine(Path.GetDirectoryName(script)!, "Publish-GameViewer.ps1"), "클라이언트 게시 스크립트");
+        preflight.RequireFile(Path.Combine(Path.GetDirectoryName(script)!, "Start-GameViewerLauncher.bat"), "런처 시작 배치");
+        if (!OperationPreflightDialog.Confirm(this, "클라이언트 런처 배포", $"Release / {mode.Text}\n{dest}", preflight)) return;
+        string versionTarget = "GameViewer Launcher / " + mode.Text;
+        versionCancellation = new System.Threading.CancellationTokenSource();
         run.Enabled = false; cancel.Enabled = true;
         try
         {
@@ -74,8 +84,13 @@ internal sealed class LauncherPublishDialog : Form
             p.Start(); p.BeginOutputReadLine(); p.BeginErrorReadLine();
             await p.WaitForExitAsync();
             Append("종료 코드: " + p.ExitCode);
+            if (p.ExitCode == 0)
+            {
+                Append("버전 SHA-256 기준 기록 중…");
+                Append(await ReleaseVersionStore.RecordSuccessAsync(root, dest, versionTarget, "런처 배포", versionCancellation.Token));
+            }
         }
         catch (Exception ex) { Append("실행 오류: " + ex.Message); }
-        finally { process = null; run.Enabled = true; cancel.Enabled = false; }
+        finally { process = null; versionCancellation?.Dispose(); versionCancellation = null; run.Enabled = true; cancel.Enabled = false; }
     }
 }

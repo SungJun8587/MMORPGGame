@@ -40,7 +40,7 @@ public sealed class JsonConfigReader
     {
         try
         {
-            string text = File.ReadAllText(path);
+            string text = TopologyRuntime.Read(path) ?? File.ReadAllText(path);
             JsonDocument doc = JsonDocument.Parse(text, new JsonDocumentOptions { AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow });
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
             {

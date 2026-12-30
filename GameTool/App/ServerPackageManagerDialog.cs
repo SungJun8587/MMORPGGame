@@ -22,6 +22,8 @@ internal sealed class ServerPackageManagerDialog : Form
     private readonly TextBox log = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false };
     private CancellationTokenSource? running;
     private bool closeRequested;
+    internal bool IsWorkRunning => running != null;
+    internal void RequestCancel() => running?.Cancel();
 
     internal ServerPackageManagerDialog(string repositoryRoot)
     {
@@ -58,7 +60,12 @@ internal sealed class ServerPackageManagerDialog : Form
         string script = Path.Combine(root, "GameTool", "Scripts", "Server", "Deployment", "Publish-GameServer.ps1");
         string verifier = Path.Combine(root, "GameTool", "Scripts", "Client", "Deployment", "Patch", "Verify-ServerPackage.py");
         if (!File.Exists(verifyOnly ? verifier : script)) { MessageBox.Show(this, "배포 또는 검증 스크립트가 없습니다."); return; }
-        if (!verifyOnly && MessageBox.Show(this, $"{roleName} ({rid}) 패키지를 생성하시겠습니까?\n{path}", "생성 확인", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        if (!verifyOnly)
+        {
+            var preflight = OperationPreflight.Publish(root, path, new[] { OperationPreflight.ServerProject(root, roleName) }, script, python: true);
+            preflight.ServerInputs();
+            if (!OperationPreflightDialog.Confirm(this, "서버 패키지", $"{roleName} ({rid}) / Release\n{path}", preflight)) return;
+        }
         running = new CancellationTokenSource(); publish.Enabled = verify.Enabled = false; cancel.Enabled = true; log.Clear();
         try
         {
@@ -71,7 +78,15 @@ internal sealed class ServerPackageManagerDialog : Form
             log.AppendText(result.StandardOutput + Environment.NewLine);
             if (!string.IsNullOrWhiteSpace(result.StandardError)) log.AppendText(result.StandardError + Environment.NewLine);
             log.AppendText($"종료 코드: {result.ExitCode}\r\n");
-            if (result.ExitCode == 0) log.AppendText(verifyOnly ? "패키지 구조 검사 통과\r\n" : "패키지 생성 및 구조 검사 완료\r\n");
+            if (result.ExitCode == 0)
+            {
+                log.AppendText(verifyOnly ? "패키지 구조 검사 통과\r\n" : "패키지 생성 및 구조 검사 완료\r\n");
+                if (!verifyOnly)
+                {
+                    log.AppendText("버전 SHA-256 기준 기록 중…\r\n");
+                    log.AppendText(await ReleaseVersionStore.RecordSuccessAsync(root, path, roleName + " / " + rid, "서버 패키지", running.Token) + Environment.NewLine);
+                }
+            }
             else log.AppendText("실패: 패키지를 배포하지 마세요.\r\n");
         }
         catch (OperationCanceledException) { log.AppendText("취소됨. 임시 출력 폴더가 남아 있는지 확인하세요.\r\n"); }

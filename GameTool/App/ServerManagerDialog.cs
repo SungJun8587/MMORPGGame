@@ -438,9 +438,12 @@ internal sealed partial class ServerManagerDialog : Form
 
     private void UpdateStates()
     {
-        Dictionary<string, List<(int Pid, double Cpu, double MemoryMb)>> observed;
+        processObservations.Clear();
+        Dictionary<string, List<(int Pid, double? Cpu, double MemoryMb)>> observed;
         try { observed = GetObservedProcesses(); }
-        catch (Exception ex) { Log($"프로세스 상태 조회 실패: {ex.Message}"); return; }
+        catch (Exception ex) { Log($"프로세스 상태 조회 실패: {ex.Message}");
+            foreach (DataGridViewRow row in grid.Rows) { row.Cells[3].Value = "프로세스 조회 실패"; row.Cells[5].Value = "-"; row.Cells[6].Value = "-"; }
+            return; }
         foreach (DataGridViewRow row in grid.Rows)
         {
             var key = row.Cells[0].Value?.ToString() ?? "";
@@ -451,17 +454,19 @@ internal sealed partial class ServerManagerDialog : Form
             bool exactMatch = observed.TryGetValue(path, out var metrics) && metrics.Count > 0;
             if (key.StartsWith("Zone ", StringComparison.Ordinal) && metrics != null)
             {
-                metrics = metrics.Where(x => detectedZoneIds.TryGetValue(x.Pid, out var id)
+                metrics = metrics.Where(x => TryGetDetectedZoneId(x.Pid, out var id)
                     && id == (int)zone.Value).ToList();
                 exactMatch = metrics.Count > 0;
             }
             // Unowned candidates are observational only. Never add them to `owned`.
             // In particular, an executable name alone cannot identify a Zone ID.
-            var visibleMetrics = metrics ?? new List<(int Pid, double Cpu, double MemoryMb)>();
+            var visibleMetrics = metrics ?? new List<(int Pid, double? Cpu, double MemoryMb)>();
+            bool queryFailed = false;
             bool candidateFound = false;
+            int[] observedCandidatePids = Array.Empty<int>();
             if (exactMatch)
                 row.Cells[3].Value = key.StartsWith("Zone ", StringComparison.Ordinal)
-                    ? (visibleMetrics.All(x => detectedZoneIds.TryGetValue(x.Pid, out var zid) && zid == (int)zone.Value)
+                    ? (visibleMetrics.All(x => TryGetDetectedZoneId(x.Pid, out var zid) && zid == (int)zone.Value)
                         ? $"실행 중 · Zone {zone.Value} 확인: " : "실행 중 · 경로 일치, Zone ID 확인 필요: ")
                         + string.Join(", ", visibleMetrics.Select(x => x.Pid))
                     : $"실행 중: {string.Join(", ", visibleMetrics.Select(x => x.Pid))}";
@@ -481,20 +486,21 @@ internal sealed partial class ServerManagerDialog : Form
                             {
                                 if (candidate.HasExited) continue;
                                 if (key.StartsWith("Zone ", StringComparison.Ordinal)
-                                    && detectedZoneIds.TryGetValue(candidate.Id, out var detectedId)
+                                    && TryGetDetectedZoneId(candidate.Id, out var detectedId)
                                     && detectedId != (int)zone.Value) continue;
                                 ids.Add(candidate.Id);
                                 // Read-only resource sampling. The process is NOT a managed server.
-                                visibleMetrics.Add((candidate.Id, 0,
+                                visibleMetrics.Add((candidate.Id, null,
                                     candidate.WorkingSet64 / (1024.0 * 1024.0)));
                             }
                             catch (System.ComponentModel.Win32Exception) { }
                             catch (InvalidOperationException) { }
                         }
                         candidateFound = ids.Count > 0;
+                        observedCandidatePids = ids.Distinct().ToArray();
                         row.Cells[3].Value = !candidateFound ? "확인된 프로세스 없음"
                             : key.StartsWith("Zone ", StringComparison.Ordinal)
-                                ? $"ZoneServer 실행 중 · " + (ids.All(id => detectedZoneIds.TryGetValue(id, out var zid) && zid == (int)zone.Value)
+                                ? $"ZoneServer 실행 중 · " + (ids.All(id => TryGetDetectedZoneId(id, out var zid) && zid == (int)zone.Value)
                                     ? $"Zone {zone.Value} 인수 확인 · 경로 미확인: " : "Zone ID/경로 확인 필요: ") + string.Join(", ", ids)
                                 : $"프로세스 실행 중 · 경로 확인 필요: {string.Join(", ", ids)}";
                     }
@@ -502,14 +508,16 @@ internal sealed partial class ServerManagerDialog : Form
                 }
                 catch (System.ComponentModel.Win32Exception)
                 {
-                    row.Cells[3].Value = "프로세스 조회 권한 없음";
+                    queryFailed = true; row.Cells[3].Value = "프로세스 조회 권한 없음";
                 }
                 catch (InvalidOperationException)
                 {
-                    row.Cells[3].Value = "프로세스 조회 실패";
+                    queryFailed = true; row.Cells[3].Value = "프로세스 조회 실패";
                 }
             }
-            bool running = exactMatch || candidateFound;
+            processObservations[key] = new ProcessObservation(
+                exactMatch ? visibleMetrics.Select(x => x.Pid).Distinct().ToArray() : Array.Empty<int>(),
+                observedCandidatePids, queryFailed);
             if (owned.TryGetValue(key, out var ownedProcess) && HasExited(ownedProcess) && previouslyRunning.Contains(key) && !expectedStops.Contains(key))
             {
                 RecordUnexpectedExit(key, ownedProcess);
@@ -520,9 +528,12 @@ internal sealed partial class ServerManagerDialog : Form
             {
                 previouslyRunning.Add(key);
             }
-            if (!running) row.Cells[4].Value = "프로세스 없음";
-            else if (GetHealthPort(key) == 0) row.Cells[4].Value = "포트 미설정";
-            row.Cells[5].Value = exactMatch && visibleMetrics.Count > 0 ? $"{visibleMetrics.Sum(x => x.Cpu):F1}" : candidateFound ? "미측정" : "-";
+            int currentPort = GetHealthPort(key);
+            if (currentPort == 0) row.Cells[4].Value = "포트 미설정";
+            else if (tcpSamples.TryGetValue(key, out var tcp) && tcp.Port == currentPort)
+                row.Cells[4].Value = tcp.State + (DateTime.UtcNow - tcp.CheckedUtc > TimeSpan.FromSeconds(15) ? " (이전 관측)" : "");
+            else row.Cells[4].Value = "미점검";
+            row.Cells[5].Value = exactMatch && visibleMetrics.Count > 0 && visibleMetrics.All(x => x.Cpu.HasValue) ? $"{visibleMetrics.Sum(x => x.Cpu!.Value):F1}" : (exactMatch || candidateFound) ? "미측정" : "-";
             row.Cells[6].Value = visibleMetrics.Count > 0 ? $"{visibleMetrics.Sum(x => x.MemoryMb):F1}" : "-";
         }
     }

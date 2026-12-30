@@ -59,7 +59,7 @@ namespace GameViewer.App.Render
             if (now < _hudProfileNextReport) return;
             double n = Math.Max(1, _hudProfileSamples);
             LandscapeDiagnostics.Write(FormattableString.Invariant(
-                $"UC08CD10 HUD-PROFILE samples={_hudProfileSamples} infoMs={_hudProfileMs[0]/n:F2} miniMapMs={_hudProfileMs[1]/n:F2} combatBarMs={_hudProfileMs[2]/n:F2} topBarMs={_hudProfileMs[3]/n:F2} logEffectsMs={_hudProfileMs[4]/n:F2} overlaysMs={_hudProfileMs[5]/n:F2} topFrameMs={_topBarProfileMs[0]/n:F2} expMs={_topBarProfileMs[1]/n:F2} petMs={_topBarProfileMs[2]/n:F2} coinSpawnMs={_topBarProfileMs[3]/n:F2} walletMs={_topBarProfileMs[4]/n:F2} powerMs={_topBarProfileMs[5]/n:F2} coinDrawMs={_topBarProfileMs[6]/n:F2} bottomHudMs={(_bottomHudProfileMs[0]+_bottomHudProfileMs[1]+_bottomHudProfileMs[2]+_bottomHudProfileMs[3]+_bottomHudProfileMs[4]+_bottomHudProfileMs[5])/n:F2} bottomFrameMs={_bottomHudProfileMs[0]/n:F2} selfBarMs={_bottomHudProfileMs[1]/n:F2} skillBarMs={_bottomHudProfileMs[2]/n:F2} potionsMs={_bottomHudProfileMs[3]/n:F2} autoButtonMs={_bottomHudProfileMs[4]/n:F2} slotDragMs={_bottomHudProfileMs[5]/n:F2} slotRectHits={_slotRectHits} slotRectChanges={_slotRectChanges} keyRectHits={_keyRects.Hits} keyRectBuilds={_keyRects.Builds} miniChipHits={_mini.ChipTextHits} miniChipBuilds={_mini.ChipTextBuilds}"));
+                $"UC08CD10 HUD-PROFILE samples={_hudProfileSamples} infoMs={_hudProfileMs[0]/n:F2} miniMapMs={_hudProfileMs[1]/n:F2} combatBarMs={_hudProfileMs[2]/n:F2} topBarMs={_hudProfileMs[3]/n:F2} logEffectsMs={_hudProfileMs[4]/n:F2} overlaysMs={_hudProfileMs[5]/n:F2} topFrameMs={_topBarProfileMs[0]/n:F2} expMs={_topBarProfileMs[1]/n:F2} petMs={_topBarProfileMs[2]/n:F2} coinSpawnMs={_topBarProfileMs[3]/n:F2} walletMs={_topBarProfileMs[4]/n:F2} powerMs={_topBarProfileMs[5]/n:F2} coinDrawMs={_topBarProfileMs[6]/n:F2} bottomHudMs={(_bottomHudProfileMs[0]+_bottomHudProfileMs[1]+_bottomHudProfileMs[2]+_bottomHudProfileMs[3]+_bottomHudProfileMs[4]+_bottomHudProfileMs[5])/n:F2} bottomFrameMs={_bottomHudProfileMs[0]/n:F2} selfBarMs={_bottomHudProfileMs[1]/n:F2} skillBarMs={_bottomHudProfileMs[2]/n:F2} potionsMs={_bottomHudProfileMs[3]/n:F2} autoButtonMs={_bottomHudProfileMs[4]/n:F2} slotDragMs={_bottomHudProfileMs[5]/n:F2} slotRectHits={_slotRectHits} slotRectChanges={_slotRectChanges} keyRectHits={_keyRects.Hits} keyRectBuilds={_keyRects.Builds} miniChipHits={_mini.ChipTextHits} miniChipBuilds={_mini.ChipTextBuilds} rp118MiniChromeHits={_mini.ChromeHits} rp118MiniChromeBuilds={_mini.ChromeBuilds} rp118DecorBuilds={HudFrame.DecorationBuilds} rp118DecorPixelsSaved={HudFrame.DecorationPixelsSaved}"));
             Array.Clear(_hudProfileMs, 0, _hudProfileMs.Length);
             Array.Clear(_topBarProfileMs, 0, _topBarProfileMs.Length);
             Array.Clear(_bottomHudProfileMs, 0, _bottomHudProfileMs.Length);
@@ -1502,8 +1502,6 @@ namespace GameViewer.App.Render
         private void DrawPotions(IGfx g, ViewerSession s, ViewState v, long now)
         {
             DrawCapsule(g, s, v, now);
-            int count = s.MySkills.Count, n = Math.Min(MaxSkillSlots, count);
-            RectangleF last = SkillSlotRect(v, count, n);
             const long PopMs = 380;
             for (int k = 0; k < 2; ++k)
             {
@@ -1728,6 +1726,8 @@ namespace GameViewer.App.Render
             _slotCache.Clear();
             _dock?.Dispose(); _dock = null;
             _mini.Dispose();
+            HudFrame.ReleaseGeneratedCaches();
+            HudTopFrame.ReleaseGeneratedCaches();
         }
 
         /// <summary>스킬 칸의 바뀌지 않는 층(배경 그라데이션, 아이콘, 이름 띠, 이름, 사거리 글자, 쿨다운 어둡게/사거리 밖 붉게)을 그린 비트맵.

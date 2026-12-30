@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 # Support both GameTool callers passing -RepositoryRoot and legacy BAT callers.
 if ([string]::IsNullOrWhiteSpace($RepositoryRoot)) {
-    $RepositoryRoot = Join-Path $PSScriptRoot '../../../../..'
+    $RepositoryRoot = Join-Path $PSScriptRoot '../../../..'
 }
 $root = [IO.Path]::GetFullPath($RepositoryRoot)
 if (!(Test-Path -LiteralPath $root -PathType Container)) { throw "Missing repository: $root" }

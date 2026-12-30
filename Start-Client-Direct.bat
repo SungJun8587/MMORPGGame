@@ -1,16 +1,22 @@
 @echo off
-setlocal
-cd /d "%~dp0" || exit /b 1
-if not exist "GameViewer\Bin\Release\GameViewer.App.exe" (
- echo [ERROR] Build the client first.
- pause
- exit /b 1
+setlocal DisableDelayedExpansion
+for %%I in ("%~dp0.") do set "ROOT=%%~fI"
+cd /d "%ROOT%" || exit /b 1
+if exist "%ROOT%\GameServer\Runtime\TopologyStack\active.json" (
+    echo [ERROR] Direct mode is not valid against the managed topology. Use a separate development server.
+    exit /b 1
 )
-echo [INFO] Direct mode requires a separate development server allowing unauthenticated access.
-start "GameViewer Direct" /D "%CD%\GameViewer\Bin\Release" "%CD%\GameViewer\Bin\Release\GameViewer.App.exe" --config "%~dp0GameViewer\GameViewer.Direct.json"
-set "RC=%ERRORLEVEL%"
-if not "%RC%"=="0" (
- echo [ERROR] Operation failed: %RC%
- pause
+set "EXE=%ROOT%\GameViewer\Bin\Release\GameViewer.App.exe"
+set "CONFIG=%ROOT%\GameViewer\Config\GameViewer.Direct.json"
+if not exist "%CONFIG%" set "CONFIG=%ROOT%\GameViewer\GameViewer.Direct.json"
+if not exist "%EXE%" (
+    echo [ERROR] Build the client first.
+    exit /b 1
 )
-exit /b %RC%
+if not exist "%CONFIG%" (
+    echo [ERROR] Direct configuration not found.
+    exit /b 1
+)
+echo [INFO] Direct mode requires a separate unauthenticated development server.
+start "GameViewer Direct" /D "%ROOT%\GameViewer\Bin\Release" "%EXE%" --config "%CONFIG%"
+exit /b %ERRORLEVEL%

@@ -58,6 +58,9 @@ namespace GameViewer.App.Forest
             public Bitmap Bmp; public bool Hurt; public int Enhance, WeaponTier; public bool Pbr; public bool Dead; public long DeathStamp; public long AttackStamp, CastStamp, HitStamp; public bool Casting, Walking; public bool IdleLod;
             public bool Running; public uint AttackSequence;
             public bool SynchronousPose; public float RenderedYaw, RenderedGain;
+            // RP115: direct owner-to-slot link, no per-owner linear scan.
+            public AsyncSlot PendingReadback;
+            public long AsyncLastExpiry = long.MinValue, AsyncCooldownStart = long.MinValue;
             public long WeaponStamp = long.MinValue; public uint WeaponSequence; public PointF WeaponA, WeaponB;
         }
 
@@ -265,6 +268,7 @@ namespace GameViewer.App.Forest
                 bool pendingCompatible = ((idleMonster && allowIdleLod) || idleRemoteHero) && it.RenderedYaw == it.Yaw &&
                     it.RenderedGain == (e.IsMonster ? 1f : HeroGain) && !lodExit && !actionChanged && it.Dead == e.Dead && it.DeathStamp == e.DeadAtMs && it.Enhance == weaponEnhance && it.WeaponTier == weaponTier && it.Pbr == PbrEnabled && it.Hurt == hurt && it.Bmp != null && it.Bmp.Width == cell;
                 if (PollAsync(it, cell, pendingCompatible, now, pendingMaxAge)) return it.Bmp;
+                bool asyncCooldown = AsyncCooldownActive(it, now);
                 bool fresh = !lodExit && !actionChanged && it.Dead == e.Dead && it.DeathStamp == e.DeadAtMs && it.Enhance == weaponEnhance && it.WeaponTier == weaponTier && it.Pbr == PbrEnabled && it.Bmp != null && it.Bmp.Width == cell && now >= it.Stamp && (settled || now - it.Stamp < refreshMs) && hurt == it.Hurt;
                 if (fresh) { ++CacheHits; if (idleLod) ++IdleLodCacheHits; return it.Bmp; }
                 // Do not defer a changed material or hit state; ordinary animation may reuse its cache.
@@ -289,7 +293,7 @@ namespace GameViewer.App.Forest
                 if (e.IsMonster && !visualChanged && (_frameGlMs > BudgetMs || _budget <= 0) && it.Bmp != null && it.Bmp.Width == cell && now >= it.Stamp && now - it.Stamp < 250)
                 { ++BudgetDeferrals; return it.Bmp; }      // 이번 프레임은 이미 많이 그렸다: 지난 그림을 쓴다
                 // RQ03B: reuse only a compatible, recent idle pose under PBO pressure.
-                if ((idleMonster || idleRemoteHero) &&
+                if (!asyncCooldown && (idleMonster || idleRemoteHero) &&
                     GameViewer.Core.Logic.RenderWorkPolicy.DeferCompatibleIdle(pendingCompatible,
                         GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableAsyncMonsterReadback, now, it.Stamp, pendingMaxAge) &&
                     DeferIdleReadback(cell))
@@ -313,8 +317,12 @@ namespace GameViewer.App.Forest
 
                 if (it.Bmp != null && it.Bmp.Width != cell) { Release(it.Bmp); it.Bmp = null; }
                 if (tryDirect == null && it.Bmp == null) it.Bmp = Take(cell);
-                _asyncOwner = pendingCompatible && now >= it.Stamp && now - it.Stamp < pendingMaxAge ? it : null;
+                bool asyncCandidate = pendingCompatible && now >= it.Stamp && now - it.Stamp < pendingMaxAge;
+                if (asyncCandidate && asyncCooldown && GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableAsyncMonsterReadback)
+                    ++AsyncCooldownBypasses;
+                _asyncOwner = asyncCandidate && !asyncCooldown ? it : null;
                 _asyncStamp = now;
+                _asyncMaximumAge = pendingMaxAge;
                 _asyncSubmitted = false;
                 bool direct;
                 try { direct = RenderTo(gm, it.Yaw, hurt, e.IsMonster ? 1f : HeroGain, !e.IsMonster, cell, it.Bmp, weaponEnhance, weaponTier, tryDirect, it.Bmp == null ? () => it.Bmp = Take(cell) : null); }
@@ -593,13 +601,48 @@ namespace GameViewer.App.Forest
                 && gm.M.Textures[index] != null && gm.Tex[index] != 0;
         }
 
-        private static void BindMap(GpuModel gm, int index, uint unit, int sampler, int present)
+        private static void BindMap(GpuModel gm, int index, uint unit, int sampler, int present, ref uint bound, ref int knownUnits)
         {
             bool valid = HasMap(gm, index);
-            Gl.ActiveTexture(Gl.TEXTURE0 + unit);
-            Gl.BindTexture(Gl.TEXTURE_2D, valid ? gm.Tex[index] : 0u);
+            uint texture = valid ? gm.Tex[index] : 0u;
+            int unitBit = 1 << (int)unit;
+            if ((knownUnits & unitBit) == 0 || bound != texture)
+            {
+                Gl.ActiveTexture(Gl.TEXTURE0 + unit);
+                Gl.BindTexture(Gl.TEXTURE_2D, texture);
+                bound = texture;
+                knownUnits |= unitBit;
+            }
+            else ++ActorAuxTextureBindsAvoided;
             Gl.Uniform1i(sampler, (int)unit);
             Gl.Uniform1i(present, valid ? 1 : 0);
+        }
+
+        // Both model painters own this private 1024-square FBO. Only the drawn
+        // cell is ever resolved, copied, read back, or sampled by the actor shader.
+        // Limit clears to small cells; large cells retain the full fast-clear path.
+        public static long ActorCellClears { get; private set; }
+        public static long ActorFullClears { get; private set; }
+        public static long ActorClearPixelsExcluded { get; private set; }
+        public static long ActorAuxTextureBindsAvoided { get; private set; }
+        private static void ClearActorCell(int cell)
+        {
+            const uint mask = Gl.COLOR_BUFFER_BIT | Gl.DEPTH_BUFFER_BIT;
+            if (cell > 0 && cell <= MaxCell / 2)
+            {
+                Gl.Scissor(0, 0, cell, cell);
+                Gl.Enable(Gl.SCISSOR_TEST);
+                try { Gl.Clear(mask); }
+                finally { Gl.Disable(Gl.SCISSOR_TEST); }
+                ++ActorCellClears;
+                ActorClearPixelsExcluded += (long)MaxCell * MaxCell - (long)cell * cell;
+            }
+            else
+            {
+                Gl.Disable(Gl.SCISSOR_TEST);
+                Gl.Clear(mask);
+                ++ActorFullClears;
+            }
         }
 
         public static long DirectActorComposites { get; private set; }
@@ -619,7 +662,7 @@ namespace GameViewer.App.Forest
             Gl.Enable(Gl.DEPTH_TEST); Gl.DepthFunc(Gl.LESS);
             Gl.Enable(Gl.CULL_FACE); Gl.CullFace(Gl.BACK); Gl.FrontFace(Gl.CCW);
             Gl.Disable(Gl.BLEND);
-            Gl.Clear(Gl.COLOR_BUFFER_BIT | Gl.DEPTH_BUFFER_BIT);
+            ClearActorCell(cell);
 
             MonsterCamera.Build(yaw, gm.Hm, _mvp, _rot);
             Gl.UseProgram(_prog);
@@ -632,6 +675,11 @@ namespace GameViewer.App.Forest
             uint? boundBaseTexture = null;
             bool cullEnabled = true;
             int previousMaterial = int.MinValue;
+            // Only trust bindings established in this actor draw. No cross-context
+            // state cache; first use always binds, even if the map is missing.
+            Span<uint> boundAux = stackalloc uint[4];
+            int knownAuxUnits = 0;
+            bool usedPbrMaps = false;
             for (int i = 0; i < parts.Length; ++i)             // 프리미티브마다 텍스처가 다를 수 있다(몸/무기)
             {
                 var mat = parts[i].Material >= 0 && parts[i].Material < gm.M.Materials.Length ? gm.M.Materials[parts[i].Material] : null;
@@ -649,19 +697,20 @@ namespace GameViewer.App.Forest
                     Gl.Uniform1f(_weaponTier, usePbr && hero && weapon ? weaponTier : 0f);
                     if (usePbr)
                     {
+                        usedPbrMaps = true;
                         Gl.Uniform4f(_base, mat.BaseColor[0], mat.BaseColor[1], mat.BaseColor[2], mat.BaseColor[3]);
                         Gl.Uniform1i(_hasBase, HasMap(gm, mat.BaseTexture) ? 1 : 0);
-                        BindMap(gm, mat.NormalTexture, 1, _normalMap, _hasNormal);
-                        BindMap(gm, mat.MetallicRoughnessTexture, 2, _mrMap, _hasMr);
-                        BindMap(gm, mat.OcclusionTexture, 3, _aoMap, _hasAo);
-                        BindMap(gm, mat.EmissiveTexture, 4, _emissiveMap, _hasEmissive);
+                        BindMap(gm, mat.NormalTexture, 1, _normalMap, _hasNormal, ref boundAux[0], ref knownAuxUnits);
+                        BindMap(gm, mat.MetallicRoughnessTexture, 2, _mrMap, _hasMr, ref boundAux[1], ref knownAuxUnits);
+                        BindMap(gm, mat.OcclusionTexture, 3, _aoMap, _hasAo, ref boundAux[2], ref knownAuxUnits);
+                        BindMap(gm, mat.EmissiveTexture, 4, _emissiveMap, _hasEmissive, ref boundAux[3], ref knownAuxUnits);
                         Gl.Uniform1f(_normalScale, mat.NormalScale);
                         Gl.Uniform1f(_aoStrength, mat.OcclusionStrength);
                         Gl.ActiveTexture(Gl.TEXTURE0);
                         Gl.Uniform1f(_metal, mat.Metallic); Gl.Uniform1f(_rough, mat.Roughness);
                         Gl.Uniform3f(_emissive, mat.Emissive[0], mat.Emissive[1], mat.Emissive[2]);
                         Gl.Uniform1f(_cutoff, mat.AlphaMode == "MASK" ? mat.AlphaCutoff : -1f);
-                        }
+                    }
                     previousMaterial = materialKey;
                 }
                 bool wantCull = !usePbr || !mat.DoubleSided;
@@ -678,8 +727,8 @@ namespace GameViewer.App.Forest
                 }
                 Gl.DrawElements(Gl.TRIANGLES, parts[i].IndexCount, Gl.UNSIGNED_INT, (IntPtr)(parts[i].IndexStart * 4));
             }
-            Gl.Enable(Gl.CULL_FACE);
-            if (PbrEnabled)
+            if (!cullEnabled) Gl.Enable(Gl.CULL_FACE);
+            if (usedPbrMaps)
             {
                 for (uint unit = 1; unit <= 4; unit++)
                 {
@@ -711,8 +760,9 @@ namespace GameViewer.App.Forest
             Gl.PixelStorei(Gl.PACK_ALIGNMENT, 1);
             long readStart = System.Diagnostics.Stopwatch.GetTimestamp();
             ResolveMilliseconds += (readStart - resolveStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-            if (_asyncOwner != null && SubmitAsync(_asyncOwner, cell, _asyncStamp))
+            if (_asyncOwner != null && SubmitAsync(_asyncOwner, cell, _asyncStamp, _asyncMaximumAge))
             {
+                AsyncSubmitMilliseconds += (System.Diagnostics.Stopwatch.GetTimestamp() - readStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 _asyncSubmitted = true;
                 ReadbackBytes += (long)cell * cell * 4;
                 _frameReadbackBytes += (long)cell * cell * 4;
@@ -952,6 +1002,7 @@ namespace GameViewer.App.Forest
             _directSnapshot = 0; _directActorQuarantined = false;
             _msFbo = _resFbo = _msColor = _msDepth = _resDepth = _resTex = _prog = 0;
             if (_ctx != null) { try { _ctx.Dispose(); } catch (Exception) { } _ctx = null; }
+            ResetAsyncStateAfterContextLoss();
         }
 
         private static void Log(string text)

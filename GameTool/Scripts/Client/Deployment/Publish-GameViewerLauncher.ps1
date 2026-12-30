@@ -6,6 +6,9 @@
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../../../..')).Path
+# One launcher BAT source for both source checkout and distribution.
+$launcherBat = Join-Path $root 'Start-Client-Launcher.bat'
+if (!(Test-Path -LiteralPath $launcherBat -PathType Leaf)) { throw 'Missing root Start-Client-Launcher.bat.' }
 $dest = [IO.Path]::GetFullPath($Output)
 if (Test-Path -LiteralPath $dest) { throw 'Output must not exist.' }
 $uri = [Uri]$PatchUrl
@@ -43,8 +46,14 @@ try {
     if ($LASTEXITCODE -ne 0 -or ($info -join "`n") -notmatch 'Public-Key: \((\d+) bit\)' -or [int]$Matches[1] -lt 2048) { throw 'RSA key must be at least 2048 bits.' }
     $settings = @{schemaVersion=1; patchUrl=$uri.AbsoluteUri; publicKey='Security/patch-public.pem'} | ConvertTo-Json
     [IO.File]::WriteAllText((Join-Path $game 'LauncherSettings.json'), $settings, (New-Object System.Text.UTF8Encoding($false)))
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Start-GameViewerLauncher.bat') -Destination $game
-    foreach ($name in @('GameViewer.App.exe','GameViewer.Launcher.exe','Updater/GameViewer.Updater.exe','Security/patch-public.pem','LauncherSettings.json')) {
+    $launcherBatOutput = Join-Path $game 'Start-Client-Launcher.bat'
+    if (Test-Path -LiteralPath $launcherBatOutput) { throw 'Launcher BAT publish collision.' }
+    if (Test-Path -LiteralPath (Join-Path $game 'Start-GameViewerLauncher.bat')) { throw 'Unexpected legacy launcher BAT in package.' }
+    Copy-Item -LiteralPath $launcherBat -Destination $launcherBatOutput
+    if ((Get-FileHash -LiteralPath $launcherBatOutput -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $launcherBat -Algorithm SHA256).Hash) {
+        throw 'Launcher BAT copy checksum mismatch.'
+    }
+    foreach ($name in @('GameViewer.App.exe','GameViewer.Launcher.exe','Updater/GameViewer.Updater.exe','Security/patch-public.pem','LauncherSettings.json','Start-Client-Launcher.bat')) {
         if (!(Test-Path -LiteralPath (Join-Path $game $name) -PathType Leaf)) { throw "Missing: $name" }
     }
     & python (Join-Path $root 'GameTool/Scripts/Client/Deployment/Patch/Verify-LauncherPackage.py') $game

@@ -9,6 +9,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <DefineConstants Condition="'$(SkipMySql)' != 'true'">$(DefineConstants);USE_MYSQL</DefineConstants>
+    <DefineConstants>$(DefineConstants);CONFIG_TOPOLOGY</DefineConstants>
     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
   </PropertyGroup>
 

@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 # Script is stored under GameTool/Scripts/Server; resolve repository root.
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '../../../..')).Path
 $root = Join-Path $repositoryRoot 'GameServer'
+if (Test-Path -LiteralPath (Join-Path $root 'Runtime/TopologyStack/active.json')) { throw 'Topology stack active or recovery pending. Use Stop-TopologyStack; do not start legacy stack.' }
 Set-Location $root
 $started = New-Object 'System.Collections.Generic.List[object]'
 $settings = @{ Mode='ErrorOnly'; Directory='Logs/AccountStack'; ShowWarnings=$true; ShowServerOutput=$false; BufferLinesPerServer=500; RetentionDays=7 }

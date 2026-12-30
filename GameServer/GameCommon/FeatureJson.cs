@@ -21,8 +21,12 @@ internal static class FeatureJson
     private static JsonElement Load(string file)
     {
         string path = ResolveFeaturePath(file);
-        if (!File.Exists(path)) return default;
-        using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        string? configured = null;
+#if CONFIG_TOPOLOGY
+        configured = global::Game.ZoneCommon.TopologyRuntime.Read(file);
+#endif
+        if (configured == null && !File.Exists(path)) return default;
+        using var doc = JsonDocument.Parse(configured ?? File.ReadAllText(path));
         if (doc.RootElement.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException(file + ": expected JSON object");
         return doc.RootElement.Clone();

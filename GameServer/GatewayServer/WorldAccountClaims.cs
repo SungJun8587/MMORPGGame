@@ -27,6 +27,7 @@ internal sealed class WorldAccountClaims
 
     public async Task<bool> TryClaimAsync(ulong accountId, Guid owner)
     {
+        if (accountId == 0 || owner == Guid.Empty) return false;
         if (_redis != null && !await _redis.TryAcquireAsync(accountId, owner).ConfigureAwait(false)) return false;
         if (_acquisitionRegistry != null && _acquisitionProducer != null)
         {
@@ -55,16 +56,30 @@ internal sealed class WorldAccountClaims
                 if (definiteFailure && _redis != null) await _redis.ReleaseAsync(owner).ConfigureAwait(false);
             }
         }
-        bool claimed = false;
-        try { return claimed = await TryClaimDurableAsync(accountId, owner).ConfigureAwait(false); }
-        finally { if (!claimed && _redis != null) await _redis.ReleaseAsync(owner).ConfigureAwait(false); }
+        bool definiteRejection = false;
+        try
+        {
+            bool claimed = await TryClaimDurableAsync(accountId, owner).ConfigureAwait(false);
+            definiteRejection = !claimed;
+            return claimed;
+        }
+        catch (Exception ex)
+        {
+            // SQL may have committed despite a lost reply. Keep any Redis supervisor;
+            // neither a timeout nor a failed response authorizes release.
+            LogManager.Error("[WorldAccountClaims] durable acquisition uncertain; offline review required: {0}", ex.GetType().Name);
+            return false;
+        }
+        finally { if (definiteRejection && _redis != null) await _redis.ReleaseAsync(owner).ConfigureAwait(false); }
     }
 
     public async Task<bool> ReleaseAsync(ulong accountId, Guid owner)
     {
         // An uncertain SQL outcome is not permission to relinquish the Redis lease.
         if (!await ReleaseDurableAsync(accountId, owner).ConfigureAwait(false)) return false;
-        await ReleaseRedisAfterSqlAsync(owner).ConfigureAwait(false);
+        if (_redis == null) return true;
+        if (!await _redis.VerifyReleaseAsync(accountId, owner).ConfigureAwait(false)) return false;
+        _redis.RetireVerifiedRelease(owner);
         return true;
     }
 

@@ -263,10 +263,60 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
             return false;
         }
 
+#if USE_MYSQL
+        if (TopologyRuntime.ManagedDatabaseNamesEnabled &&
+            (string.IsNullOrWhiteSpace(options.MySqlConnectionString) || options.PlayerStore != null))
+        {
+            LogManager.Error("[ProvisioningFence] managed game DB is mandatory.");
+            return false;
+        }
+        if (!string.IsNullOrWhiteSpace(options.MySqlConnectionString))
+        {
+            try
+            {
+                bool managed = Game.Persistence.MySql.MySqlProvisioningFence.VerifyAsync(options.MySqlConnectionString,
+                    "game", CancellationToken.None, TopologyRuntime.ManagedDatabaseNamesEnabled).GetAwaiter().GetResult();
+                if (TopologyRuntime.ManagedDatabaseNamesEnabled && !managed)
+                    throw new InvalidOperationException("CFG24 requires a provisioned managed game DB.");
+                if (managed && (!TopologyRuntime.SplitAccountEnabled || !string.IsNullOrEmpty(options.SchemaDir)))
+                    throw new InvalidOperationException("Managed game DB requires split topology and external migrations.");
+            }
+            catch (Exception ex)
+            {
+                LogManager.Error("[ProvisioningFence] startup denied: {0}", ex.GetType().Name);
+                return false;
+            }
+        }
+#else
+        if (TopologyRuntime.ManagedDatabaseNamesEnabled)
+        {
+            LogManager.Error("[ProvisioningFence] MySQL build required.");
+            return false;
+        }
+#endif
         // Claim before opening persistence: journal replay can write player state.
         if (!RedisGatewayStartupGuard.TryStart(out _redisStartupGuard))
             return false;
-        if ((options.ProductionMode || _recoveryIntegrationMode) && !GatewayStartupGuard.TryClaim(options.MySqlConnectionString))
+        if ((options.ProductionMode || _recoveryIntegrationMode || TopologyRuntime.SplitAccountEnabled) && !GatewayStartupGuard.TryClaim(options.MySqlConnectionString))
+        {
+            _redisStartupGuard?.Dispose();
+            _redisStartupGuard = null;
+            return false;
+        }
+
+        // Split development must retain the existing durable world fence. No channel fence
+        // replaces it until channel-attributed recovery evidence is implemented.
+        if (TopologyRuntime.SplitAccountEnabled &&
+            (_redisStartupGuard == null || !StartupRecoveryGuard.TryVerify(options.MySqlConnectionString, requireCompletedRecovery: true) ||
+             !GatewayChannelStartupGuard.TryVerifyNone(options.MySqlConnectionString)))
+        {
+            _redisStartupGuard?.Dispose();
+            _redisStartupGuard = null;
+            return false;
+        }
+
+        if (TopologyRuntime.GroupClaimDiagnosticEnabled &&
+            (TopologyRuntime.Scope == null || !GatewayChannelStartupGuard.TryClaim(options.MySqlConnectionString, TopologyRuntime.Scope)))
         {
             _redisStartupGuard?.Dispose();
             _redisStartupGuard = null;
@@ -398,13 +448,14 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
             while (true)
             {
                 CheckTravel();
-                RetryAccountReleases();
+                RetryAccountReleases(duringShutdown: true);
                 if (_distributedAdmission) RetryAdmissionLeaves();
                 int pending;
                 lock (_travelLock) pending = _savePending.Count;
                 if (pending == 0 && _clients.IsEmpty && _enterAttempts.IsEmpty && Volatile.Read(ref _disconnectingClients) == 0 && Volatile.Read(ref _ownedSaveCompletions) == 0 &&
                     Volatile.Read(ref _unifiedRecoveryRunning) == 0 && Volatile.Read(ref _accountReleaseRunning) == 0 &&
-                    _pendingAccountReleases.IsEmpty && _earlyUnifiedRestores.IsEmpty && _unifiedRecovery.IsEmpty &&
+                    Volatile.Read(ref _accountClaimInFlight) == 0 &&
+                    _pendingAccountReleases.IsEmpty && !HasUnretiredAccountClaims() && _earlyUnifiedRestores.IsEmpty && _unifiedRecovery.IsEmpty &&
                     Volatile.Read(ref _admissionRecoveryInFlight) == 0) break;
                 if (_store.IsFaulted || Environment.TickCount64 >= drainDeadline)
                 {
@@ -426,6 +477,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
         _remoteAccount = null;
         _accounts = null;
         _accountStore = null;
+        _groupCharacterStore = null;
 
         // 마지막으로: 연결을 닫으면서 존이 보낸 퇴장 상태까지 DB 로 내려 쓴 뒤 저장소를 닫는다.
         WriteBehindPlayerStore? store = _store;
@@ -469,13 +521,14 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
             lock (_travelLock) _finalSources.Clear();
         }
         lock (_travelLock) incomplete |= _savePending.Count != 0;
-        incomplete |= !_pendingAccountReleases.IsEmpty || !_earlyUnifiedRestores.IsEmpty || !_unifiedRecovery.IsEmpty ||
+        incomplete |= HasUnretiredAccountClaims() || !_pendingAccountReleases.IsEmpty || !_earlyUnifiedRestores.IsEmpty || !_unifiedRecovery.IsEmpty ||
             !_clients.IsEmpty || !_enterAttempts.IsEmpty || Volatile.Read(ref _disconnectingClients) != 0 ||
             Volatile.Read(ref _ownedSaveCompletions) != 0 || Volatile.Read(ref _accountReleaseRunning) != 0 ||
+            Volatile.Read(ref _accountClaimInFlight) != 0 ||
             Volatile.Read(ref _unifiedRecoveryRunning) != 0 || Volatile.Read(ref _admissionRecoveryInFlight) != 0;
         // Read-only, conservative single-world inventory while the startup guard is held.
         // This is not a Redis fence or a proof that every final snapshot was received.
-        if (_options.ProductionMode && !StartupRecoveryGuard.TryVerify(_options.MySqlConnectionString, requireCompletedRecovery: true))
+        if ((_options.ProductionMode || TopologyRuntime.SplitAccountEnabled) && !StartupRecoveryGuard.TryVerify(_options.MySqlConnectionString, requireCompletedRecovery: true))
             incomplete = true;
         _redisStartupGuard?.Dispose();
         _redisStartupGuard = null;
@@ -505,7 +558,13 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
                         int applied = Core.Data.MigrationRunner.MigrateAsync(gameDb, scripts, CancellationToken.None).GetAwaiter().GetResult();
                         LogManager.Info("[GatewayServerMain] schema migration done. applied={0}", applied);
                     }
-                    if (options.RequireAccountAuth)
+                    if (options.RequireAccountAuth && TopologyRuntime.SplitAccountEnabled)
+                    {
+                        var groupCharacters = new Game.Persistence.MySql.MySqlCharacterStore(gameDb, options.ExperimentalOwnershipTransfer);
+                        groupCharacters.VerifySchemaAsync(CancellationToken.None).GetAwaiter().GetResult();
+                        _groupCharacterStore = groupCharacters;
+                    }
+                    else if (options.RequireAccountAuth)
                         _accountStore = new Game.Persistence.MySql.MySqlAccountStore(gameDb, false, options.ExperimentalOwnershipTransfer);      // 연결 풀은 플레이어 저장소와 나눠 쓴다(닫는 것도 그쪽)
                     inner = new Game.Persistence.MySql.MySqlPlayerStore(gameDb, true);
                 }
@@ -809,6 +868,12 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
     {
         if (!GwEnterZoneReq.TryRead(packet, out GwEnterZoneReq req))
             return false;
+
+        if (TopologyRuntime.GroupClaimDiagnosticEnabled)
+        {
+            SendEnterZoneRes(client, GatewayResult.ZoneError, ZoneIds.ToInternal(req.ZoneId), 0.0f, 0.0f);
+            return true;
+        }
 
         uint zoneId = ZoneIds.ToInternal(req.ZoneId);     // 와이어 0 번(시험장)은 내부 값으로 바꿔 쓴다
         uint heroId = client.CharHeroId != 0 ? client.CharHeroId : req.HeroId;       // 계정 캐릭터는 만들 때 정한 영웅으로 입장한다(요청 값은 무시). 유효성은 존 서버가 영웅 데이터로 판정한다

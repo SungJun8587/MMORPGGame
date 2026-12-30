@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace Game.Tool;
@@ -11,7 +12,8 @@ internal sealed class DiagnosticCenterDialog : Form
     internal sealed record TaskEntry(string Title, Func<Form> CreateView, bool RequiresGameData);
     private readonly Dictionary<TaskEntry, Form> opened = new();
     private readonly Func<bool> hasGameData;
-    private readonly TabControl categories = new() { Dock = DockStyle.Fill, DrawMode = TabDrawMode.OwnerDrawFixed, SizeMode = TabSizeMode.Fixed, ItemSize = new Size(184, 34) };
+    private bool closing;
+    private readonly TabControl categories = new() { Dock = DockStyle.Fill, DrawMode = TabDrawMode.OwnerDrawFixed, ShowToolTips = true, SizeMode = TabSizeMode.Fixed, ItemSize = new Size(184, 34) };
 
     internal DiagnosticCenterDialog(IReadOnlyList<TaskEntry> tasks, Func<bool> hasGameData)
     {
@@ -32,7 +34,7 @@ internal sealed class DiagnosticCenterDialog : Form
         foreach (var task in tasks)
         {
             var category = IsSystemTask(task.Title) ? system : world;
-            var tab = new TabPage(task.Title) { BackColor = Color.White };
+            var tab = new TabPage(task.Title) { ToolTipText = task.Title, BackColor = Color.White };
             tab.Tag = task;
             category.TabPages.Add(tab);
             tab.Enter += (_, _) => OpenTask(task, tab);
@@ -43,19 +45,37 @@ internal sealed class DiagnosticCenterDialog : Form
         Shown += (_, _) => ActivateCurrent();
         FormClosing += (_, e) =>
         {
-            foreach (var form in opened.Values)
+            closing = true;
+            try
             {
-                if (form.IsDisposed) continue;
-                form.Close();
-                if (!form.IsDisposed && form.Visible) { e.Cancel = true; return; }
+                // A hidden embedded form can still be busy. Visibility is not a close result.
+                foreach (var item in opened.ToArray())
+                {
+                    if (!item.Value.IsDisposed) item.Value.Close();
+                    if (!item.Value.IsDisposed)
+                    {
+                        e.Cancel = true;
+                        break;
+                    }
+                    opened.Remove(item.Key);
+                }
+            }
+            finally
+            {
+                if (e.Cancel)
+                {
+                    closing = false;
+                    if (IsHandleCreated && !IsDisposed)
+                        BeginInvoke(new Action(() => { if (!IsDisposed && !closing) ActivateCurrent(); }));
+                }
             }
         };
     }
 
     private TabControl AddCategory(string title)
     {
-        var page = new TabPage(title) { BackColor = Color.White };
-        var inner = new TabControl { Dock = DockStyle.Fill, Multiline = true, DrawMode = TabDrawMode.OwnerDrawFixed, ItemSize = new Size(174, 32), SizeMode = TabSizeMode.Fixed };
+        var page = new TabPage(title) { ToolTipText = title, BackColor = Color.White };
+        var inner = new TabControl { Dock = DockStyle.Fill, Multiline = true, DrawMode = TabDrawMode.OwnerDrawFixed, ShowToolTips = true, ItemSize = new Size(174, 32), SizeMode = TabSizeMode.Fixed };
         inner.DrawItem += (_, e) => DrawTab(inner, e);
         inner.SelectedIndexChanged += (_, _) => Activate(inner);
         page.Controls.Add(inner);
@@ -63,22 +83,7 @@ internal sealed class DiagnosticCenterDialog : Form
         return inner;
     }
 
-    private static void DrawTab(TabControl control, DrawItemEventArgs e)
-    {
-        bool active = control.SelectedIndex == e.Index;
-        var r = control.GetTabRect(e.Index);
-        using var brush = new SolidBrush(active ? Color.White : Color.FromArgb(241, 244, 248));
-        e.Graphics.FillRectangle(brush, r);
-        if (active)
-        {
-            using var accent = new SolidBrush(Color.FromArgb(39, 111, 192));
-            e.Graphics.FillRectangle(accent, r.Left + 3, r.Bottom - 4, r.Width - 6, 4);
-        }
-        using var font = new Font("맑은 고딕", 6F, FontStyle.Bold);
-        TextRenderer.DrawText(e.Graphics, control.TabPages[e.Index].Text, font, r,
-            active ? Color.FromArgb(28, 92, 166) : Color.FromArgb(75, 88, 104),
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-    }
+    private static void DrawTab(TabControl control, DrawItemEventArgs e) => ToolTheme.DrawWorkspaceTab(control, e);
 
     private void ActivateCurrent()
     {
@@ -88,22 +93,20 @@ internal sealed class DiagnosticCenterDialog : Form
 
     private void Activate(TabControl inner)
     {
-        if (inner.SelectedTab == null) return;
-        // Do not rely on TabPage.Enter: selecting a tab does not reliably focus it.
-        foreach (var task in opened.Keys)
-        {
-            if (inner.SelectedTab.Tag is TaskEntry selected && ReferenceEquals(selected, task))
-            {
-                var existing = opened[task];
-                if (!existing.IsDisposed && !existing.Visible) existing.Show();
-                return;
-            }
-        }
+        if (closing || IsDisposed || Disposing || inner.SelectedTab == null) return;
         if (inner.SelectedTab.Tag is TaskEntry entry) OpenTask(entry, inner.SelectedTab);
+    }
+
+    private static void ClearPage(TabPage page)
+    {
+        foreach (Control old in page.Controls.Cast<Control>().ToArray())
+            old.Dispose();
+        page.Controls.Clear();
     }
 
     private void OpenTask(TaskEntry task, TabPage page)
     {
+        if (closing || IsDisposed || Disposing || page.IsDisposed) return;
         if (opened.TryGetValue(task, out var previous))
         {
             if (!previous.IsDisposed) { if (!previous.Visible) previous.Show(); return; }
@@ -111,25 +114,30 @@ internal sealed class DiagnosticCenterDialog : Form
         }
         if (task.RequiresGameData && !hasGameData())
         {
-            page.Controls.Clear();
+            ClearPage(page);
             page.Controls.Add(new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
                 Text = "GameData 경로를 먼저 적용한 후 이 탭을 다시 선택하세요.", ForeColor = Color.FromArgb(140, 65, 20) });
             return;
         }
+        Form? view = null;
         try
         {
-            var view = task.CreateView();
+            view = task.CreateView();
             view.TopLevel = false;
             view.FormBorderStyle = FormBorderStyle.None;
             view.Dock = DockStyle.Fill;
-            page.Controls.Clear();
+            ClearPage(page);
             page.Controls.Add(view);
             opened.Add(task, view);
             view.Show();
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "진단 도구 초기화 오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            opened.Remove(task);
+            view?.Dispose();
+            ClearPage(page);
+            page.Controls.Add(new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
+                Text = "진단 도구 초기화 실패: " + ex.GetType().Name + "\n다른 탭으로 이동한 후 다시 선택하세요." });
         }
     }
 

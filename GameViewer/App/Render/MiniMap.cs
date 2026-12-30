@@ -23,9 +23,13 @@ namespace GameViewer.App.Render
         private readonly StringFormat _center = new StringFormat { Alignment = StringAlignment.Center };
         private readonly MapLabelLayout _labels = new MapLabelLayout();
         private readonly LocalUiLayerCache _chipTextRects = new();
+        private readonly LocalUiLayerCache _chromeRects = new();
+        internal long ChromeHits => _chromeRects.Hits;
+        internal long ChromeBuilds => _chromeRects.Builds;
         internal long ChipTextHits => _chipTextRects.Hits;
         internal long ChipTextBuilds => _chipTextRects.Builds;
         private readonly Dictionary<(string Text, float Width, Font Font, GdiMetricState State), (string Text, float Width)> _chipLayouts = new();
+        private string _weatherLabel = "", _weatherTime = "낮", _weatherKind = "맑음";
         private readonly PointF[] _destinationTip = new PointF[3];
         private readonly PointF[] _selfArrow = new PointF[4];
         private Bitmap _base;
@@ -87,7 +91,7 @@ namespace GameViewer.App.Render
         {
             if (_base != null) _base.Dispose();
             _base = null;
-            _chipLayouts.Clear(); _chipTextRects.Dispose();
+            _chipLayouts.Clear(); _chipTextRects.Dispose(); _chromeRects.Dispose();
             _drawClip?.Dispose(); _drawClip = null;
             _left.Dispose();
             _right.Dispose();
@@ -380,9 +384,14 @@ namespace GameViewer.App.Render
             // WeatherLabel is the existing scene's combined time/weather label.
             // Clear daytime is represented by null when weather is enabled.
             string label = v.WeatherLabel ?? "";
-            string tod = label.Contains("밤") ? "밤" : label.Contains("해질녘") ? "해질녘" : "낮";
-            string weather = label.Replace("해질녘", "").Replace("밤", "").Replace("·", "").Trim();
-            if (weather.Length == 0) weather = "맑음";
+            if (!string.Equals(_weatherLabel, label, StringComparison.Ordinal))
+            {
+                _weatherLabel = label;
+                _weatherTime = label.Contains("밤") ? "밤" : label.Contains("해질녘") ? "해질녘" : "낮";
+                _weatherKind = label.Replace("해질녘", "").Replace("밤", "").Replace("·", "").Trim();
+                if (_weatherKind.Length == 0) _weatherKind = "맑음";
+            }
+            string tod = _weatherTime, weather = _weatherKind;
             float coordRight = right;
             if (v.Settings.WeatherOn)
             {
@@ -413,6 +422,14 @@ namespace GameViewer.App.Render
         }
 
         private void DrawStatusIcon(IGfx g, float x, float y, string state)
+        {
+            var bounds = new RectangleF(x - 12f, y - 12f, 24f, 24f);
+            if (_res.TextCacheOn && _chromeRects.TryDraw(g, ("status", state), bounds,
+                target => DrawStatusIconVector(target, x, y, state))) return;
+            DrawStatusIconVector(g, x, y, state);
+        }
+
+        private void DrawStatusIconVector(IGfx g, float x, float y, string state)
         {
             Color c = Color.FromArgb(245, 239, 198, 104);
             if (state == "밤")
@@ -448,6 +465,13 @@ namespace GameViewer.App.Render
         }
 
         private void DrawInfoBand(IGfx g, RectangleF r)
+        {
+            if (_res.TextCacheOn && _chromeRects.TryDraw(g, "infoBand", r,
+                target => DrawInfoBandVector(target, r))) return;
+            DrawInfoBandVector(g, r);
+        }
+
+        private void DrawInfoBandVector(IGfx g, RectangleF r)
         {
             using (GraphicsPath p = P.RoundPath(r.X, r.Y, r.Width, r.Height, 5f))
             {

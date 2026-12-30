@@ -1,4 +1,4 @@
-﻿﻿using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -92,6 +92,7 @@ internal sealed partial class ServerManagerDialog
     private bool TryStartServer(string key, out Process? process)
     {
         process = null;
+        if (File.Exists(ServerTopologyCatalog.Marker(projectRoot))) { Log("통합 토폴로지 스택 실행 또는 복구 대기 중. 그룹·채널 관리에서 종료하세요."); return false; }
         if (HasCrashHold(new[] { key })) return false;
         string server = key.StartsWith("Zone ", StringComparison.Ordinal) ? "Zone" : key;
         string path = Executable(server);

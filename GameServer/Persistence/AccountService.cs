@@ -37,7 +37,8 @@ public sealed class AccountService
 {
     public const int MinAccountName = 4, MaxAccountName = 16, MinPassword = 8, MaxPassword = 64, MinCharName = 2, MaxCharName = 12;
 
-    private readonly IAccountStore _store;
+    private readonly IAccountIdentityStore? _identity;
+    private readonly ICharacterStore? _characters;
     private readonly AuthTokenSigner _signer;
     private readonly AccountOptions _o;
     private readonly long _tokenTtlMs;
@@ -48,8 +49,13 @@ public sealed class AccountService
     private int _hashInFlight;                                      // 해시 중이거나 차례를 기다리는 요청 수
 
     public AccountService(IAccountStore store, AuthTokenSigner signer, AccountOptions? options = null)
+        : this(store ?? throw new ArgumentNullException(nameof(store)), store, signer, options) { }
+
+    public AccountService(IAccountIdentityStore? identity, ICharacterStore? characters, AuthTokenSigner signer, AccountOptions? options = null)
     {
-        _store = store ?? throw new ArgumentNullException(nameof(store));
+        if (identity == null && characters == null) throw new ArgumentException("At least one store is required.");
+        _identity = identity;
+        _characters = characters;
         _signer = signer ?? throw new ArgumentNullException(nameof(signer));
         _o = options ?? new AccountOptions();
         _tokenTtlMs = _o.TokenTtlMs;
@@ -103,6 +109,7 @@ public sealed class AccountService
 
     public async Task<AuthOutcome> RegisterAsync(string? name, string? password, string remoteKey, CancellationToken ct = default)
     {
+        if (_identity == null) return new AuthOutcome(AccountResult.Disabled);
         if (!AllowRemote(remoteKey)) return new AuthOutcome(AccountResult.TooManyAttempts);
         if (!TryNormalizeAccountName(name, out string n)) return new AuthOutcome(AccountResult.InvalidName);
         if (!IsValidPassword(password)) return new AuthOutcome(AccountResult.InvalidPassword);
@@ -110,7 +117,7 @@ public sealed class AccountService
         {
             (bool ran, string hash) = await HashedAsync(() => PasswordHasher.Hash(password!, _o.PasswordIterations), ct).ConfigureAwait(false);
             if (!ran) return new AuthOutcome(AccountResult.TooManyAttempts);
-            ulong id = await _store.CreateAccountAsync(n, hash, ct).ConfigureAwait(false);
+            ulong id = await _identity.CreateAccountAsync(n, hash, ct).ConfigureAwait(false);
             return id == 0 ? new AuthOutcome(AccountResult.NameTaken) : new AuthOutcome(AccountResult.Ok, id);
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -123,13 +130,14 @@ public sealed class AccountService
     /// <summary>이름+비밀번호 로그인. 성공하면 재접속용 토큰을 함께 준다. 이름이 없는 것과 비밀번호가 틀린 것은 같은 BadCredentials 다.</summary>
     public async Task<AuthOutcome> LoginAsync(string? name, string? password, string remoteKey, CancellationToken ct = default)
     {
+        if (_identity == null) return new AuthOutcome(AccountResult.Disabled);
         if (!AllowRemote(remoteKey)) return new AuthOutcome(AccountResult.TooManyAttempts);
         if (!TryNormalizeAccountName(name, out string n) || password == null || password.Length > MaxPassword)
             return new AuthOutcome(AccountResult.BadCredentials);      // 형식이 틀린 이름은 있을 수 없으므로 DB 에 가지 않는다
         if (!AllowName(n)) return new AuthOutcome(AccountResult.TooManyAttempts);
         try
         {
-            AccountInfo? a = await _store.FindByNameAsync(n, ct).ConfigureAwait(false);
+            AccountInfo? a = await _identity.FindByNameAsync(n, ct).ConfigureAwait(false);
             if (a == null)
             {
                 (bool ranDummy, _) = await HashedAsync(() => PasswordHasher.Verify(password, _dummyHash.Value), ct).ConfigureAwait(false);
@@ -147,7 +155,7 @@ public sealed class AccountService
                 {
                     (bool ranHash, string newHash) = await HashedAsync(() => PasswordHasher.Hash(password, _o.PasswordIterations), ct).ConfigureAwait(false);
                     if (ranHash)        // 바쁘면 이번에는 건너뛴다(다음 로그인에서 다시 시도한다)
-                        await _store.UpdatePasswordHashAsync(a.AccountId, newHash, ct).ConfigureAwait(false);
+                        await _identity.UpdatePasswordHashAsync(a.AccountId, newHash, ct).ConfigureAwait(false);
                 }
                 catch (Exception e) when (e is not OperationCanceledException) { LogManager.Warning("[AccountService] rehash save failed: {0}", e.GetType().Name); }
             }
@@ -166,6 +174,7 @@ public sealed class AccountService
     /// <summary>재접속 토큰으로 로그인한다. 토큰이 가리키는 계정이 아직 있어야 한다.</summary>
     public async Task<AuthOutcome> TokenLoginAsync(string? token, string remoteKey, CancellationToken ct = default)
     {
+        if (_identity == null) return new AuthOutcome(AccountResult.Disabled);
         if (!AllowRemote(remoteKey)) return new AuthOutcome(AccountResult.TooManyAttempts);
         ct.ThrowIfCancellationRequested();
         if (string.IsNullOrEmpty(token) || token.Length > AccountLimits.TokenBytes) return new AuthOutcome(AccountResult.InvalidToken);
@@ -175,7 +184,7 @@ public sealed class AccountService
             return new AuthOutcome(AccountResult.InvalidToken);
         try
         {
-            AccountInfo? a = await _store.GetAsync(id, ct).ConfigureAwait(false);
+            AccountInfo? a = await _identity.GetAsync(id, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             st = _signer.Verify(token, _o.NowMs(), out _);
             if (st == TokenStatus.Expired) return new AuthOutcome(AccountResult.TokenExpired);
@@ -192,9 +201,11 @@ public sealed class AccountService
 
     public async Task<(AccountResult Result, IReadOnlyList<CharacterInfo> Chars)> ListCharactersAsync(ulong accountId, CancellationToken ct = default)
     {
+        if (_characters == null) return (AccountResult.Disabled, Array.Empty<CharacterInfo>());
+        if (accountId == 0) return (AccountResult.NotAuthenticated, Array.Empty<CharacterInfo>());
         try
         {
-            return (AccountResult.Ok, await _store.ListCharactersAsync(accountId, ct).ConfigureAwait(false));
+            return (AccountResult.Ok, await _characters.ListCharactersAsync(accountId, ct).ConfigureAwait(false));
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -205,11 +216,13 @@ public sealed class AccountService
 
     public async Task<CreateCharacterOutcome> CreateCharacterAsync(ulong accountId, string? name, uint heroId, CancellationToken ct = default)
     {
+        if (_characters == null) return new CreateCharacterOutcome(AccountResult.Disabled);
+        if (accountId == 0) return new CreateCharacterOutcome(AccountResult.NotAuthenticated);
         if (!IsValidCharName(name)) return new CreateCharacterOutcome(AccountResult.InvalidCharName);
         if (heroId == 0 || (_o.IsValidHero != null && !_o.IsValidHero(heroId))) return new CreateCharacterOutcome(AccountResult.InvalidHero);
         try
         {
-            return await _store.CreateCharacterAsync(accountId, name!, heroId, _o.MaxCharactersPerAccount, ct).ConfigureAwait(false);
+            return await _characters.CreateCharacterAsync(accountId, name!, heroId, _o.MaxCharactersPerAccount, ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -219,7 +232,7 @@ public sealed class AccountService
     }
 
     /// <summary>이 계정의 캐릭터를 읽는다(없거나 남의 것이면 null). 저장소 오류는 예외로 올린다(호출자가 ServerError 로 답한다).</summary>
-    public Task<CharacterInfo?> GetCharacterAsync(ulong accountId, ulong charId, CancellationToken ct = default) => _store.GetCharacterAsync(accountId, charId, ct);
+    public Task<CharacterInfo?> GetCharacterAsync(ulong accountId, ulong charId, CancellationToken ct = default) => _characters == null || accountId == 0 || charId == 0 ? Task.FromResult<CharacterInfo?>(null) : _characters.GetCharacterAsync(accountId, charId, ct);
 
     // ---------------------------------------------------------------- 해시 동시성 제한
 

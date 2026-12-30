@@ -77,6 +77,12 @@ internal static class StudioTheme
 
     internal static void StylePrimary(Button button)
     {
+        if (button.FindForm() is Form form && ToolTheme.IsOrdinaryDialog(form))
+        {
+            ToolTheme.MarkPrimary(button);
+            return;
+        }
+        ToolTheme.MarkPrimary(button);
         button.BackColor = Color.FromArgb(42, 91, 119);
         button.FlatAppearance.BorderColor = Accent;
         button.FlatAppearance.MouseOverBackColor = Color.FromArgb(53, 110, 141);

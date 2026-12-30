@@ -82,7 +82,12 @@ internal sealed class OfficialPublishDialog : Form
         catch (Exception ex) { MessageBox.Show(this, ex.Message); return; }
         if (Directory.Exists(outputPath) || File.Exists(outputPath) || !Directory.Exists(Path.GetDirectoryName(outputPath)))
         { MessageBox.Show(this, "출력 폴더는 존재하지 않아야 하며 상위 폴더는 존재해야 합니다."); return; }
-        if (MessageBox.Show(this, $"{target.SelectedItem} 배포를 실행할까요?\n{outputPath}\n\n검증에 실패한 결과물은 사용하지 마세요.", "배포 확인", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        var preflight = OperationPreflight.Publish(root, outputPath,
+            new[] { viewer ? OperationPreflight.ViewerProject(root) : OperationPreflight.ServerProject(root, target.SelectedItem!.ToString()!) },
+            script, outside: !viewer, python: true);
+        if (viewer) preflight.ViewerInputs(); else preflight.ServerInputs();
+        if (!OperationPreflightDialog.Confirm(this, "정식 배포", $"{target.SelectedItem} / Release\n{outputPath}", preflight)) return;
+        string versionTarget = target.SelectedItem!.ToString()! + (viewer ? "" : " / " + runtime.SelectedItem!.ToString());
         cancellation = new CancellationTokenSource(); run.Enabled = false; stop.Enabled = true; batchedOutput.Reset(); log.Clear();
         try
         {
@@ -99,7 +104,12 @@ internal sealed class OfficialPublishDialog : Form
             }
             var exitCode = await ToolProcessRunner.RunAsync(
                 "powershell.exe", args, root, Append, cancellation.Token);
-            if (exitCode == 0) Append("배포 및 스크립트 검증 완료: " + outputPath);
+            if (exitCode == 0)
+            {
+                Append("배포 및 스크립트 검증 완료: " + outputPath);
+                Append("버전 SHA-256 기준 기록 중…");
+                Append(await ReleaseVersionStore.RecordSuccessAsync(root, outputPath, versionTarget, "정식 배포", cancellation.Token));
+            }
             else Append("배포 실패 (exit=" + exitCode + "). 생성된 출력물은 사용하지 마세요.");
         }
         catch (OperationCanceledException)

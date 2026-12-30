@@ -28,7 +28,7 @@ $required = @(
     'GameTool/Scripts/Client/Deployment/Patch/Verify-LauncherPackage.py',
     'GameTool/Scripts/Client/Deployment/Patch/Verify-ServerPackage.py',
     'GameTool/Scripts/Tool/Tests/Test-GameToolIntegration.ps1',
-    'GameTool/Scripts/Tool/Tests/Test-GameToolBuild.ps1'
+    'GameTool/Scripts/Tool/Build/Build-GameTool.ps1'
 )
 foreach ($relative in $required) {
     $full = Join-Path $RepositoryRoot ($relative.Replace('/', [IO.Path]::DirectorySeparatorChar))
@@ -90,7 +90,7 @@ if ($RunGatewayTests) {
     Write-Host '[PASS] Gateway diagnostic Python tests.' -ForegroundColor Green
 }
 if ($RunBuild) {
-    $buildScript = Join-Path $gameTool 'Scripts/Tool/Tests/Test-GameToolBuild.ps1'
+    $buildScript = Join-Path $gameTool 'Scripts/Tool/Build/Build-GameTool.ps1'
     & $buildScript -Configuration $Configuration
     if ($LASTEXITCODE -ne 0) { throw "GameTool build check failed (exit code $LASTEXITCODE)." }
     Write-Host '[PASS] GameTool build check.' -ForegroundColor Green

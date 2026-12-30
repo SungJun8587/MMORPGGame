@@ -78,6 +78,35 @@ public sealed partial class GatewayServerMain
         _accountRecoveryRegistry = null;
         _accountRecoveryProducer = null;
         const string file = "GatewayServer.Features.json";
+        if (Game.ZoneCommon.TopologyRuntime.GroupClaimDiagnosticEnabled)
+        {
+            var scope = Game.ZoneCommon.TopologyRuntime.Scope;
+            if (scope == null || _worldAccountClaims == null || !_retainExposedClaims || _redisStartupGuard == null ||
+                options.ProductionMode || _recoveryIntegrationMode || FeatureJson.Flag(file, "Recovery.EnableAccountRecording"))
+                return false;
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_redisStartupGuard.ShutdownToken);
+                timeout.CancelAfter(TimeSpan.FromSeconds(10));
+                var registry = new DurableRecoveryRegistry(options.MySqlConnectionString, scope);
+                var producer = registry.BindDiagnosticRunAsync(timeout.Token).GetAwaiter().GetResult();
+                if (producer == null)
+                {
+                    LogManager.Error("[CFG12] missing, reused or invalid diagnostic producer; offline provisioning required.");
+                    return false;
+                }
+                _accountRecoveryWorld = checked((uint)scope.GroupId);
+                _accountRecoveryRegistry = registry;
+                _accountRecoveryProducer = producer;
+                _worldAccountClaims.ConfigureAcquisitionRecording(registry, producer, _accountRecoveryWorld);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LogManager.Error("[CFG12] diagnostic producer binding uncertain: {0}; offline review required.", ex.GetType().Name);
+                return false;
+            }
+        }
         if (!FeatureJson.Flag(file, "Recovery.EnableAccountRecording")) return true;
         if (_worldAccountClaims == null || !_retainExposedClaims || (!options.ProductionMode && !_recoveryIntegrationMode) ||
             !Guid.TryParseExact(FeatureJson.Text(file, "Recovery.ServerId"), "N", out var server) || server == Guid.Empty ||

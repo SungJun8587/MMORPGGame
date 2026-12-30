@@ -1,9 +1,9 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0" || exit /b 1
-set "SCRIPT=%~dp0GameTool\Scripts\Tool\Tests\Test-GameToolBuild.ps1"
+set "SCRIPT=%~dp0GameTool\Scripts\Tool\Build\Build-GameTool.ps1"
 if not exist "%SCRIPT%" (
- echo [ERROR] GT50 build script not found: "%SCRIPT%"
+ echo [ERROR] GameTool build script not found: "%SCRIPT%"
  pause
  exit /b 1
 )
@@ -15,7 +15,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%" -ProjectRoot 
 set "RC=%ERRORLEVEL%"
 if not "%RC%"=="0" (
  echo [ERROR] GameTool build failed: %RC%
- echo [INFO] Build log: "%~dp0GameTool\BuildLogs\Test-GameToolBuild.log"
+ echo [INFO] Build log: "%~dp0GameTool\BuildLogs\GameTool_build.log"
  pause
 )
 exit /b %RC%

@@ -360,8 +360,12 @@ namespace GameViewer.App.Render
                     _worldRun.Clear();
                 }
 
-                if (!hiddenActorOnly && g is GdiGfx cpuGdi && Map != null &&
-                    dr.Kind == 4 && i >= cpuScanUntil && cpuScans < 64 && cpuCandidates < 8)
+                // RP114: reject non-static pairs by the scene's immutable classification
+                // before computing geometry or looking up bitmap resources.
+                if (!hiddenActorOnly && v.Cam3D == null && g is GdiGfx cpuGdi && Map != null &&
+                    dr.Kind == 4 && i + 1 < _sorted.Count && _sorted[i + 1].Kind == 4 &&
+                    i >= cpuScanUntil && cpuScans < 64 && cpuCandidates < 8 &&
+                    Map.CanStaticWorldSprite(dr.Index) && Map.CanStaticWorldSprite(_sorted[i + 1].Index))
                 {
                     ++cpuScans;
                     _worldRun.Clear();
@@ -374,7 +378,9 @@ namespace GameViewer.App.Render
                     cpuScanUntil = i + Math.Max(1, count);
                     long cpuStart = profileObjects ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
                     if (count >= 2) ++cpuCandidates;
-                    bool cached = _cpuWorld.TryDraw(cpuGdi, _worldRun, v.Width, v.Height);
+                    // A singleton cannot be admitted by CpuWorldRunCache (minimum two).
+                    // Avoid the cache preflight when sprite extraction ended early.
+                    bool cached = count >= 2 && _cpuWorld.TryDraw(cpuGdi, _worldRun, v.Width, v.Height);
                     _worldRun.Clear();
                     if (cached)
                     {
@@ -529,17 +535,15 @@ namespace GameViewer.App.Render
                 if (g is GdiGfx gd && gd.CanConsumePrefix && gd.DirectActorConsumer != null)
                 {
                     gd.ActorCandidate?.Invoke(true);
-                    if (gd.ActorPrefixAvailable?.Invoke() == true)
-                {
-                    int cell = Math.Clamp(((int)Math.Ceiling(MonsterCamera.CellWorld(PetView.Height) * renderScale) + 15) & ~15, 64, MonsterGl.ResolveTextureSide);
-                    var e = gd.GetTransformElements();
-                    var style = ActorGpuStyle.Capture(false, gd.InterpolationMode);
-                    var gpuDest = style.Destination(dest);
-                    var screenDest = gpuDest; screenDest.Offset(e[4], e[5]);
-                    if (e[0] == 1f && e[1] == 0f && e[2] == 0f && e[3] == 1f &&
-                        style.Matches(screenDest, cell))
-                        tryDirect = (texture, size) => { attempted = true; return direct = gd.DirectActorConsumer(texture, size, gpuDest, style); };
-                    else gd.DirectActorGeometryRejected?.Invoke();
+                    if (gd.ActorPrefixAvailable != null && gd.ActorPrefixAvailable(out float dx, out float dy))
+                    {
+                        int cell = Math.Clamp(((int)Math.Ceiling(MonsterCamera.CellWorld(PetView.Height) * renderScale) + 15) & ~15, 64, MonsterGl.ResolveTextureSide);
+                        var style = ActorGpuStyle.Capture(false, gd.InterpolationMode);
+                        var gpuDest = style.Destination(dest);
+                        var screenDest = gpuDest; screenDest.Offset(dx, dy);
+                        if (style.Matches(screenDest, cell))
+                            tryDirect = (texture, size) => { attempted = true; return direct = gd.DirectActorConsumer(texture, size, gpuDest, style); };
+                        else gd.DirectActorGeometryRejected?.Invoke();
                     }
                 }
                 Bitmap bmp = MonsterGl.PetFrame(l, tier, false, renderScale, now, tryDirect);

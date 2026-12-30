@@ -18,6 +18,7 @@ internal static class ToolExecutionService
     {
         if (string.IsNullOrWhiteSpace(executable)) throw new ArgumentException("실행 파일을 지정하세요.", nameof(executable));
         if (!Directory.Exists(workingDirectory)) throw new DirectoryNotFoundException(workingDirectory);
+        cancellationToken.ThrowIfCancellationRequested();
         var info = new ProcessStartInfo(executable)
         {
             WorkingDirectory = workingDirectory,
@@ -29,31 +30,22 @@ internal static class ToolExecutionService
             StandardErrorEncoding = Encoding.UTF8
         };
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
-        using var process = new Process { StartInfo = info };
-        if (!process.Start()) throw new InvalidOperationException("프로세스를 시작하지 못했습니다.");
-        using var registration = cancellationToken.Register(() =>
+        const int maxCapture = 300_000;
+        var stdout = new StringBuilder();
+        var stderr = new StringBuilder();
+        bool outTruncated = false, errTruncated = false;
+        void Append(bool error, string line)
         {
-            try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-            catch (InvalidOperationException) { }
-            catch (System.ComponentModel.Win32Exception) { }
-        });
-        // Drain both redirected streams concurrently to prevent pipe deadlocks.
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        try
-        {
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            var target = error ? stderr : stdout;
+            target.AppendLine(line);
+            if (target.Length > maxCapture)
+            {
+                target.Remove(0, target.Length - maxCapture);
+                if (error) errTruncated = true; else outTruncated = true;
+            }
         }
-        catch (OperationCanceledException)
-        {
-            try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-            catch (InvalidOperationException) { }
-            catch (System.ComponentModel.Win32Exception) { }
-            // Reap the process before disposing its redirected streams.
-            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-            await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
-            throw;
-        }
-        return new Result(process.ExitCode, await stdout.ConfigureAwait(false), await stderr.ConfigureAwait(false));
+        int code = await ProcessExecutionCore.RunAsync(info, Append, cancellationToken).ConfigureAwait(false);
+        const string marker = "[이전 출력 생략: 최대 300,000자 보관]\r\n";
+        return new Result(code, (outTruncated ? marker : "") + stdout.ToString(), (errTruncated ? marker : "") + stderr.ToString());
     }
 }

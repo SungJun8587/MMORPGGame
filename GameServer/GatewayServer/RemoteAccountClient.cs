@@ -21,6 +21,12 @@ internal sealed class RemoteAccountClient : IDisposable
 
     public async Task<AuthOutcome> AuthenticateAsync(string operation, RemoteAuthRequest request, CancellationToken ct)
     {
+        if (TopologyRuntime.SplitAccountEnabled)
+        {
+            var scope = TopologyRuntime.Scope;
+            if (scope == null) return new AuthOutcome(AccountResult.ServerError);
+            request = request with { GroupId = scope.GroupId, ChannelId = scope.ChannelId };
+        }
         if (!_gate.Wait(0)) return new AuthOutcome(AccountResult.Busy);
         try
         {

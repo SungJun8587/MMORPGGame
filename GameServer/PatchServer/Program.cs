@@ -1,5 +1,15 @@
 ﻿using System.Text.RegularExpressions;
+using System.Text;
+using Game.ZoneCommon;
+if (!TopologyRuntime.TryPreparePatch(ref args, out bool preview))
+{
+    Environment.ExitCode = -1;
+    return;
+}
+if (preview) return;
 var builder = WebApplication.CreateBuilder(args);
+if (TopologyRuntime.Read("PatchServer.appsettings.json") is string resolved)
+    builder.Configuration.AddJsonStream(new MemoryStream(Encoding.UTF8.GetBytes(resolved)));
 var root = Path.GetFullPath(builder.Configuration["Patch:Root"] ?? throw new InvalidOperationException("Patch:Root required"));
 var release = builder.Configuration["Patch:Release"] ?? throw new InvalidOperationException("Patch:Release required");
 var hex = new Regex("\\A[0-9a-f]{64}\\z", RegexOptions.CultureInvariant);

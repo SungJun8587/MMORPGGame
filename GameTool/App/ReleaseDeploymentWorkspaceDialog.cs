@@ -40,23 +40,18 @@ internal sealed class ReleaseDeploymentWorkspaceDialog : Form
             Font = new Font("맑은 고딕", 14F, FontStyle.Bold), Padding = new Padding(17, 8, 0, 0)
         });
 
-        tabs.DrawItem += (_, e) =>
+        var versionButton = new Button { Text = "버전 이력 / 복구", Width = 166, Height = 32, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+        heading.Controls.Add(versionButton);
+        void PlaceButton() => versionButton.Location = new Point(Math.Max(0, heading.ClientSize.Width - versionButton.Width - 18), 5);
+        heading.Resize += (_, _) => PlaceButton(); PlaceButton(); versionButton.BringToFront();
+        versionButton.Click += (_, _) =>
         {
-            if (e.Index < 0 || e.Index >= tabs.TabPages.Count) return;
-            bool selected = e.Index == tabs.SelectedIndex;
-            var rect = tabs.GetTabRect(e.Index);
-            using var bg = new SolidBrush(selected ? Color.White : Color.FromArgb(241, 244, 248));
-            e.Graphics.FillRectangle(bg, rect);
-            if (selected)
-            {
-                using var accent = new SolidBrush(Color.FromArgb(39, 111, 192));
-                e.Graphics.FillRectangle(accent, rect.Left + 3, rect.Bottom - 4, rect.Width - 6, 4);
-            }
-            using var font = new Font("맑은 고딕", 7F, FontStyle.Bold);
-            TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, font, rect,
-                selected ? Color.FromArgb(28, 92, 166) : Color.FromArgb(75, 88, 104),
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            if (official.IsWorkRunning || package.IsWorkRunning) { MessageBox.Show(this, "배포 작업 완료 후 이력을 확인하세요."); return; }
+            using var dialog = new ReleaseVersionsDialog(repositoryRoot); dialog.ShowDialog(this);
         };
+
+        tabs.ShowToolTips = true;
+        tabs.DrawItem += (_, e) => ToolTheme.DrawWorkspaceTab(tabs, e);
 
         Controls.Add(tabs);
         Controls.Add(heading);
@@ -70,7 +65,7 @@ internal sealed class ReleaseDeploymentWorkspaceDialog : Form
 
     private void Host(string title, Form view)
     {
-        var page = new TabPage(title) { BackColor = Color.White, Padding = Padding.Empty };
+        var page = new TabPage(title) { ToolTipText = title, BackColor = Color.White, Padding = Padding.Empty };
         tabs.TabPages.Add(page);
         view.TopLevel = false;
         view.FormBorderStyle = FormBorderStyle.None;

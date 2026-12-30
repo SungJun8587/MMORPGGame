@@ -38,6 +38,8 @@ internal sealed partial class DurableRecoveryRegistry
         cmd.CommandText = "SELECT instance_epoch FROM producer_identity WHERE server_id=@server AND instance_id=@instance FOR UPDATE";
         var epoch = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         if (epoch == null || epoch == DBNull.Value || Convert.ToUInt64(epoch) != identity.InstanceEpoch) return false;
+        if (!await VerifyDiagnosticScopeAsync(cmd, identity, ct).ConfigureAwait(false)) return false;
+        if (_diagnosticScope != null && (token.Length == 0 || trackedWriter)) return false;
         // A pending acquisition record is inventory, NOT authorization to release.
         // Both inserts commit together; a duplicate account rolls back the evidence.
         cmd.CommandText = @"INSERT INTO gateway_recovery

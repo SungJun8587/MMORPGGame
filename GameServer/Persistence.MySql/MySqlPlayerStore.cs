@@ -302,6 +302,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
                 int changed = await conn.ExecuteAsync(new CommandDefinition("UPDATE player_save_version SET ownership_epoch = @Next, save_revision = 0 WHERE char_id = @CharId AND ownership_epoch = @ExpectedEpoch AND save_revision = @ExpectedRevision", new { CharId = charId, Next = next, ExpectedEpoch = expectedEpoch, ExpectedRevision = expectedRevision }, tx, cancellationToken: t)).ConfigureAwait(false);
                 if (changed == 1) acquired = next;
             }, ct, IsolationLevel.ReadCommitted).ConfigureAwait(false);
+            if (acquired.HasValue) _saved.Remove(charId);
             return acquired;
         }
         finally { _saveGate.Release(); }
@@ -389,6 +390,8 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
                 await conn.ExecuteAsync(new CommandDefinition("INSERT INTO player_ownership_producer (char_id, server_id, instance_epoch, instance_id) VALUES (@CharId, @Server, @Epoch, @Instance) ON DUPLICATE KEY UPDATE server_id = @Server, instance_epoch = @Epoch, instance_id = @Instance", new { CharId = charId, Server = producer.ServerId.ToString("N"), Epoch = producer.InstanceEpoch, Instance = producer.InstanceId.ToString("N") }, tx, cancellationToken: t)).ConfigureAwait(false);
             result = next;
         }, ct, IsolationLevel.ReadCommitted).ConfigureAwait(false);
+        // Reservation is committed (or an exact idempotent retry was confirmed).
+        if (result.HasValue) _saved.Remove(charId);
         return result;
     }
 

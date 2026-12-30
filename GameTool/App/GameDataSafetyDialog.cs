@@ -19,6 +19,8 @@ internal sealed class GameDataSafetyDialog : Form
     private readonly string root;
     private readonly ListView results = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true };
     private readonly Label summary = new() { Dock = DockStyle.Bottom, Height = 32 };
+    private readonly Button combined = new() { Text = "통합 무결성 검사", Width = 145 };
+    private readonly Button export = new() { Text = "결과 저장", Width = 95 };
     private readonly Button scan = new() { Text = "JSON 정합성 검사", Width = 155 };
     private readonly Button references = new() { Text = "JSON 참조 검사", Width = 145 };
     private readonly Button worldAudit = new() { Text = "월드 데이터 관계 검사", Width = 175 };
@@ -36,10 +38,12 @@ internal sealed class GameDataSafetyDialog : Form
         results.Columns.Add("상태", 110);
         results.Columns.Add("파일", 490);
         results.Columns.Add("내용", 320);
-        var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 48, Padding = new Padding(8) };
-        toolbar.Controls.AddRange(new Control[] { scan, references, worldAudit, backup, restore, cancel });
+        var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 90, Padding = new Padding(8), AutoScroll = true, WrapContents = true };
+        toolbar.Controls.AddRange(new Control[] { combined, scan, references, worldAudit, backup, restore, export, cancel });
         Controls.Add(results); Controls.Add(summary); Controls.Add(toolbar);
         summary.Text = "  검사 작업은 읽기 전용입니다. 백업은 선택한 위치에 새 ZIP 파일만 생성합니다.";
+        combined.Click += async (_, _) => await RunCombinedAsync();
+        export.Click += (_, _) => ExportResults();
         scan.Click += async (_, _) => await RunAsync(false);
         references.Click += async (_, _) => await ScanReferencesAsync();
         worldAudit.Click += (_, _) => OpenWorldAudit();
@@ -302,13 +306,109 @@ internal sealed class GameDataSafetyDialog : Form
         }
     }
 
+    private sealed class InlineProgress<T> : IProgress<T>
+    {
+        private readonly Action<T> callback;
+        internal InlineProgress(Action<T> callback) => this.callback = callback;
+        public void Report(T value) => callback(value);
+    }
+
+    private async Task RunCombinedAsync()
+    {
+        if (active != null) return;
+        if (!Directory.Exists(root)) { MessageBox.Show(this, "GameData 폴더가 없습니다."); return; }
+        using var source = new CancellationTokenSource();
+        active = source;
+        combined.Enabled = export.Enabled = scan.Enabled = references.Enabled = worldAudit.Enabled = backup.Enabled = restore.Enabled = false;
+        cancel.Enabled = true;
+        results.Items.Clear();
+        summary.Text = "JSON 구문 / 명시적 파일 참조 / 월드 관계 / Excel 열기 검사 중…";
+        try
+        {
+            var issues = await Task.Run(() =>
+            {
+                var report = new List<(string State, string File, string Message)>();
+                var collector = new InlineProgress<(string, string, string)>(x => report.Add(x));
+                try
+                {
+                    int errors = ScanReferences(collector, source.Token, out int inspected);
+                    report.Add((inspected == 0 ? "경고" : "정보", "JSON", $"{inspected}개 검사 / 구문·파일 참조 오류 {errors}개"));
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex) { report.Add(("오류", "JSON 검사", "검사 미완료: " + ex.Message)); }
+                source.Token.ThrowIfCancellationRequested();
+                if (Directory.Exists(Path.Combine(root, "Maps")))
+                {
+                    try
+                    {
+                        foreach (var issue in WorldAuditDialog.Audit(root, source.Token))
+                            report.Add((issue.Level == "ERROR" ? "오류" : issue.Level == "WARN" ? "경고" : "정보", issue.File, issue.Message));
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex) { report.Add(("오류", "월드 검사", "검사 미완료: " + ex.Message)); }
+                }
+                else report.Add(("경고", "Maps", "GameData/Maps 없음: 월드 관계 검사 미수행"));
+                source.Token.ThrowIfCancellationRequested();
+                int workbookCount = 0;
+                foreach (var file in Directory.EnumerateFiles(root, "*.xlsx", SearchOption.TopDirectoryOnly))
+                {
+                    source.Token.ThrowIfCancellationRequested();
+                    if (Path.GetFileName(file).StartsWith("~$", StringComparison.Ordinal) || (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) continue;
+                    workbookCount++;
+                    try
+                    {
+                        using var book = new ClosedXML.Excel.XLWorkbook(file);
+                        if (book.Worksheets.Count == 0) report.Add(("경고", Path.GetFileName(file), "워크시트 없음"));
+                    }
+                    catch (Exception ex) { report.Add(("오류", Path.GetFileName(file), "Excel 열기 실패: " + ex.Message)); }
+                }
+                report.Add((workbookCount == 0 ? "경고" : "정보", "Excel", $"루트 XLSX {workbookCount}개 열기 검사. 셀 동기화·추가 ID 관계는 미검증."));
+                return report;
+            }, source.Token);
+            results.BeginUpdate();
+            try
+            {
+                foreach (var item in issues)
+                {
+                    var row = new ListViewItem(item.State) { ForeColor = item.State == "오류" ? Color.DarkRed : item.State == "경고" ? Color.DarkGoldenrod : SystemColors.WindowText };
+                    row.SubItems.Add(item.File); row.SubItems.Add(item.Message); results.Items.Add(row);
+                }
+            }
+            finally { results.EndUpdate(); }
+            summary.Text = $"통합 검사 완료 | 오류 {issues.Count(i => i.State == "오류")} | 경고 {issues.Count(i => i.State == "경고")} | 읽기 전용";
+            try { DevelopmentWorkspaceService.AddHistory(root, "DataIntegrity", $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} | {summary.Text}"); }
+            catch (Exception ex) { summary.Text += " | 이력 저장 실패: " + ex.Message; }
+        }
+        catch (OperationCanceledException) { summary.Text = "통합 검사 중단 (완료 결과 없음)"; }
+        catch (Exception ex) { summary.Text = "통합 검사 실패: " + ex.Message; }
+        finally
+        {
+            active = null;
+            combined.Enabled = export.Enabled = scan.Enabled = references.Enabled = worldAudit.Enabled = backup.Enabled = restore.Enabled = true;
+            cancel.Enabled = false;
+        }
+    }
+
+    private void ExportResults()
+    {
+        if (active != null || results.Items.Count == 0) return;
+        using var picker = new SaveFileDialog { Filter = "JSON 결과|*.json", FileName = "GameData-Integrity.json" };
+        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            var data = results.Items.Cast<ListViewItem>().Select(row => new { State = row.Text, File = row.SubItems[1].Text, Message = row.SubItems[2].Text }).ToArray();
+            File.WriteAllText(picker.FileName, JsonSerializer.Serialize(new { Root = root, CreatedUtc = DateTime.UtcNow, Summary = summary.Text, Issues = data }, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "결과 저장 실패"); }
+    }
+
     private async Task ScanReferencesAsync()
     {
         if (active != null) return;
         if (!Directory.Exists(root)) { MessageBox.Show(this, "GameData 폴더가 없습니다."); return; }
         using var cts = new CancellationTokenSource();
         active = cts;
-        scan.Enabled = references.Enabled = worldAudit.Enabled = backup.Enabled = restore.Enabled = false;
+        combined.Enabled = export.Enabled = scan.Enabled = references.Enabled = worldAudit.Enabled = backup.Enabled = restore.Enabled = false;
         cancel.Enabled = true;
         results.Items.Clear();
         var progress = new Progress<(string state, string file, string message)>(x =>
@@ -325,11 +425,14 @@ internal sealed class GameDataSafetyDialog : Form
         }
         catch (OperationCanceledException) { summary.Text = "  참조 검사 취소"; }
         catch (Exception ex) { summary.Text = "  참조 검사 실패: " + ex.Message; }
-        finally { active = null; scan.Enabled = references.Enabled = worldAudit.Enabled = backup.Enabled = restore.Enabled = true; cancel.Enabled = false; }
+        finally { active = null; combined.Enabled = export.Enabled = scan.Enabled = references.Enabled = worldAudit.Enabled = backup.Enabled = restore.Enabled = true; cancel.Enabled = false; }
     }
 
-    private int ScanReferences(IProgress<(string, string, string)> progress, CancellationToken token)
+    private int ScanReferences(IProgress<(string, string, string)> progress, CancellationToken token) => ScanReferences(progress, token, out _);
+
+    private int ScanReferences(IProgress<(string, string, string)> progress, CancellationToken token, out int inspected)
     {
+        inspected = 0;
         // Conservative scan: only explicit relative file-path keys. IDs require
         // schema-specific registries and are intentionally not guessed here.
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -347,6 +450,7 @@ internal sealed class GameDataSafetyDialog : Form
                 token.ThrowIfCancellationRequested();
                 if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) continue;
                 var relative = Path.GetRelativePath(root, file);
+                inspected++;
                 try
                 {
                     using var doc = JsonDocument.Parse(File.ReadAllText(file));
@@ -390,7 +494,7 @@ internal sealed class GameDataSafetyDialog : Form
             { MessageBox.Show(this, "백업 ZIP은 GameData 폴더 바깥에 저장하세요."); return; }
         }
         using var cts = new CancellationTokenSource();
-        active = cts; scan.Enabled = references.Enabled = worldAudit.Enabled = backup.Enabled = restore.Enabled = false; cancel.Enabled = true;
+        active = cts; combined.Enabled = export.Enabled = scan.Enabled = references.Enabled = worldAudit.Enabled = backup.Enabled = restore.Enabled = false; cancel.Enabled = true;
         results.Items.Clear();
         var progress = new Progress<(string state, string file, string message)>(x =>
         {
@@ -405,7 +509,7 @@ internal sealed class GameDataSafetyDialog : Form
         }
         catch (OperationCanceledException) { summary.Text = "  작업이 취소되었습니다. 임시 백업은 제거됩니다."; }
         catch (Exception ex) { summary.Text = "  실패: " + ex.Message; MessageBox.Show(this, ex.Message, "GameData 검사", MessageBoxButtons.OK, MessageBoxIcon.Error); }
-        finally { active = null; scan.Enabled = references.Enabled = worldAudit.Enabled = backup.Enabled = restore.Enabled = true; cancel.Enabled = false; }
+        finally { active = null; combined.Enabled = export.Enabled = scan.Enabled = references.Enabled = worldAudit.Enabled = backup.Enabled = restore.Enabled = true; cancel.Enabled = false; }
     }
 
     private (int jsonCount, int errors) Process(string? destination, IProgress<(string, string, string)> progress, CancellationToken token)

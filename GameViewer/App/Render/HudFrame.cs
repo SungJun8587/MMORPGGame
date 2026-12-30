@@ -8,6 +8,8 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 using System.IO;
 
 namespace GameViewer.App.Render
@@ -184,8 +186,10 @@ namespace GameViewer.App.Render
             // The procedural gold ring and quick-slot plate are static for a given
             // HUD scale. Rasterize them once instead of allocating gradients and
             // paths on every frame. The dynamic slot contents are drawn elsewhere.
-            if (EnsureStaticDecorations(res, v, s, gx, fy))
-                g.DrawImageUnscaled(_staticDecorations, (int)gx, (int)fy);
+            // Cropping transparent pixels is safe only for pixel-aligned source-over.
+            bool crop = g is GdiGfx gdCrop && gdCrop.TryGetCpuRasterOffset(out _, out _);
+            if (EnsureStaticDecorations(res, v, s, gx, fy, crop))
+                DrawStaticDecorations(g, (int)gx, (int)fy);
             else
             {
                 DrawAutoRing(g, res, acx, acy, AutoD * s / 2f);
@@ -199,20 +203,98 @@ namespace GameViewer.App.Render
         // One bounded cache: the art scales with the window, but does not animate.
         // Coordinates of the HUD group are pixel-aligned by Metrics().
         private static Bitmap _staticDecorations;
+        private static DecorationSlice[] _decorationSlices;
+        private static long _decorationBuilds, _decorationPixelsSaved;
+        internal static long DecorationBuilds => _decorationBuilds;
+        internal static long DecorationPixelsSaved => _decorationPixelsSaved;
+
+        private sealed class DecorationSlice
+        {
+            internal readonly Bitmap Image;
+            internal readonly Rectangle Bounds;
+            internal DecorationSlice(Bitmap image, Rectangle bounds) { Image = image; Bounds = bounds; }
+        }
+
+        private static void DrawStaticDecorations(IGfx g, int x, int y)
+        {
+            if (_decorationSlices == null)
+            {
+                g.DrawImageUnscaled(_staticDecorations, x, y);
+                return;
+            }
+            foreach (var part in _decorationSlices)
+                g.DrawImageUnscaled(part.Image, x + part.Bounds.X, y + part.Bounds.Y);
+            _decorationPixelsSaved += (long)_staticDecorationsW * _staticDecorationsH -
+                (long)_decorationSlices[0].Bounds.Width * _decorationSlices[0].Bounds.Height -
+                (long)_decorationSlices[1].Bounds.Width * _decorationSlices[1].Bounds.Height;
+        }
+
+        // Read the actual PArgb alpha coverage, rather than guessing geometry.
+        // Two non-overlapping crops preserve every nontransparent source pixel.
+        // This runs only on a decoration cache rebuild, not during normal paints.
+        private static DecorationSlice[] TryCropDecorations(Bitmap source)
+        {
+            Bitmap left = null, right = null;
+            try
+            {
+                int width = source.Width, height = source.Height, split = width / 2;
+                if (split < 1) return null;
+                Rectangle l = Rectangle.Empty, r = Rectangle.Empty;
+                var data = source.LockBits(new Rectangle(0, 0, width, height),
+                    ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+                try
+                {
+                    var row = new byte[width * 4];
+                    for (int y = 0; y < height; ++y)
+                    {
+                        Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), row, 0, row.Length);
+                        for (int x = 0; x < width; ++x)
+                        {
+                            if (row[x * 4 + 3] == 0) continue;
+                            var pixel = new Rectangle(x, y, 1, 1);
+                            if (x < split) l = l.IsEmpty ? pixel : Rectangle.Union(l, pixel);
+                            else r = r.IsEmpty ? pixel : Rectangle.Union(r, pixel);
+                        }
+                    }
+                }
+                finally { source.UnlockBits(data); }
+                if (l.IsEmpty || r.IsEmpty) return null;
+                // Keep a transparent filtering guard outside the measured coverage.
+                // If the guards meet, retain the original one-piece surface.
+                var full = new Rectangle(0, 0, width, height);
+                l.Inflate(3, 3); r.Inflate(3, 3);
+                l = Rectangle.Intersect(l, full); r = Rectangle.Intersect(r, full);
+                if (l.IntersectsWith(r) || l.Right > r.Left) return null;
+                // Keep the one-blit path if cropping does not remove enough pixels
+                // to justify a second draw call.
+                long pixels = (long)l.Width * l.Height + (long)r.Width * r.Height;
+                if (pixels * 10 > (long)width * height * 6) return null;
+                left = source.Clone(l, PixelFormat.Format32bppPArgb);
+                right = source.Clone(r, PixelFormat.Format32bppPArgb);
+                return new[] { new DecorationSlice(left, l), new DecorationSlice(right, r) };
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is ExternalException || ex is OutOfMemoryException)
+            {
+                left?.Dispose(); right?.Dispose();
+                return null;
+            }
+        }
         private static int _staticDecorationsW, _staticDecorationsH;
         private static float _staticDecorationsScale;
+        private static bool _staticDecorationsCrop;
         private static RectangleF _staticQuickRect;
         private static PointF _staticAutoCenter;
 
-        private static bool EnsureStaticDecorations(Resources res, ViewState v, float scale, float gx, float fy)
+        private static bool EnsureStaticDecorations(Resources res, ViewState v, float scale, float gx, float fy, bool crop)
         {
             int width = Math.Max(1, (int)Math.Ceiling(GroupW * scale) + 4);
             int height = Math.Max(1, (int)Math.Ceiling(ImgH * scale) + 8);
             var quick = QuickRect(v); quick.Offset(-gx, -fy);
             Auto(v, out float autoX, out float autoY, out _);
             var auto = new PointF(autoX - gx, autoY - fy);
-            if (_staticDecorations != null && _staticDecorationsW == width &&
+            if ((_staticDecorations != null || _decorationSlices != null) && _staticDecorationsW == width &&
                 _staticDecorationsH == height && _staticDecorationsScale == scale &&
+                _staticDecorationsCrop == crop &&
                 _staticQuickRect == quick && _staticAutoCenter == auto)
                 return true;
 
@@ -240,14 +322,34 @@ namespace GameViewer.App.Render
                 return false;
             }
 
+            var slices = crop ? TryCropDecorations(replacement) : null;
             Bitmap previous = _staticDecorations;
-            _staticDecorations = replacement;
+            var priorSlices = _decorationSlices;
+            _decorationSlices = slices;
+            _staticDecorations = slices == null ? replacement : null;
+            if (slices != null) replacement.Dispose();
+            ++_decorationBuilds;
             _staticDecorationsW = width;
             _staticDecorationsH = height;
             _staticDecorationsScale = scale;
+            _staticDecorationsCrop = crop;
             _staticQuickRect = quick; _staticAutoCenter = auto;
             if (previous != null) previous.Dispose();
+            if (priorSlices != null)
+                foreach (var part in priorSlices) part.Image.Dispose();
             return true;
+        }
+
+        // Generated images are tied to a renderer lifetime. Retain source art
+        // for later load/rebuild, not the old viewport-specific raster surfaces.
+        internal static void ReleaseGeneratedCaches()
+        {
+            _scaled?.Dispose(); _scaled = null; _sw = _sh = 0;
+            _staticDecorations?.Dispose(); _staticDecorations = null;
+            if (_decorationSlices != null)
+                foreach (var part in _decorationSlices) part.Image.Dispose();
+            _decorationSlices = null;
+            _staticDecorationsW = _staticDecorationsH = 0;
         }
 
         private static Bitmap _autoRing, _quickPlate;

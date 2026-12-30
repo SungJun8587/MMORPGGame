@@ -3,6 +3,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);CONFIG_TOPOLOGY</DefineConstants>
   </PropertyGroup>
   <!-- The shared Bin/Release directory must contain AccountServer's ASP.NET Core settings. -->
   <Target Name="CopyAccountServerAppSettings" AfterTargets="Build">

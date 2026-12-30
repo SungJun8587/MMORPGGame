@@ -1,7 +1,9 @@
 @echo off
-setlocal
-cd /d "%~dp0" || exit /b 1
-call "%~dp0Build-Client.bat" %*
-if errorlevel 1 exit /b 1
+setlocal DisableDelayedExpansion
+for %%I in ("%~dp0.") do set "ROOT=%%~fI"
+cd /d "%ROOT%" || exit /b 1
+call "%ROOT%\Build-Client.bat" %*
+set "RC=%ERRORLEVEL%"
+if not "%RC%"=="0" exit /b %RC%
 call "%~dp0Start-Client-Direct.bat"
 exit /b %ERRORLEVEL%

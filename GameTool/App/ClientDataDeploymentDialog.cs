@@ -119,12 +119,12 @@ internal sealed class ClientDataDeploymentDialog : Form
             }
             if (!File.Exists(script)) throw new FileNotFoundException("스크립트 파일 없음", script);
             args.Insert(0, script);
-            var lines = new List<string>();
+            var lines = new Queue<string>();
             int code = await ToolProcessRunner.RunAsync("python", args, repo,
-                line => { lock (lines) lines.Add(line); }, cancellation.Token);
+                line => { lock (lines) { if (lines.Count >= 200) lines.Dequeue(); lines.Enqueue(line.Length > 4096 ? line[..4096] + " …" : line); } }, cancellation.Token);
             if (!IsDisposed && !Disposing)
             {
-                foreach (var line in lines.TakeLast(200)) output.AppendText(line + Environment.NewLine);
+                foreach (var line in lines) BoundedExecutionOutput.Append(output, line);
                 output.AppendText($"[{DateTime.Now:HH:mm:ss}] 종료 코드: {code}{Environment.NewLine}");
                 if (code != 0) MessageBox.Show(this, "작업에 실패했습니다. 로그를 확인하세요.", "GT52", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }

@@ -16,6 +16,7 @@ public sealed partial class GatewayServerMain
 {
     private readonly object _accountSessionLock = new object();
     private readonly Dictionary<ulong, GatewayClientSession> _accountSessions = new Dictionary<ulong, GatewayClientSession>();
+    private int _accountClaimInFlight;
     private bool _singleAccountSession;
     private bool _retainExposedClaims;
     private readonly HashSet<GatewayClientSession> _exposedClaims = new();
@@ -46,6 +47,14 @@ public sealed partial class GatewayServerMain
         if (release != null) QueueOwnedClaimRelease(release);
     }
 
+    // Shutdown checks local unresolved claims in addition to durable recovery inventory.
+    // Never infer a final commit from disconnect, process exit, or expiry.
+    private bool HasUnretiredAccountClaims()
+    {
+        lock (_accountSessionLock)
+            return _worldClaimOwners.Count != 0 || _exposedClaims.Count != 0 || _ownedClaims.Count != 0;
+    }
+
     private void QueueOwnedClaimRelease(OwnedClaim claim)
     {
         QueueAccountRelease(claim.AccountId, claim.Owner);
@@ -54,6 +63,7 @@ public sealed partial class GatewayServerMain
     // Called under ZoneLock before any state or admission packet is sent.
     private bool MarkAccountExposure(GatewayClientSession client)
     {
+        if (TopologyRuntime.GroupClaimDiagnosticEnabled) return false; // Claim-only diagnostics: never expose game state.
         if (!_retainExposedClaims) return true;
         lock (_accountSessionLock)
         {
@@ -66,6 +76,7 @@ public sealed partial class GatewayServerMain
     private WorldAccountClaims? _worldAccountClaims;
     private readonly Dictionary<GatewayClientSession, Guid> _worldClaimOwners = new();
     private IAccountStore? _accountStore;
+    private ICharacterStore? _groupCharacterStore;
     private RemoteAccountClient? _remoteAccount;
     private CancellationTokenSource _accountCts = new CancellationTokenSource();
 
@@ -98,6 +109,22 @@ public sealed partial class GatewayServerMain
             return false;
 #endif
         }
+        if (TopologyRuntime.GroupClaimDiagnosticEnabled)
+        {
+            // Same group DB and Redis owner key as the existing world claim protocol.
+            // Do not enable this in live gameplay before exact final-save recovery is available.
+#if USE_MYSQL
+            var scope = TopologyRuntime.Scope;
+            if (!TopologyRuntime.SplitAccountEnabled || scope == null || _redisStartupGuard == null ||
+                !options.RequireAccountAuth || !_singleAccountSession || _worldAccountClaims != null ||
+                options.ProductionMode || _recoveryIntegrationMode) return false;
+            _retainExposedClaims = true;
+            _worldAccountClaims = new WorldAccountClaims(options.MySqlConnectionString,
+                new RedisAccountSessionManager(_redisStartupGuard.Redis, checked((uint)scope.GroupId), _redisStartupGuard.ShutdownToken));
+#else
+            return false;
+#endif
+        }
         if (!ConfigureAccountRecovery(options)) return false;
         if (!options.RequireAccountAuth)
             return !global::Game.Configuration.FeatureJson.Flag("GatewayServer.Features.json", "Account.TicketOnly");
@@ -117,6 +144,23 @@ public sealed partial class GatewayServerMain
         {
             LogManager.Error("[GatewayServerMain] RequireAccountAuth needs AuthSecret of at least 16 characters.");
             return false;
+        }
+        if (TopologyRuntime.SplitAccountEnabled && _groupCharacterStore == null)
+            return false;
+        if (_groupCharacterStore != null)
+        {
+            if (_remoteAccount == null || !_singleAccountSession ||
+                !global::Game.Configuration.FeatureJson.Flag("GatewayServer.Features.json", "Account.TicketOnly"))
+                return false;
+            HashSet<uint>? groupHeroes = LoadHeroIds(options.GameDataDir);
+            _accounts = new AccountService(null, _groupCharacterStore,
+                new AuthTokenSigner(Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32))), new AccountOptions
+            {
+                MaxCharactersPerAccount = options.MaxCharactersPerAccount,
+                TokenTtlMs = options.AuthTokenTtlSec * 1000L,
+                IsValidHero = groupHeroes == null ? null : (id => groupHeroes.Contains(id))
+            });
+            return true;
         }
         IAccountStore? store = options.AccountStore ?? _accountStore;
         if (store == null)
@@ -308,9 +352,11 @@ public sealed partial class GatewayServerMain
             WorldAccountClaims? claims = _worldAccountClaims;
             bool acquired = false;
             bool bound = false;
+            Interlocked.Increment(ref _accountClaimInFlight);
             try
             {
-                if (r.AccountId == 0) result = AccountResult.ServerError;
+                if (Volatile.Read(ref _stopping) != 0) result = AccountResult.Busy;
+                else if (r.AccountId == 0) result = AccountResult.ServerError;
                 else if (client.AccountId != 0) result = AccountResult.AlreadyAuthenticated;
                 else if (claims != null && (_pendingAccountReleases.Count >= AccountReleaseHighWater || !(acquired = await claims.TryClaimAsync(r.AccountId, claim).ConfigureAwait(false)))) result = AccountResult.Busy;
                 if (result == AccountResult.Ok)
@@ -331,7 +377,8 @@ public sealed partial class GatewayServerMain
             }
             finally
             {
-                if (acquired && !bound) QueueAccountRelease(r.AccountId, claim);
+                try { if (acquired && !bound) QueueAccountRelease(r.AccountId, claim); }
+                finally { Interlocked.Decrement(ref _accountClaimInFlight); }
             }
         }
         op.Reply(new GwAuthRes { Result = result, AccountId = result == AccountResult.Ok ? r.AccountId : 0, ExpiresInSec = result == AccountResult.Ok ? r.ExpiresInSec : 0, Token = result == AccountResult.Ok ? r.Token : "" });

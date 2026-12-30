@@ -61,7 +61,7 @@ internal sealed partial class ServerManagerDialog
         catch (Exception ex) { Log($"{key}: 종료 이력 저장 실패: {ex.Message}"); }
     }
 
-    private static string ClassifyShutdownHistory(System.Text.Json.JsonElement root, out string detail)
+    internal static string ClassifyShutdownHistory(System.Text.Json.JsonElement root, out string detail)
     {
         detail = "";
         // Inspect diagnostics before the overall verified flag: otherwise a failed

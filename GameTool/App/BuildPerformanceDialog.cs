@@ -28,8 +28,11 @@ internal sealed class BuildPerformanceDialog : Form
     };
     CancellationTokenSource? active;
 
-    public BuildPerformanceDialog()
+    private readonly string? repositoryRoot;
+
+    public BuildPerformanceDialog(string? repositoryRoot = null)
     {
+        this.repositoryRoot = repositoryRoot;
         batchedOutput = new BatchedExecutionOutput(log);
         batchedOutput.MetricsUpdated += metrics =>
         {
@@ -56,7 +59,7 @@ internal sealed class BuildPerformanceDialog : Form
 
     static string LocateRepository()
     {
-        // The script is copied into Bin/<config>/Scripts/Performance at build time.
+        // The script is copied into Bin/<config>/Scripts/Client/Diagnostics at build time.
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir != null)
         {
@@ -75,10 +78,10 @@ internal sealed class BuildPerformanceDialog : Form
         string repository, script;
         try
         {
-            repository = LocateRepository();
-            script = Path.Combine(AppContext.BaseDirectory, "Scripts", "Performance", "Measure-GameViewerBuildTime.ps1");
+            repository = repositoryRoot ?? LocateRepository();
+            script = Path.Combine(AppContext.BaseDirectory, "Scripts", "Client", "Diagnostics", "Measure-GameViewerBuildTime.ps1");
             if (!File.Exists(script))
-                script = Path.Combine(repository, "GameTool", "Scripts", "Performance", "Measure-GameViewerBuildTime.ps1");
+                script = Path.Combine(repository, "GameTool", "Scripts", "Client", "Diagnostics", "Measure-GameViewerBuildTime.ps1");
             if (!File.Exists(script)) throw new FileNotFoundException("측정 스크립트를 찾을 수 없습니다.", script);
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "GT10", MessageBoxButtons.OK, MessageBoxIcon.Error); return; }

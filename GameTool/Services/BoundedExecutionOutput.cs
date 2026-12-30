@@ -18,16 +18,20 @@ internal static class BoundedExecutionOutput
     internal static void AppendBatch(TextBox target, string text)
     {
         if (target.IsDisposed || target.Disposing) return;
-        if (text.Length > MaxCharacters) text = text[^MaxCharacters..];
-        if (target.TextLength + text.Length > MaxCharacters)
+        const string marker = "[이전 화면 출력 생략: 실행 로그 파일이 있는 경우 확인하세요.]";
+        string notice = marker + Environment.NewLine;
+        bool truncated = text.Length > TrimToCharacters - notice.Length;
+        if (truncated) text = text[^(TrimToCharacters - notice.Length)..];
+        if (truncated || target.TextLength + text.Length > MaxCharacters)
         {
-            // Trim only when necessary to avoid quadratic copying on every line.
-            var remove = Math.Max(0, target.TextLength + text.Length - TrimToCharacters);
-            remove = Math.Min(remove, target.TextLength);
-            target.Select(0, remove);
-            target.SelectedText = string.Empty;
+            int remove = truncated ? target.TextLength :
+                Math.Min(target.TextLength, Math.Max(0, target.TextLength + text.Length + notice.Length - TrimToCharacters));
             if (remove > 0)
-                target.AppendText("[이전 화면 출력 생략: 전체 로그는 실행 로그 파일에 보관됩니다.]" + Environment.NewLine);
+            {
+                target.Select(0, remove);
+                target.SelectedText = string.Empty;
+            }
+            target.AppendText(notice);
         }
         target.AppendText(text);
     }
