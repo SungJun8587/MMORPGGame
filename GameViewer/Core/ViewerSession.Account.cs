@@ -61,6 +61,7 @@ namespace GameViewer.Core
             State = SessionState.Authenticating; AccountBusy = false; _registering = false;
             if (_token.Length > 0)
             {
+                if (CentralAccountEnabled) { StartCentralAuth("token", null, null, _token); return; }
                 StatusText = "로그인 확인 중..."; AccountBusy = true;
                 Net.Send(AccountBuild.TokenLogin(_token));
                 return;
@@ -80,6 +81,7 @@ namespace GameViewer.Core
             name = (name ?? "").Trim();
             string err = AccountText.CheckCredentials(name, password, register);
             if (err != null) { SetAccountMessage(err, true); return false; }
+            if (CentralAccountEnabled) { StartCentralAuth(register ? "register" : "login", name, password, null); return true; }
             _pendingName = name; _pendingPw = password; _registering = register;
             AccountBusy = true; SetAccountMessage(register ? "계정을 만드는 중..." : "로그인 중...", false);
             if (!Net.Send(register ? AccountBuild.Register(name, password) : AccountBuild.Login(name, password)))
@@ -192,7 +194,7 @@ namespace GameViewer.Core
                 if (State == SessionState.CharSelect && _token.Length == 0) State = SessionState.Authenticating;
                 return;
             }
-            if (r.Token.Length > 0) { _token = r.Token; TokenIssued?.Invoke(r.Token, r.ExpiresInSec); }        // 토큰 로그인의 응답에는 새 토큰이 없다(만료 전까지 같은 토큰을 다시 쓴다)
+            if (!CentralAccountEnabled && r.Token.Length > 0) { _token = r.Token; TokenIssued?.Invoke(r.Token, r.ExpiresInSec); }        // 토큰 로그인의 응답에는 새 토큰이 없다(만료 전까지 같은 토큰을 다시 쓴다)
             AccountId = r.AccountId; _pendingPw = "";
             SetAccountMessage(null, false);
             if (_selectedChar != 0) { LoginChar(_selectedChar, Config.HeroId, now); return; }        // 재접속/존 바꾸기: 고른 캐릭터로 바로 들어간다

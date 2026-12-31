@@ -52,6 +52,7 @@ internal static class Program
             var probe=new Probes(cfg,report,samples,pubsub,timeout.Token);
             await probe.RunAsync(all,handoff);
             RecoveryInventory.Run(cfg,report);
+            report.Info("HF5","topology","external writer fence","UNVERIFIED: Redis key absence and SQL inventory are observations only; startup guard release is not authorized.");
             var active=cfg.Groups.SelectMany(g=>g.Channels).Where(c=>c.Active).ToArray();
             report.Add("CFG16","topology","current runtime limit",active.Length==1 && active[0].Group==1 && active[0].Id==1,
                 $"active channels={active.Length}; current launcher remains group 1/channel 1 only");

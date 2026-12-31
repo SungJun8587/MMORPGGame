@@ -22,6 +22,10 @@ internal static class Program
         public Guid? TransferId { get; set; }
         public bool? Release { get; set; }
         public bool? RequiresOperationReceipt { get; set; }
+        public Guid? ProducerServerId { get; set; }
+        public ulong? ProducerInstanceEpoch { get; set; }
+        public Guid? ProducerInstanceId { get; set; }
+        public ushort? OperationHashVersion { get; set; }
         public bool EarlierPendingForCharacter { get; set; }
         public ulong? DbEpoch { get; set; }
         public ulong? DbRevision { get; set; }
@@ -152,6 +156,12 @@ internal static class Program
                 row.CharId = s.CharId; row.Epoch = s.OwnershipEpoch; row.Revision = s.SaveRevision;
                 row.TransferId = record.TransferId == Guid.Empty ? null : record.TransferId;
                 row.Release = record.Release; row.RequiresOperationReceipt = record.RequiresReceipt;
+                row.ProducerServerId=record.Producer?.ServerId;
+                row.ProducerInstanceEpoch=record.Producer?.InstanceEpoch;
+                row.ProducerInstanceId=record.Producer?.InstanceId;
+                row.OperationHashVersion=record.RequiresReceipt
+                    ? (record.Producer == null ? PlayerJournalRecord.HashVersion : PlayerJournalRecord.FencedHashVersion)
+                    : null;
                 row.EarlierPendingForCharacter = !seenCharacters.Add(s.CharId);
                 bool priorHasSameOrHigher = highest.TryGetValue(s.CharId, out var earlier) &&
                     (earlier.Epoch > s.OwnershipEpoch || (earlier.Epoch == s.OwnershipEpoch && earlier.Revision >= s.SaveRevision));

@@ -34,6 +34,11 @@ public sealed partial class BattleZone
     internal void OpenRecoveryJournal(string root)
     {
         var journal = new ZoneRecoveryJournal(root, ZoneId);
+        if (TopologyRuntime.SplitAccountEnabled && journal.Pending.Count != 0)
+        {
+            journal.Dispose();
+            throw new System.IO.InvalidDataException("Unresolved Zone recovery evidence blocks split topology startup; offline inspection required.");
+        }
         _recoveryJournal = journal;
         foreach (var record in journal.Pending) _restoredRecoveryIds.Add(record.Payload.State.CharId);
         PublishRecoveryHealth(Environment.TickCount64);

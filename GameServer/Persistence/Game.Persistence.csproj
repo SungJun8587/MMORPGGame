@@ -12,7 +12,7 @@
 
   <!-- 스키마 스크립트를 어셈블리에 넣어 실행 파일만 배포해도 마이그레이션을 할 수 있게 한다(리소스 이름: Game.Persistence.Schema.NNN_이름.sql). -->
   <ItemGroup>
-    <EmbeddedResource Include="Schema/*.sql" />
+    <EmbeddedResource Include="../../DatabaseMigrator/Schema/Game/*.sql" LogicalName="Game.Persistence.Schema.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
@@ -20,4 +20,7 @@
     <ProjectReference Include="../../Library/Core/Util/Core.Util.csproj" />
   </ItemGroup>
 
+  <Target Name="VerifyMigrationSources" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('../../DatabaseMigrator/Schema/Game/001_players.sql')" Text="DatabaseMigrator schema sources missing. Apply DBM02." />
+  </Target>
 </Project>

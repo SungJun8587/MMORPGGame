@@ -28,6 +28,8 @@ namespace GameViewer.Core
         [JsonIgnore] public string AccountPassword = "";
         public uint ZoneId = 1;
         public uint HeroId = 1;             // 0 = 서버 기본 영웅
+        public string AccountOrigin = ""; // HTTPS central authentication; empty preserves legacy mode
+        public int AccountGroupId = 1, AccountChannelId = 1;
         public string GatewayDiscoveryOrigin = "";
         public string GatewayDiscoveryWorld = "";
         public string PublicDataVersion = ""; // populated only after local client manifest verification
@@ -74,6 +76,7 @@ namespace GameViewer.Core
         /// <summary>시작 화면의 서버 목록. 설정의 목록에 지금 Host:Port 가 없으면(명령행으로 지정) "직접 지정" 으로 끝에 덧붙인다. 목록이 비면 Host:Port 하나.</summary>
         public List<ServerEntry> ServerEntries()
         {
+            if (!string.IsNullOrEmpty(AccountOrigin)) return new List<ServerEntry> { new ServerEntry("Group " + AccountGroupId + " / Channel " + AccountChannelId, Host, Port) };
             List<ServerEntry> l = new List<ServerEntry>(Servers);
             bool has = false;
             for (int i = 0; i < l.Count; ++i) if (l[i].Host == Host && l[i].Port == Port) has = true;
@@ -193,6 +196,8 @@ namespace GameViewer.Core
                 c.Renderer = v;
             }
 
+            if (!string.IsNullOrEmpty(c.AccountOrigin) && (!c.UseAccount || c.AccountGroupId <= 0 || c.AccountChannelId <= 0 || !Uri.TryCreate(c.AccountOrigin, UriKind.Absolute, out Uri authUri) || authUri.Scheme != "https" || authUri.UserInfo.Length != 0 || authUri.AbsolutePath != "/" || authUri.Query.Length != 0 || authUri.Fragment.Length != 0 || !string.IsNullOrEmpty(c.GatewayDiscoveryOrigin)))
+            { error = "Central authentication requires HTTPS origin, UseAccount, positive group/channel and a fixed Gateway route."; return null; }
             foreach (string u in cl.Unknown()) { error = "unknown option: " + (u.Length == 1 ? "-" : "--") + u; return null; }
             return c;
         }
@@ -245,6 +250,7 @@ namespace GameViewer.Core
                 if (legacyError != null) return path + ": " + legacyError;
                 ApplyEngineStartup();
 
+                AccountOrigin = f.AccountOrigin ?? ""; AccountGroupId = f.AccountGroupId; AccountChannelId = f.AccountChannelId;
                 GatewayDiscoveryOrigin = f.GatewayDiscoveryOrigin ?? ""; GatewayDiscoveryWorld = f.GatewayDiscoveryWorld ?? "";
                 Host = f.Host; Port = f.Port; CharId = f.CharId; MultiInstance = f.MultiInstance; UseAccount = f.UseAccount;
                 ZoneId = f.ZoneId == 0 || f.ZoneId == 0x7FFF0000u ? 1u : f.ZoneId; HeroId = f.HeroId; DataDir = f.DataDir ?? DataDir; Auto = f.Auto; AdminTool = f.AdminTool; SkipHeroSelect = f.SkipHeroSelect;

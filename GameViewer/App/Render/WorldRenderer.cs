@@ -973,6 +973,8 @@ namespace GameViewer.App.Render
         /// <summary>밤 광원: 밤 색조를 깐 뒤에 덧그린다. 수정/용암 바위는 스스로 빛나고, 내 영웅 둘레는 따뜻하게 밝아져 어두워도 읽힌다.</summary>
         public void DrawLights(IGfx g, ViewerSession s, ViewState v, long now, float night)
         {
+            _lightClipChecked = false;
+            _lightClip = null;
             DrawMapLights(g, v, now, night);
             if (night <= 0.02f) return;
             float wx0, wy0, wx1, wy1; v.VisibleWorld(100f, out wx0, out wy0, out wx1, out wy1);
@@ -990,7 +992,7 @@ namespace GameViewer.App.Render
                 else continue;
                 float flick = 0.85f + 0.15f * (float)Math.Sin(now / 260.0 + it.X * 3f);
                 bool loc = v.BeginLocal(it.X, it.Y);
-                _fx.Glow(g, c, v.ToScreenX(it.X), v.ToScreenY(it.Y) - v.Px(it.Width * 0.25f), v.Px(r) * it.Width * 0.9f, v.Px(r) * it.Width * 0.65f, Math.Min(1f, night * 0.9f) * flick);
+                DrawLightGlow(g, c, v.ToScreenX(it.X), v.ToScreenY(it.Y) - v.Px(it.Width * 0.25f), v.Px(r) * it.Width * 0.9f, v.Px(r) * it.Width * 0.65f, Math.Min(1f, night * 0.9f) * flick);
                 if (loc) v.EndLocal();
             }
             Entity me = s.World.Self;
@@ -1002,7 +1004,7 @@ namespace GameViewer.App.Render
                 // WV14B6: keep the local night light close to the feet in Zone1.
                 bool spring = Map != null && Map.Map.ZoneId == 1;
                 if (spring) sy = v.ToScreenY(my) - v.Px(GroundLift(mx, my));
-                _fx.Glow(g, Color.FromArgb(255, 214, 150), sx, sy,
+                DrawLightGlow(g, Color.FromArgb(255, 214, 150), sx, sy,
                     v.Px(spring ? 2.6f : 4.5f), v.Px(spring ? 1.5f : 2.8f), (spring ? .10f : .22f) * night);
                 if (loc) v.EndLocal();
             }
@@ -1024,6 +1026,7 @@ namespace GameViewer.App.Render
             wx0 -= 10f; wx1 += 10f; wy0 -= 10f; wy1 += 10f + 100f / (float)Math.Max(1.0, v.Scale);
             _lightIdx.Clear();
             Map.CollectLights(wx0, wy0, wx1, wy1, _lightIdx);
+            LightCandidates += _lightIdx.Count;
             float cx = (wx0 + wx1) * .5f, cy = (wy0 + wy1) * .5f;
             _lightOrder.Clear();
             foreach (int index in _lightIdx)
@@ -1045,6 +1048,9 @@ namespace GameViewer.App.Render
                 if (garden && (night < .08f || v.Settings.Quality == GfxQuality.Low || lightTemplate == null)) continue;
                 bool house = MapScene.IsBuildingLight(sprite);
                 bool fire = sprite == "campfire" || o.Template == "campfire";
+                // At this darkness all non-fire strengths are below the existing
+                // .03 cutoff, even at their highest flicker and without rain.
+                if (!fire && night <= .02f) { ++LightDaySkipped; continue; }
                 if (house && (night < .08f || v.Settings.Quality == GfxQuality.Low)) continue;
                 float flick = fire ? 0.82f + 0.18f * (float)Math.Sin(now / 95.0 + o.X * 1.7f) * (float)Math.Sin(now / 230.0 + o.Y) : 0.96f + 0.04f * (float)Math.Sin(now / 400.0 + o.X);
                 float strength = Math.Min(1f, (fire ? Math.Max(0.28f, night * 0.95f) : night * 0.9f) * flick);
@@ -1062,44 +1068,95 @@ namespace GameViewer.App.Render
                     float ry = Math.Clamp(h * (pavilion ? .65f : .32f), 3f, 48f);
                     float dx = pavilion ? w * .32f : ns ? 0f : w * .35f;
                     float dy = pavilion ? -h * .72f : ns ? h * .35f : 0f;
-                    _fx.Glow(g, Color.FromArgb(255, 204, 128), sx-dx, sy+dy, rx, ry, strength*.42f);
+                    DrawLightGlow(g, Color.FromArgb(255, 204, 128), sx-dx, sy+dy, rx, ry, strength*.42f);
                     if (budget > 0 && v.Scale >= 5)
                     {
                         budget--;
-                        _fx.Glow(g, Color.FromArgb(255, 204, 128), sx+dx, sy+(pavilion ? dy : -dy), rx, ry, strength*.42f);
+                        DrawLightGlow(g, Color.FromArgb(255, 204, 128), sx+dx, sy+(pavilion ? dy : -dy), rx, ry, strength*.42f);
                     }
                     if (pavilion && v.Settings.Quality == GfxQuality.High && v.Scale >= 8 && budget > 0)
                     {
                         budget--;
-                        _fx.Glow(g, Color.FromArgb(255, 185, 100), sx, sy-h*.25f,
+                        DrawLightGlow(g, Color.FromArgb(255, 185, 100), sx, sy-h*.25f,
                             Math.Clamp(w*.42f, 3f, 120f), Math.Clamp(h*.48f, 3f, 48f), strength*.28f);
                     }
                 }
                 else if (house && lightTemplate != null)
                 {
                     float width = v.Px(lightTemplate.Width * o.Scale), height = v.Px(lightTemplate.Height * o.Scale);
-                    _fx.Glow(g, Color.FromArgb(255, 198, 118), sx, sy - height * .25f, width * .24f, height * .13f, strength * .24f);
+                    DrawLightGlow(g, Color.FromArgb(255, 198, 118), sx, sy - height * .25f, width * .24f, height * .13f, strength * .24f);
                 }
                 else if (MapScene.IsVillageLantern(sprite) && lightTemplate != null)
                 {
                     float height = v.Px(lightTemplate.Height * o.Scale);
                     float width = v.Px(lightTemplate.Width * o.Scale);
                     float lx = sx + (sprite == "village_post_lantern" ? width * (o.Flip ? -.18f : .18f) : 0f);
-                    _fx.Glow(g, Color.FromArgb(255, 207, 126), lx, sy - height * .55f, width * .65f, height * .42f, strength * .72f);
-                    if (v.Settings.Quality == GfxQuality.High && budget > 0) { budget--; _fx.Glow(g, Color.FromArgb(255, 192, 105), sx, sy, width * .85f, width * .35f, strength * .22f); }
+                    DrawLightGlow(g, Color.FromArgb(255, 207, 126), lx, sy - height * .55f, width * .65f, height * .42f, strength * .72f);
+                    if (v.Settings.Quality == GfxQuality.High && budget > 0) { budget--; DrawLightGlow(g, Color.FromArgb(255, 192, 105), sx, sy, width * .85f, width * .35f, strength * .22f); }
                 }
                 else if (fire)
                 {
-                    _fx.Glow(g, Color.FromArgb(255, 150, 60), sx, sy - v.Px(0.9f), v.Px(6.0f), v.Px(3.8f), strength * .78f);
-                    if (v.Settings.Quality == GfxQuality.High && budget > 0) { budget--; _fx.Glow(g, Color.FromArgb(255, 211, 120), sx, sy - v.Px(0.9f), v.Px(2.2f), v.Px(1.6f), strength * .38f); }
+                    DrawLightGlow(g, Color.FromArgb(255, 150, 60), sx, sy - v.Px(0.9f), v.Px(6.0f), v.Px(3.8f), strength * .78f);
+                    if (v.Settings.Quality == GfxQuality.High && budget > 0) { budget--; DrawLightGlow(g, Color.FromArgb(255, 211, 120), sx, sy - v.Px(0.9f), v.Px(2.2f), v.Px(1.6f), strength * .38f); }
                 }
                 else
                 {
-                    _fx.Glow(g, Color.FromArgb(255, 216, 140), sx, sy - v.Px(3.6f), v.Px(4.6f), v.Px(3.2f), strength * .78f);
-                    if (v.Settings.Quality == GfxQuality.High && budget > 0) { budget--; _fx.Glow(g, Color.FromArgb(255, 198, 120), sx, sy, v.Px(3.6f), v.Px(1.5f), strength * .25f); }
+                    DrawLightGlow(g, Color.FromArgb(255, 216, 140), sx, sy - v.Px(3.6f), v.Px(4.6f), v.Px(3.2f), strength * .78f);
+                    if (v.Settings.Quality == GfxQuality.High && budget > 0) { budget--; DrawLightGlow(g, Color.FromArgb(255, 198, 120), sx, sy, v.Px(3.6f), v.Px(1.5f), strength * .25f); }
                 }
                 if (loc) v.EndLocal();
             }
+        }
+
+        // RP121: preserve the exact light ordering, strength and quality budget.
+        // Only omit a glow whose entire destination is outside the actual owned
+        // GDI surface's visible clip. Non-GDI and unsupported raster states fall
+        // back to the unchanged draw. Probe once, lazily, per light pass.
+        private bool _lightClipChecked;
+        private RectangleF? _lightClip;
+        internal long LightCandidates, LightDaySkipped, LightGlowRequests, LightOffscreenSkipped, LightZeroSkipped;
+        internal void ResetLightPerf()
+        {
+            LightCandidates = LightDaySkipped = LightGlowRequests = LightOffscreenSkipped = LightZeroSkipped = 0;
+        }
+        private void DrawLightGlow(IGfx g, Color color, float cx, float cy, float rx, float ry, float strength)
+        {
+            ++LightGlowRequests;
+            // Identical to the original Glow's zero-level/radius rejection:
+            // Math.Round uses midpoint-to-even, so .5 rounds to zero.
+            if (strength * 7f <= .5f || rx < 1f || ry < 1f)
+            {
+                ++LightZeroSkipped;
+                return;
+            }
+            if (!_lightClipChecked)
+            {
+                _lightClipChecked = true;
+                if (g is GdiGfx gd && gd.TryGetCpuRasterOffset(out float dx, out float dy) && dx == 0f && dy == 0f)
+                {
+                    RectangleF clip = gd.Native.VisibleClipBounds;
+                    if (float.IsFinite(clip.Left) && float.IsFinite(clip.Top) &&
+                        float.IsFinite(clip.Right) && float.IsFinite(clip.Bottom) && clip.Width > 0f && clip.Height > 0f)
+                        _lightClip = clip;
+                }
+            }
+            if (_lightClip is RectangleF bounds &&
+                float.IsFinite(cx) && float.IsFinite(cy) && float.IsFinite(rx) && float.IsFinite(ry) &&
+                rx >= 1f && ry >= 1f)
+            {
+                // Extra four device pixels protect filtering/raster rounding.
+                float left = cx - rx, top = cy - ry;
+                float right = left + rx * 2f, bottom = top + ry * 2f;
+                if (float.IsFinite(left) && float.IsFinite(top) &&
+                    float.IsFinite(right) && float.IsFinite(bottom) &&
+                    (right < bounds.Left - 4f || left > bounds.Right + 4f ||
+                     bottom < bounds.Top - 4f || top > bounds.Bottom + 4f))
+                {
+                    ++LightOffscreenSkipped;
+                    return;
+                }
+            }
+            _fx.Glow(g, color, cx, cy, rx, ry, strength);
         }
 
         /// <summary>발 밑 접지 그림자 + 키가 큰 몸이 빛 반대쪽(오른쪽 아래)으로 드리우는 긴 그림자. 스프라이트의 림 라이트(왼쪽 위)와 같은 방향이다.</summary>

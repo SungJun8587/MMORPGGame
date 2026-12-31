@@ -16,6 +16,8 @@ namespace Game.Persistence;
 public sealed class WriteBehindPlayerStore : IDisposable
 {
     private int _disposed;
+    private readonly ProducerIdentity? _journalProducer;
+    private IProducerFencedJournalStore FencedStore => (IProducerFencedJournalStore)_inner;
     [ThreadStatic] private static int _commitObserverDepth;
 
     private static void RejectObserverReentry()
@@ -79,7 +81,7 @@ public sealed class WriteBehindPlayerStore : IDisposable
 
     public WriteBehindPlayerStore(IPlayerStore inner, int flushIntervalMs = 1000, int batchSize = 100, int maxAttempts = 5, int shutdownTimeoutMs = 10000, int retryBackoffMs = 1000, string journalPath = "", int ownedQueueCapacity = DefaultJournalQueueCapacity, int journalOutageRetries = 5, int journalRetryBackoffMs = 1000, int memoryQueueCapacity = DefaultMemoryQueueCapacity,
         int journalResetThresholdBytes = DefaultJournalResetThresholdBytes,
-        int journalRecoveryReceiptBatchSize = DefaultJournalRecoveryReceiptBatchSize)
+        int journalRecoveryReceiptBatchSize = DefaultJournalRecoveryReceiptBatchSize, ProducerIdentity? journalProducer = null)
     {
         if (ownedQueueCapacity <= 0) throw new ArgumentOutOfRangeException(nameof(ownedQueueCapacity));
         if (memoryQueueCapacity <= 0) throw new ArgumentOutOfRangeException(nameof(memoryQueueCapacity));
@@ -97,13 +99,23 @@ public sealed class WriteBehindPlayerStore : IDisposable
         _journalOutageRetries = journalOutageRetries;
         _journalRetryBackoffMs = journalRetryBackoffMs;
         _inner = inner;
+        _journalProducer = journalProducer;
+        if (journalProducer != null)
+        {
+            journalProducer.Validate();
+            if (string.IsNullOrWhiteSpace(journalPath) || inner is not IProducerFencedJournalStore || inner is not IDurablePlayerOwnershipStore)
+                throw new NotSupportedException("Fenced writer requires durable journal and producer-aware ownership backend.");
+            FencedStore.VerifyFencedJournalStoreAsync(CancellationToken.None).GetAwaiter().GetResult();
+            if (!FencedStore.IsCurrentProducerAsync(journalProducer,CancellationToken.None).GetAwaiter().GetResult())
+                throw new InvalidOperationException("Fenced journal producer is not current.");
+        }
         if (!string.IsNullOrWhiteSpace(journalPath))
         {
             long recoveryStarted = Stopwatch.GetTimestamp();
             _journal = new DurableOperationJournal(journalPath);
             try
             {
-                if (_inner is IJournaledPlayerSaveStore receiptStore)
+                if (_journalProducer == null && _inner is IJournaledPlayerSaveStore receiptStore)
                     receiptStore.VerifyJournalStoreAsync(CancellationToken.None).GetAwaiter().GetResult();
                 ReplayJournalAsync(startup: true).GetAwaiter().GetResult();
                 JournalStartupRecoveryMs = (long)Stopwatch.GetElapsedTime(recoveryStarted).TotalMilliseconds;
@@ -236,6 +248,7 @@ public sealed class WriteBehindPlayerStore : IDisposable
     {
         RejectObserverReentry();
         PlayerSavePayloadHash.Validate(state);
+        if (_journalProducer != null) return false; // never fall back to an unowned save
         if (Volatile.Read(ref _disposed) != 0 || IsFaulted) return false;
         if (_journal == null)
         {
@@ -255,6 +268,7 @@ public sealed class WriteBehindPlayerStore : IDisposable
         RejectObserverReentry();
         ct.ThrowIfCancellationRequested();
         PlayerSavePayloadHash.Validate(state);
+        if (_journalProducer != null) return Task.FromResult(false);
         if (_journal == null) throw new NotSupportedException("Journal saves require a durable journal.");
         return SubmitJournalRequest(state, Guid.Empty, false, ct);
     }
@@ -372,8 +386,12 @@ public sealed class WriteBehindPlayerStore : IDisposable
             if (IsFaulted) return false;
             try
             {
+                if (_journalProducer != null && !await FencedStore.IsCurrentProducerAsync(_journalProducer,CancellationToken.None).ConfigureAwait(false))
+                    throw new InvalidOperationException("Fenced journal producer is stale.");
                 AppendJournalSnapshot(state, transferId, release);
                 await ReplayJournalAsync(startup: false).ConfigureAwait(false);
+                if (_journalProducer != null && !await FencedStore.IsCurrentProducerAsync(_journalProducer,CancellationToken.None).ConfigureAwait(false))
+                    throw new InvalidOperationException("Producer changed after journal commit; do not acknowledge live writer.");
                 return true;
             }
             catch (Exception e)
@@ -388,7 +406,9 @@ public sealed class WriteBehindPlayerStore : IDisposable
 
     private void AppendJournalSnapshot(PlayerState state, Guid transferId, bool release)
     {
-        byte[] payload = PlayerJournalRecord.Encode(state, transferId, release, _inner is IJournaledPlayerSaveStore);
+        byte[] payload = _journalProducer == null
+            ? PlayerJournalRecord.Encode(state, transferId, release, _inner is IJournaledPlayerSaveStore)
+            : PlayerJournalRecord.EncodeFenced(state,transferId,release,_journalProducer);
         _journal!.Enqueue(Guid.NewGuid(), payload);
     }
 
@@ -514,6 +534,24 @@ public sealed class WriteBehindPlayerStore : IDisposable
         PlayerState state = record.State;
         bool versioned = PlayerSavePayloadHash.IsVersioned(state);
         bool owned = record.TransferId != Guid.Empty;
+
+        // An ordinary writer cannot consume a fenced record, and a fenced writer
+        // cannot reinterpret unbound or another producer's journal. Retain evidence.
+        if (record.Producer != _journalProducer)
+            throw new System.IO.InvalidDataException("Journal producer does not match the bound writer.");
+        if (_journalProducer != null)
+        {
+            if (!owned || !record.RequiresReceipt || !await FencedStore.IsCurrentProducerAsync(_journalProducer,ct).ConfigureAwait(false))
+                throw new InvalidOperationException("Fenced journal admission denied.");
+            // No external writer fence has been established. Startup and ambiguous
+            // retries are proof-only; leave unconfirmed operations for offline review.
+            bool allowApplyFenced = !legacyProofOnly;
+            var result = await FencedStore.SaveJournaledAsync(id,state,record.TransferId,record.Release,allowApplyFenced,_journalProducer,ct).ConfigureAwait(false);
+            if (!allowApplyFenced && result != PlayerSaveResult.DuplicateOperation)
+                ValidateResult(state,PlayerSaveResult.UnverifiedVersion,journalOperation:true);
+            ValidateResult(state,result,journalOperation:true);
+            return (null,true);
+        }
 
         if (record.RequiresReceipt)
         {
@@ -672,7 +710,9 @@ public sealed class WriteBehindPlayerStore : IDisposable
         ct.ThrowIfCancellationRequested();
         try
         {
-            ulong? epoch = await owned.ReserveAsync(released.CharId, released.OwnershipEpoch, released.SaveRevision, transferId, ct).ConfigureAwait(false);
+            ulong? epoch = _journalProducer == null
+                ? await owned.ReserveAsync(released.CharId,released.OwnershipEpoch,released.SaveRevision,transferId,ct).ConfigureAwait(false)
+                : await FencedStore.ReserveAsync(released.CharId,released.OwnershipEpoch,released.SaveRevision,transferId,_journalProducer,ct).ConfigureAwait(false);
             if (!epoch.HasValue) return null;
             if (epoch.Value != next) throw new InvalidOperationException("Unexpected reserved epoch.");
             PlayerOwnershipSnapshot? actual = await LoadOwnershipAsync(released.CharId, ct).ConfigureAwait(false);
@@ -735,7 +775,10 @@ public sealed class WriteBehindPlayerStore : IDisposable
         ct.ThrowIfCancellationRequested();
         try
         {
-            if (!await owned.TransitionAsync(expected.CharId, expected.OwnershipEpoch, expected.SaveRevision, expected.TransferId, expected.Phase, next, ct).ConfigureAwait(false)) return null;
+            bool changed = _journalProducer == null
+                ? await owned.TransitionAsync(expected.CharId,expected.OwnershipEpoch,expected.SaveRevision,expected.TransferId,expected.Phase,next,ct).ConfigureAwait(false)
+                : await FencedStore.TransitionAsync(expected.CharId,expected.OwnershipEpoch,expected.SaveRevision,expected.TransferId,expected.Phase,next,_journalProducer,ct).ConfigureAwait(false);
+            if (!changed) return null;
             PlayerOwnershipSnapshot? actual = await LoadOwnershipAsync(expected.CharId, ct).ConfigureAwait(false);
             if (actual != (expected with { Phase = next })) throw new InvalidOperationException("Ownership transition verification failed.");
             return actual;
@@ -766,9 +809,12 @@ public sealed class WriteBehindPlayerStore : IDisposable
         {
             var current = await LoadOwnershipAsync(reserved.CharId, ct).ConfigureAwait(false);
             if (current == null || current != (reserved with { Phase = current.Phase })) return false;
-            if (current.Phase == PlayerOwnershipPhase.Released) return true;
+            if (current.Phase == PlayerOwnershipPhase.Released) return _journalProducer == null;
             if (current.Phase is not (PlayerOwnershipPhase.Reserved or PlayerOwnershipPhase.Restoring) && !(cancellationConfirmed && current.Phase == PlayerOwnershipPhase.Active)) return false;
-            if (!await owned.TransitionAsync(current.CharId, current.OwnershipEpoch, 0, current.TransferId, current.Phase, PlayerOwnershipPhase.Released, ct).ConfigureAwait(false)) return false;
+            bool released = _journalProducer == null
+                ? await owned.TransitionAsync(current.CharId,current.OwnershipEpoch,0,current.TransferId,current.Phase,PlayerOwnershipPhase.Released,ct).ConfigureAwait(false)
+                : await FencedStore.TransitionAsync(current.CharId,current.OwnershipEpoch,0,current.TransferId,current.Phase,PlayerOwnershipPhase.Released,_journalProducer,ct).ConfigureAwait(false);
+            if (!released) return false;
             return await LoadOwnershipAsync(current.CharId, ct).ConfigureAwait(false) == (current with { Phase = PlayerOwnershipPhase.Released });
         }
         catch
@@ -786,7 +832,9 @@ public sealed class WriteBehindPlayerStore : IDisposable
         if (_inner is not IFinalSaveReceiptStore receipts || Volatile.Read(ref _disposed) != 0) return false;
         PlayerState snapshot = PlayerStateCopy.Clone(state);
         ct.ThrowIfCancellationRequested();
-        bool committed = await receipts.HasCommittedFinalAsync(snapshot, transferId, ct).ConfigureAwait(false);
+        bool committed = _journalProducer == null
+            ? await receipts.HasCommittedFinalAsync(snapshot,transferId,ct).ConfigureAwait(false)
+            : await FencedStore.HasCommittedFinalAsync(snapshot,transferId,_journalProducer,ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         return committed && Volatile.Read(ref _disposed) == 0;
     }
@@ -806,7 +854,9 @@ public sealed class WriteBehindPlayerStore : IDisposable
         var current = await LoadOwnershipAsync(state.CharId, ct).ConfigureAwait(false);
         if (current == null || current.OwnershipEpoch != state.OwnershipEpoch || current.TransferId != transferId) return false;
         if (current.Phase == PlayerOwnershipPhase.Released)
-            return current.SaveRevision == state.SaveRevision && await HasCommittedFinalAsync(state, transferId, ct).ConfigureAwait(false);
+            return current.SaveRevision == state.SaveRevision &&
+                (_journalProducer == null || await FencedStore.IsCurrentProducerAsync(_journalProducer,ct).ConfigureAwait(false)) &&
+                await HasCommittedFinalAsync(state, transferId, ct).ConfigureAwait(false);
         if (current.SaveRevision >= state.SaveRevision) return false;
         if (current.Phase == PlayerOwnershipPhase.Active)
         {
@@ -821,7 +871,7 @@ public sealed class WriteBehindPlayerStore : IDisposable
             && await HasCommittedFinalAsync(state, transferId, CancellationToken.None).ConfigureAwait(false);
     }
 
-    public bool SupportsOwnership => _inner is IPlayerOwnershipStore && _inner is IPlayerSaveResultStore;
+    public bool SupportsOwnership => _journalProducer == null && _inner is IPlayerOwnershipStore && _inner is IPlayerSaveResultStore;
 
     // Caller must fence all producers and serialize admission/disposal for this character.
     // Drain is not proof of commit: the database CAS checks the exact expected version.

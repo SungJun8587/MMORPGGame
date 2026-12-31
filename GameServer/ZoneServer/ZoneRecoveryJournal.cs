@@ -43,16 +43,26 @@ internal sealed class ZoneRecoveryJournal : IDisposable
         if (string.IsNullOrWhiteSpace(root)) throw new ArgumentException("Invalid recovery directory/zone.");
         _zoneId = zoneId;
         _directory = DirectoryFor(root, zoneId);
+        ScopedRecoveryPaths.VerifyNoAlias(_directory);
         Directory.CreateDirectory(_directory);
+        ScopedRecoveryPaths.VerifyNoAlias(_directory);
+        string lockPath = Path.Combine(_directory, "recovery.lock");
+        if (File.Exists(lockPath) && (File.GetAttributes(lockPath) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("Unsafe recovery lock path.");
         _lock = new FileStream(Path.Combine(_directory, "recovery.lock"), FileMode.OpenOrCreate,
             FileAccess.ReadWrite, FileShare.None);
         try
         {
             // A crash between creation and publication is ambiguous. Do not hide an incomplete write.
-            if (Directory.EnumerateFiles(_directory, "*.tmp").Any())
-                throw new InvalidDataException("Unresolved recovery temporary file.");
-            foreach (string path in Directory.EnumerateFiles(_directory, "*.hold"))
+            foreach (string path in Directory.EnumerateFileSystemEntries(_directory))
             {
+                if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                    throw new InvalidDataException("Unsafe recovery entry.");
+                if (string.Equals(Path.GetFileName(path), "recovery.lock", StringComparison.OrdinalIgnoreCase)) continue;
+                string extension = Path.GetExtension(path);
+                if (string.Equals(extension, ".resolved", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!string.Equals(extension, ".hold", StringComparison.Ordinal))
+                    throw new InvalidDataException("Unknown or incomplete recovery evidence; offline inspection required.");
                 if (_pending.Count >= MaxPendingRecords) throw new InvalidDataException("Recovery record count exceeds limit.");
                 ZoneRecoveryRecord record = Read(path, zoneId);
                 if (!_pending.TryAdd(record.Key, record)) throw new InvalidDataException("Duplicate recovery identity.");

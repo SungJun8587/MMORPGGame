@@ -160,10 +160,50 @@ try
     File.WriteAllText(defaultPath, patchDefaults.ToJsonString());
     Assert(TopologyRuntime.TryPreparePatch(ref patchArgs, out bool pp) && pp && !TopologyRuntime.Enabled, "patch preview with valid release ID");
     File.WriteAllText(defaultPath, originalDefaults);
-    var badDiagnostic = JsonNode.Parse(originalDefaults)!;
-    badDiagnostic["Development"]!["EnableGroupClaimDiagnostic"] = true;
-    File.WriteAllText(defaultPath, badDiagnostic.ToJsonString());
-    Assert(!Run("GatewayServer", 1, 1, 101), "claim diagnostic without split denied");
+    // Each diagnostic case explicitly sets its prerequisites. Managed names
+    // require split mode, so disable them to isolate the diagnostic guard.
+    try
+    {
+        foreach (bool split in new[] { false, true })
+        foreach (bool diagnostic in new[] { false, true })
+        {
+            var fixture = JsonNode.Parse(originalDefaults)!;
+            fixture["Development"]!["EnableSplitAccountDatabase"] = split;
+            fixture["Development"]!["EnableManagedDatabaseNames"] = false;
+            fixture["Development"]!["EnableGroupClaimDiagnostic"] = diagnostic;
+            fixture["Development"]!["ScopedRecoveryRoot"] = "";
+            File.WriteAllText(defaultPath, fixture.ToJsonString());
+            bool expected = split || !diagnostic;
+            Assert(Run("GatewayServer", 1, 1, 101) == expected,
+                $"claim diagnostic preview: split={split}, diagnostic={diagnostic}");
+            string[] diagnosticAccountArgs = { "--topology-dir", temp, "--validate-topology" };
+            bool accepted = TopologyRuntime.TryPrepareAccount(ref diagnosticAccountArgs, out bool diagnosticPreview);
+            Assert(accepted == expected && (!accepted || diagnosticPreview),
+                $"account diagnostic preview: split={split}, diagnostic={diagnostic}");
+        }
+        Assert(!TopologyRuntime.Enabled, "diagnostic previews leave snapshot unchanged");
+    }
+    finally { File.WriteAllText(defaultPath, originalDefaults); }
+    // The new rehearsal flag alone must never unlock the configured managed DB.
+    var unsafeRehearsal = JsonNode.Parse(originalDefaults)!;
+    unsafeRehearsal["Development"]!["EnableProcessRehearsal"] = true;
+    unsafeRehearsal["Development"]!["EnableGroupClaimDiagnostic"] = true;
+    unsafeRehearsal["Development"]!["EnableSplitAccountDatabase"] = true;
+    unsafeRehearsal["Development"]!["EnableManagedDatabaseNames"] = true;
+    File.WriteAllText(defaultPath, unsafeRehearsal.ToJsonString());
+    Assert(!Run("GatewayServer",1,1,101), "managed topology cannot enable process rehearsal");
+    unsafeRehearsal["Development"]!["EnableManagedDatabaseNames"] = false;
+    unsafeRehearsal["Development"]!["ScopedRecoveryRoot"] = Path.Combine(Path.GetDirectoryName(temp)!,"ScopedRecovery");
+    File.WriteAllText(defaultPath,unsafeRehearsal.ToJsonString());
+    Assert(!Run("GatewayServer",1,1,101), "normal database endpoints cannot enable process rehearsal");
+    File.WriteAllText(defaultPath, originalDefaults);
+    var unsafeConcurrent = JsonNode.Parse(originalDefaults)!;
+    unsafeConcurrent["Development"]!["EnableConcurrentProcessRehearsal"] = true;
+    unsafeConcurrent["Development"]!["EnableProcessRehearsal"] = false;
+    File.WriteAllText(defaultPath, unsafeConcurrent.ToJsonString());
+    Assert(!Run("GatewayServer",1,1,101), "concurrent flag without fixture denied");
+    string[] concurrentAccountArgs = { "--topology-dir", temp, "--validate-topology" };
+    Assert(!TopologyRuntime.TryPrepareAccount(ref concurrentAccountArgs, out _), "account concurrent flag without fixture denied");
     File.WriteAllText(defaultPath, originalDefaults);
     var badRecovery = JsonNode.Parse(originalDefaults)!;
     badRecovery["Development"]!["ScopedRecoveryRoot"] = "relative";
@@ -171,6 +211,106 @@ try
     Assert(!Run("ZoneServer", 1, 1, 1), "unsafe recovery root denied");
     File.WriteAllText(defaultPath, originalDefaults);
     Assert(a.ZoneRecoveryDirectory(temp, 1) != b.ZoneRecoveryDirectory(temp, 1), "same Zone1 has distinct scoped path");
+    string evidence = Path.Combine(temp, "legacy-evidence-test");
+    Directory.CreateDirectory(evidence);
+    bool LegacyDenied()
+    {
+        try { ScopedRecoveryPaths.VerifyLegacyZoneEmpty(evidence); return false; }
+        catch (InvalidOperationException) { return true; }
+        catch (IOException) { return true; }
+    }
+    Assert(!LegacyDenied(), "empty legacy recovery allowed");
+    foreach (string name in new[] { "pending.HOLD", "partial.tmp", "unknown.bin" })
+    {
+        string file = Path.Combine(evidence, name);
+        File.WriteAllText(file, "fixture");
+        Assert(LegacyDenied(), "legacy evidence denied: " + name);
+        File.Delete(file);
+    }
+    File.WriteAllText(Path.Combine(evidence, "done.resolved"), "fixture");
+    Assert(!LegacyDenied(), "resolved legacy evidence allowed");
+    Directory.CreateDirectory(Path.Combine(evidence, "unexpected"));
+    Assert(LegacyDenied(), "unexpected legacy directory denied");
+    Directory.Delete(Path.Combine(evidence, "unexpected"));
+    using (var held = new FileStream(Path.Combine(evidence, "recovery.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+        Assert(LegacyDenied(), "busy legacy recovery lock denied");
+    Assert(!LegacyDenied(), "released legacy recovery lock allowed");
+    string inventory = Path.Combine(temp, "scoped-inventory");
+    string priorZone = b.ZoneRecoveryDirectory(inventory, 1);
+    Directory.CreateDirectory(priorZone);
+    bool InventoryDenied()
+    {
+        try { ScopedRecoveryPaths.VerifyScopedInventory(inventory); return false; }
+        catch (InvalidOperationException) { return true; }
+        catch (IOException) { return true; }
+    }
+    Assert(!InventoryDenied(), "empty prior channel inventory allowed");
+    string priorHold = Path.Combine(priorZone, "pending.hold");
+    File.WriteAllText(priorHold, "fixture");
+    Assert(InventoryDenied(), "prior channel pending evidence blocks inventory");
+    File.Delete(priorHold);
+    File.WriteAllText(Path.Combine(priorZone, "done.resolved"), "fixture");
+    Assert(!InventoryDenied(), "resolved prior channel evidence allowed");
+    string unknown = Path.Combine(inventory, "unknown.bin");
+    File.WriteAllText(unknown, "fixture");
+    Assert(InventoryDenied(), "unknown scoped root entry denied");
+    File.Delete(unknown);
+    using (var held = new FileStream(Path.Combine(priorZone, "recovery.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+    {
+        Assert(InventoryDenied(), "prior channel busy lock denied");
+        ScopedRecoveryPaths.VerifyScopedInventory(inventory, a);
+        Assert(true, "concurrent fixture tolerates only known peer lock");
+        bool ownDenied = false;
+        try { ScopedRecoveryPaths.VerifyScopedInventory(inventory, b); }
+        catch (IOException) { ownDenied = true; }
+        Assert(ownDenied, "concurrent fixture rejects own busy lock");
+        File.WriteAllText(priorHold,"fixture");
+        bool peerEvidenceDenied = false;
+        try { ScopedRecoveryPaths.VerifyScopedInventory(inventory,a); }
+        catch (InvalidOperationException) { peerEvidenceDenied = true; }
+        Assert(peerEvidenceDenied,"concurrent fixture rejects peer pending evidence");
+        File.Delete(priorHold);
+    }
+    Assert(!InventoryDenied(), "prior channel released lock allowed");
+
+    string prepared = Path.Combine(temp, "prepared-recovery");
+    ScopedRecoveryPaths.PrepareZoneDirectory(prepared, a, 1);
+    ScopedRecoveryPaths.PrepareZoneDirectory(prepared, b, 1);
+    ScopedRecoveryPaths.PrepareZoneDirectory(prepared, other, 1);
+    Assert(Directory.Exists(a.ZoneRecoveryDirectory(prepared, 1)), "g1/c1 recovery prepared");
+    Assert(Directory.Exists(b.ZoneRecoveryDirectory(prepared, 1)), "g1/c2 recovery prepared");
+    Assert(Directory.Exists(other.ZoneRecoveryDirectory(prepared, 1)), "g2/c1 recovery prepared");
+    ScopedRecoveryPaths.PrepareZoneDirectory(prepared, a, 1);
+    Assert(Directory.GetFileSystemEntries(a.ZoneRecoveryDirectory(prepared, 1)).Length == 0, "repeat preparation preserves empty directory");
+    foreach (var route in new[] { a, b, other })
+    {
+        ScopedRecoveryPaths.PrepareGatewayDirectory(prepared, route);
+        Assert(Directory.Exists(route.GatewayRecoveryDirectory(prepared)), "Gateway reservation prepared: " + route.RelativeRecoveryRoot);
+    }
+    Assert(a.GatewayRecoveryDirectory(prepared) != b.GatewayRecoveryDirectory(prepared) &&
+        a.GatewayRecoveryDirectory(prepared) != other.GatewayRecoveryDirectory(prepared), "Gateway reservation isolated");
+    string gatewayEvidence = Path.Combine(b.GatewayRecoveryDirectory(prepared), "pending.journal");
+    File.WriteAllText(gatewayEvidence, "fixture");
+    bool gatewayDenied = false;
+    try { ScopedRecoveryPaths.PrepareGatewayDirectory(prepared, a); }
+    catch (InvalidOperationException) { gatewayDenied = true; }
+    Assert(gatewayDenied && File.Exists(gatewayEvidence), "prior Gateway journal blocks new reservation without deletion");
+    File.Delete(gatewayEvidence);
+    string noncanonical = Path.Combine(prepared, "Group-001");
+    Directory.CreateDirectory(noncanonical);
+    bool denied = false;
+    try { ScopedRecoveryPaths.PrepareZoneDirectory(prepared, a, 2); }
+    catch (InvalidOperationException) { denied = true; }
+    Assert(denied && !Directory.Exists(a.ZoneRecoveryDirectory(prepared, 2)), "noncanonical group blocks preparation");
+    Directory.Delete(noncanonical);
+    string blocker = Path.Combine(b.ZoneRecoveryDirectory(prepared, 1), "pending.hold");
+    File.WriteAllText(blocker, "fixture");
+    denied = false;
+    try { ScopedRecoveryPaths.PrepareZoneDirectory(prepared, a, 2); }
+    catch (InvalidOperationException) { denied = true; }
+    Assert(denied && File.Exists(blocker) && !Directory.Exists(a.ZoneRecoveryDirectory(prepared, 2)), "prior channel evidence blocks preparation without deletion");
+    File.Delete(blocker);
+
     string[] accountArgs = { "--topology-dir", temp, "--validate-topology" };
     Assert(TopologyRuntime.TryPrepareAccount(ref accountArgs, out bool ap) && ap && !TopologyRuntime.Enabled, "AccountServer central preview");
     Assert(Run("ZoneServer", 1, 1, 1), "zone preview");
@@ -202,7 +342,16 @@ try
     Restore();
     Assert(!TopologyRuntime.Enabled, "preview and failures do not install snapshot");
     // Last case initializes the process-wide snapshot. No real credentials or connection.
-    Environment.SetEnvironmentVariable("MMO_GAME01_DB_PASSWORD", "smoke-test-only");
+    var snapshotInfra = JsonNode.Parse(File.ReadAllText(Path.Combine(temp, "Infrastructure.json")))!;
+    foreach (var item in snapshotInfra["MySql"]!.AsObject())
+        Environment.SetEnvironmentVariable(item.Value!["PasswordEnv"]!.GetValue<string>(), "smoke-test-only");
+    foreach (var item in snapshotInfra["Redis"]!.AsObject())
+        if (item.Value!["PasswordEnv"] is JsonNode passwordEnv)
+            Environment.SetEnvironmentVariable(passwordEnv.GetValue<string>(), "smoke-test-only");
+    var snapshotSecrets = JsonNode.Parse(File.ReadAllText(Path.Combine(temp, "ServerSecrets.json")))!;
+    int secretIndex = 0;
+    foreach (string key in new[] { "AccountAuthSecretEnv", "GatewayKeyEnv", "ZoneAuthSecretEnv" })
+        Environment.SetEnvironmentVariable(snapshotSecrets[key]!.GetValue<string>(), new string((char)('a' + secretIndex++), 32));
     Assert(Run("GatewayServer", 1, 1, 101, false), "single dev topology snapshot");
     var options = JsonNode.Parse(TopologyRuntime.Read("gatewayserver_config.json")!)!;
     Assert(options["Port"]!.GetValue<int>() == 7000 && options["ZonePort"]!.GetValue<int>() == 7100,

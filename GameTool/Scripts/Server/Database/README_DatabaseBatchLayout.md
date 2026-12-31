@@ -34,7 +34,10 @@ K:\GitHub\MMORPGGame 기준으로 아래 네 배치 파일은 루트에서 GameT
 기존 Compress-Source.ps1에 선택적 -RootFilesOnly/-IncludeExtensions/-ArchiveNamePrefix를 추가했다. 기존 일반 폴더 압축의 기본 동작은 유지된다.
 
 ## Invoke-DatabaseProvisioning.ps1
-공통 실행 엔진(파라미터 및 경로 조립, Plan/Validate/Initialize/Update/Audit/CopyAccounts 모드, Apply/Offline 검증, DatabaseProvisioner dotnet run, 종료 코드 전달).
-Initialize/Update/Validate PS1, GameTool DatabaseDiagnosticsDialog, Start-TopologyStack.ps1이 참조한다. 삭제하면 이 작업들이 실패하므로 유지한다. 이 패치에서 공통 엔진의 동작은 수정하지 않았다.
+공통 실행 엔진(파라미터 및 경로 조립, Plan/Validate/Initialize/Update/Audit/CopyAccounts 모드, Apply/Offline 검증, DatabaseMigrator Release 실행 파일, 종료 코드 전달).
+Initialize/Update/Validate PS1, GameTool DatabaseDiagnosticsDialog, Start-TopologyStack.ps1이 참조한다. 삭제하면 이 작업들이 실패하므로 유지한다. DBM04부터 자동 빌드하지 않고 Release 실행 파일만 호출한다.
 
 현재 Windows PowerShell/cmd 환경이 없어 실행 테스트는 수행하지 못했다. 원본/목적지 해시, BAT 대상 경로, ZIP 상대 경로, 압축 필터 설정을 정적 검증했다.
+
+## DBM04
+먼저 Build-DatabaseMigrator.bat를 실행한다. 이후 Get-DatabaseStatus.bat, Get-DatabaseHistory.bat로 읽기 전용 조회 가능. 기존 초기화/업데이트/검증 BAT와 서버 preflight도 동일 실행 파일을 사용한다. 소스 수정 후 반드시 다시 빌드한다.

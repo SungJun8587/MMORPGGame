@@ -1,4 +1,4 @@
-﻿// MySqlPlayerStore.cs : Dapper + MySqlConnector 로 만든 IPlayerStore. 스키마는 Persistence/Schema/001_players.sql.
+﻿// MySqlPlayerStore.cs : Dapper + MySqlConnector 로 만든 IPlayerStore. 스키마는 DatabaseMigrator/Schema/Game/001_players.sql.
 // 커넥션 풀은 MySqlConnector 가 연결 문자열 옵션(MaximumPoolSize, MinimumPoolSize, ConnectionIdleTimeout 등)으로 관리한다.
 // 예) "Server=127.0.0.1;Port=3306;Database=game;User ID=game;Password=...;MaximumPoolSize=16;Pooling=true"
 using System;
@@ -14,7 +14,7 @@ using MySqlConnector;
 
 namespace Game.Persistence.MySql;
 
-public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPlayerSaveResultStore, IDurablePlayerOwnershipStore, IOfflineOwnershipRecoveryStore, IFinalSaveReceiptStore, IProducerIdentityStore, IJournaledPlayerSaveStore, IJournalReceiptBatchCleanupStore, IDisposable
+public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPlayerSaveResultStore, IDurablePlayerOwnershipStore, IOfflineOwnershipRecoveryStore, IFinalSaveReceiptStore, IProducerIdentityStore, IProducerFencedJournalStore, IJournalReceiptBatchCleanupStore, IDisposable
 {
     private readonly MySqlDb _db;
     private readonly bool _ownsDb;
@@ -601,6 +601,26 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
         }, ct).ConfigureAwait(false);
     }
 
+    // Exact producer-bound final receipt is historical evidence only.
+    public async Task<bool> HasCommittedFinalAsync(PlayerState state, Guid transferId, ProducerIdentity producer, CancellationToken ct)
+    {
+        producer.Validate();
+        byte[] hash = FinalSaveReceiptHash.Compute(state,transferId);
+        return await _db.QueryWithRetryAsync("player.fenced-final-receipt", async (conn,t) =>
+        {
+            byte[]? stored = await conn.QuerySingleOrDefaultAsync<byte[]>(new CommandDefinition(
+                @"SELECT f.payload_hash FROM player_final_save_receipt f
+                JOIN player_final_receipt_producer p ON p.char_id=f.char_id AND p.ownership_epoch=f.ownership_epoch
+                    AND p.transfer_id=f.transfer_id AND p.save_revision=f.save_revision
+                WHERE f.char_id=@CharId AND f.ownership_epoch=@Epoch AND f.transfer_id=@Id AND f.save_revision=@Revision AND f.hash_version=1
+                    AND p.server_id=@Server AND p.instance_epoch=@ProducerEpoch AND p.instance_id=@Instance",
+                new { state.CharId, Epoch=state.OwnershipEpoch, Id=transferId.ToString("N"), Revision=state.SaveRevision,
+                    Server=producer.ServerId.ToString("N"), ProducerEpoch=producer.InstanceEpoch, Instance=producer.InstanceId.ToString("N") },
+                cancellationToken:t)).ConfigureAwait(false);
+            return stored != null && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(stored,hash);
+        },ct).ConfigureAwait(false);
+    }
+
     private sealed class JournalReceiptRow
     {
         public ushort HashVersion { get; set; }
@@ -608,13 +628,13 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
     }
 
     private static async Task<PlayerSaveResult?> ReadJournalReceiptAsync(MySqlConnection conn, MySqlTransaction tx,
-        Guid operationId, byte[] hash, CancellationToken ct)
+        Guid operationId, byte[] hash, ushort hashVersion, CancellationToken ct)
     {
         JournalReceiptRow? receipt = await conn.QuerySingleOrDefaultAsync<JournalReceiptRow>(new CommandDefinition(
             "SELECT hash_version AS HashVersion, payload_hash AS PayloadHash FROM player_journal_receipt WHERE operation_id = @Id FOR UPDATE",
             new { Id = operationId.ToString("N") }, tx, cancellationToken: ct)).ConfigureAwait(false);
         if (receipt == null) return null;
-        if (receipt.HashVersion != PlayerJournalRecord.HashVersion) return PlayerSaveResult.UnverifiedVersion;
+        if (receipt.HashVersion != hashVersion) return PlayerSaveResult.UnverifiedVersion;
         return PlayerSavePayloadHash.Matches(receipt.PayloadHash, hash)
             ? PlayerSaveResult.DuplicateOperation : PlayerSaveResult.ConflictingVersion;
     }
@@ -626,19 +646,46 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
             cancellationToken: t)), ct).ConfigureAwait(false);
     }
 
-    public async Task<PlayerSaveResult> SaveJournaledAsync(Guid operationId, PlayerState state, Guid transferId,
+    public async Task VerifyFencedJournalStoreAsync(CancellationToken ct)
+    {
+        await VerifyJournalStoreAsync(ct).ConfigureAwait(false);
+        await _db.QueryWithRetryAsync("player.fenced-journal-schema",async (conn,t) =>
+        {
+            await conn.ExecuteAsync(new CommandDefinition("SELECT server_id, instance_epoch, instance_id FROM producer_identity LIMIT 0",cancellationToken:t)).ConfigureAwait(false);
+            await conn.ExecuteAsync(new CommandDefinition("SELECT char_id, server_id, instance_epoch, instance_id FROM player_ownership_producer LIMIT 0",cancellationToken:t)).ConfigureAwait(false);
+            await conn.ExecuteAsync(new CommandDefinition("SELECT char_id, ownership_epoch, transfer_id, save_revision, server_id, instance_epoch, instance_id FROM player_final_receipt_producer LIMIT 0",cancellationToken:t)).ConfigureAwait(false);
+            return true;
+        },ct).ConfigureAwait(false);
+    }
+
+    public Task<PlayerSaveResult> SaveJournaledAsync(Guid operationId, PlayerState state, Guid transferId,
         bool release, bool allowApply, CancellationToken ct)
+        => SaveJournaledCoreAsync(operationId,state,transferId,release,allowApply,null,ct);
+
+    public Task<PlayerSaveResult> SaveJournaledAsync(Guid operationId, PlayerState state, Guid transferId,
+        bool release, bool allowApply, ProducerIdentity producer, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(producer);
+        producer.Validate();
+        return SaveJournaledCoreAsync(operationId,state,transferId,release,allowApply,producer,ct);
+    }
+
+    private async Task<PlayerSaveResult> SaveJournaledCoreAsync(Guid operationId, PlayerState state, Guid transferId,
+        bool release, bool allowApply, ProducerIdentity? producer, CancellationToken ct)
     {
         if (operationId == Guid.Empty) throw new ArgumentException("Invalid journal operation ID.", nameof(operationId));
         // Validate identity and freeze the complete input before awaiting.
         ArgumentNullException.ThrowIfNull(state);
         state = PlayerStateCopy.Clone(state);
-        byte[] receiptHash = PlayerJournalRecord.ComputeReceiptHash(state, transferId, release);
+        ushort hashVersion = producer == null ? PlayerJournalRecord.HashVersion : PlayerJournalRecord.FencedHashVersion;
+        byte[] receiptHash = producer == null
+            ? PlayerJournalRecord.ComputeReceiptHash(state,transferId,release)
+            : PlayerJournalRecord.ComputeFencedReceiptHash(state,transferId,release,producer);
         await _saveGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var result = await SaveBatchCoreAsync(new[] { state }, ct, transferId == Guid.Empty ? null : transferId,
-                release, journalOperationId: operationId, journalReceiptHash: receiptHash, journalAllowApply: allowApply).ConfigureAwait(false);
+                release, producer, journalOperationId: operationId, journalReceiptHash: receiptHash, journalAllowApply: allowApply, journalHashVersion: hashVersion).ConfigureAwait(false);
             return result[state.CharId];
         }
         catch (TransactionCommitUncertainException e)
@@ -690,7 +737,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
     }
 
     private async Task<IReadOnlyDictionary<ulong, PlayerSaveResult>> SaveBatchCoreAsync(IReadOnlyList<PlayerState> states, CancellationToken ct, Guid? transferId = null, bool release = false, ProducerIdentity? producer = null,
-        Guid? journalOperationId = null, byte[]? journalReceiptHash = null, bool journalAllowApply = true)
+        Guid? journalOperationId = null, byte[]? journalReceiptHash = null, bool journalAllowApply = true, ushort journalHashVersion = PlayerJournalRecord.HashVersion)
     {
         if (release && (!transferId.HasValue || states.Count != 1))
             throw new ArgumentException("Final save requires exactly one owned snapshot.");
@@ -717,7 +764,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
             if (journalOperationId.HasValue)
             {
                 // Resolve historical receipts before any player or ownership mutation.
-                PlayerSaveResult? receipt = await ReadJournalReceiptAsync(conn, tx, journalOperationId.Value, journalReceiptHash!, t).ConfigureAwait(false);
+                PlayerSaveResult? receipt = await ReadJournalReceiptAsync(conn, tx, journalOperationId.Value, journalReceiptHash!, journalHashVersion, t).ConfigureAwait(false);
                 if (receipt.HasValue || !journalAllowApply)
                 {
                     results[ordered[0].CharId] = receipt ?? PlayerSaveResult.UnverifiedVersion;
@@ -738,14 +785,20 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
             foreach (PlayerState s in ordered)
             {
                 var key = new { CharId = s.CharId };
-                await conn.ExecuteAsync(new CommandDefinition("INSERT INTO player_save_version (char_id) VALUES (@CharId) ON DUPLICATE KEY UPDATE char_id = char_id", key, tx, cancellationToken: t)).ConfigureAwait(false);
-                PlayerRow version = await conn.QuerySingleAsync<PlayerRow>(new CommandDefinition("SELECT ownership_epoch AS OwnershipEpoch, save_revision AS SaveRevision FROM player_save_version WHERE char_id = @CharId FOR UPDATE", key, tx, cancellationToken: t)).ConfigureAwait(false);
+                if (producer == null)
+                    await conn.ExecuteAsync(new CommandDefinition("INSERT INTO player_save_version (char_id) VALUES (@CharId) ON DUPLICATE KEY UPDATE char_id = char_id", key, tx, cancellationToken: t)).ConfigureAwait(false);
+                PlayerRow? version = await conn.QuerySingleOrDefaultAsync<PlayerRow>(new CommandDefinition("SELECT ownership_epoch AS OwnershipEpoch, save_revision AS SaveRevision FROM player_save_version WHERE char_id = @CharId FOR UPDATE", key, tx, cancellationToken: t)).ConfigureAwait(false);
+                if (version == null)
+                {
+                    results[s.CharId] = PlayerSaveResult.InvalidOwnership;
+                    continue;
+                }
                 // The character version lock serializes same-character replays. If a
                 // colliding ID is concurrently used on another character, the receipt
                 // primary key rejects one transaction, rolling all its effects back.
                 if (journalOperationId.HasValue)
                 {
-                    PlayerSaveResult? receipt = await ReadJournalReceiptAsync(conn, tx, journalOperationId.Value, journalReceiptHash!, t).ConfigureAwait(false);
+                    PlayerSaveResult? receipt = await ReadJournalReceiptAsync(conn, tx, journalOperationId.Value, journalReceiptHash!, journalHashVersion, t).ConfigureAwait(false);
                     if (receipt.HasValue)
                     {
                         results[s.CharId] = receipt.Value;
@@ -768,9 +821,14 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
                     }
                     if (release && phase == (byte)PlayerOwnershipPhase.Released && version.SaveRevision == s.SaveRevision)
                     {
-                        byte[]? committedHash = await conn.QuerySingleOrDefaultAsync<byte[]>(new CommandDefinition(
-                            "SELECT payload_hash FROM player_final_save_receipt WHERE char_id = @CharId AND ownership_epoch = @Epoch AND transfer_id = @Id AND save_revision = @Revision AND hash_version = 1",
-                            new { s.CharId, Epoch = s.OwnershipEpoch, Id = transferId.Value.ToString("N"), Revision = s.SaveRevision }, tx, cancellationToken: t)).ConfigureAwait(false);
+                        string finalSql = "SELECT f.payload_hash FROM player_final_save_receipt f WHERE f.char_id = @CharId AND f.ownership_epoch = @Epoch AND f.transfer_id = @Id AND f.save_revision = @Revision AND f.hash_version = 1";
+                        if (producer != null)
+                            finalSql += @" AND EXISTS (SELECT 1 FROM player_final_receipt_producer p
+                                WHERE p.char_id=f.char_id AND p.ownership_epoch=f.ownership_epoch AND p.transfer_id=f.transfer_id AND p.save_revision=f.save_revision
+                                AND p.server_id=@Server AND p.instance_epoch=@ProducerEpoch AND p.instance_id=@Instance)";
+                        byte[]? committedHash = await conn.QuerySingleOrDefaultAsync<byte[]>(new CommandDefinition(finalSql,
+                            new { s.CharId, Epoch = s.OwnershipEpoch, Id = transferId.Value.ToString("N"), Revision = s.SaveRevision,
+                                Server=producer?.ServerId.ToString("N"), ProducerEpoch=producer?.InstanceEpoch, Instance=producer?.InstanceId.ToString("N") }, tx, cancellationToken: t)).ConfigureAwait(false);
                         results[s.CharId] = committedHash != null && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(committedHash, finalHash!)
                             ? PlayerSaveResult.DuplicateVersion : PlayerSaveResult.InvalidOwnership;
                         continue;
@@ -928,7 +986,9 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
                         quests.Add(new object?[] { s.CharId, (uint)r.QuestId, true, (uint)r.Day, new byte[PlayerState.MaxQuestObjectives * 2] });
                 }
             }
-            if (toCommit.Count == 0) return;
+            // Fingerprint commits track legacy cache updates only. Versioned and
+            // journaled writes must reach the payload and receipt transaction tail.
+            if (toCommit.Count == 0 && !versionedWritten && !journalOperationId.HasValue) return;
             SqlBatch b = new SqlBatch();
             if (players.Count != 0)
                 b.AddUpsertRows("players", PlayerCols, PlayerKey, players);
@@ -964,7 +1024,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
                 if (result is PlayerSaveResult.Applied or PlayerSaveResult.Unchanged or PlayerSaveResult.DuplicateVersion)
                     await conn.ExecuteAsync(new CommandDefinition(
                         "INSERT INTO player_journal_receipt (operation_id, char_id, hash_version, payload_hash) VALUES (@Id, @CharId, @HashVersion, @Hash)",
-                        new { Id = journalOperationId.Value.ToString("N"), CharId = ordered[0].CharId, HashVersion = PlayerJournalRecord.HashVersion, Hash = journalReceiptHash }, tx, cancellationToken: t)).ConfigureAwait(false);
+                        new { Id = journalOperationId.Value.ToString("N"), CharId = ordered[0].CharId, HashVersion = journalHashVersion, Hash = journalReceiptHash }, tx, cancellationToken: t)).ConfigureAwait(false);
             }
             tablesWritten = (players.Count != 0 ? 1 : 0) + (walletKeys.Count != 0 ? 1 : 0) + (skillKeys.Count != 0 ? 1 : 0) + (itemKeys.Count != 0 ? 1 : 0) + (petKeys.Count != 0 ? 1 : 0) + (shopBuyKeys.Count != 0 ? 1 : 0) + (packageKeys.Count != 0 ? 1 : 0) + (mailKeys.Count != 0 ? 1 : 0) + (questKeys.Count != 0 ? 1 : 0) + (attendanceKeys.Count != 0 ? 1 : 0) + (growthKeys.Count != 0 ? 1 : 0) + (equipKeys.Count != 0 ? 1 : 0) + (enhanceKeys.Count != 0 ? 1 : 0);
         }, ct, System.Data.IsolationLevel.ReadCommitted, reportUncertainCommit: journalOperationId.HasValue).ConfigureAwait(false);

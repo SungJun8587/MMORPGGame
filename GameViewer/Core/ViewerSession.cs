@@ -235,6 +235,7 @@ namespace GameViewer.Core
         }
         public void Start(long now)
         {
+            CancelCentralAuth();
             _waitingDataVersion = false;
             State = SessionState.Connecting;
             ConnectStartedMs = now;
@@ -277,6 +278,7 @@ namespace GameViewer.Core
 
         public void Update(long now)
         {
+            PollCentralAuth();
             if (State == SessionState.Connecting)
             {
                 if (_connectState == 1)
@@ -872,7 +874,7 @@ namespace GameViewer.Core
         }
 
         private volatile bool _disposed;
-        public void Dispose() { CancelClickNavigation(); _disposed = true; _gridWork = null; _clickGrid = null; Reconnect.Reset(); Net.Close(); }
+        public void Dispose() { CancelCentralAuth(); CancelClickNavigation(); _disposed = true; _gridWork = null; _clickGrid = null; Reconnect.Reset(); Net.Close(); }
 
         private static float Clamp(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
     }

@@ -100,7 +100,7 @@
   "Development": {
     "EnableSplitAccountDatabase": true,
     "EnableGroupClaimDiagnostic": false,
-    "ScopedRecoveryRoot": "",
+    "ScopedRecoveryRoot": "K:\\GitHub\\MMORPGGame\\GameServer\\Runtime\\ScopedRecovery",
     "EnableManagedDatabaseNames": true
   }
 }

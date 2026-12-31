@@ -1,9 +1,12 @@
 ﻿# CFG09 opt-in local development stack. Windows PowerShell 5.1+.
 [CmdletBinding()]
 param(
-    [ValidateSet('Plan','Validate','Run')][string]$Mode = 'Plan',
+    [ValidateSet('Plan','Validate','Run','OfflineCheck')][string]$Mode = 'Plan',
     [string]$ConfigDir,
     [string]$BinDir,
+    [switch]$RequireOfflineReadiness,
+    [switch]$CheckAllRoutes,
+    [ValidateRange(0,30)][int]$RehearsalStopAfterSec = 0,
     [ValidateRange(10,300)][int]$StartupTimeoutSec = 60,
     [ValidateRange(30,300)][int]$ShutdownTimeoutSec = 45
 )
@@ -17,7 +20,9 @@ if (!$BinDir) { $BinDir = Join-Path $root 'Bin\Release' }
 $ConfigDir = (Resolve-Path -LiteralPath $ConfigDir).Path
 $BinDir = [IO.Path]::GetFullPath($BinDir)
 $runtime = Join-Path $root 'Runtime\TopologyStack'
-$marker = Join-Path $runtime 'active.json'
+$normalRuntime = $runtime
+$normalMarker = Join-Path $runtime 'active.json'
+$marker = $normalMarker
 $names = @('Infrastructure.json','ServerTopology.json','ServerDefaults.json','ServerSecrets.json')
 function Get-Fingerprints {
     return (@($names | ForEach-Object {
@@ -29,6 +34,20 @@ $topology = Get-Content -LiteralPath (Join-Path $ConfigDir 'ServerTopology.json'
 $defaults = Get-Content -LiteralPath (Join-Path $ConfigDir 'ServerDefaults.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $infra = Get-Content -LiteralPath (Join-Path $ConfigDir 'Infrastructure.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $secrets = Get-Content -LiteralPath (Join-Path $ConfigDir 'ServerSecrets.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$rehearsalFlag = $defaults.Development.PSObject.Properties['EnableProcessRehearsal']
+$rehearsal = $null -ne $rehearsalFlag -and $rehearsalFlag.Value -eq $true
+$concurrentFlag = $defaults.Development.PSObject.Properties['EnableConcurrentProcessRehearsal']
+$concurrent = $null -ne $concurrentFlag -and $concurrentFlag.Value -eq $true
+if ($concurrent -and !$rehearsal) { throw 'Concurrent mode requires disposable rehearsal.' }
+if ($rehearsal -and $Mode -eq 'Run') {
+    if ($RehearsalStopAfterSec -eq 0 -or $RequireOfflineReadiness) { throw 'Disposable rehearsal requires the automatic timed shutdown mode.' }
+    if ($ConfigDir -eq (Join-Path $root 'Config')) { throw 'Do not run rehearsal against the managed configuration.' }
+    $runtime = Join-Path $ConfigDir 'ProcessRuns'
+    $marker = Join-Path $runtime 'active.json'
+    $rehearsalResult = Join-Path $ConfigDir 'rehearsal.completed.json'
+    if (Test-Path -LiteralPath $rehearsalResult) { throw 'Use a fresh per-run rehearsal configuration directory.' }
+} elseif ($RehearsalStopAfterSec -ne 0) { throw 'Timed shutdown is exclusive to disposable process rehearsal.' }
+
 $plan = New-Object 'System.Collections.Generic.List[object]'
 function Add-Entry($role, $exe, $g, $c, $gateway, $zone, $ports, $arguments) {
     $key = if ($role -eq 'account') { 'account' } elseif ($role -eq 'gateway') { "g$g-c$c-gw$gateway" } else { "g$g-c$c-zone$zone" }
@@ -65,6 +84,8 @@ $plan | Select-Object Role,Key,@{n='Ports';e={$_.Ports -join ','}},DbRef,RedisRe
 Write-Host "Config: $ConfigDir"
 Write-Host "Global heartbeat Redis: $($topology.Global.Redis)"
 Write-Host 'Plan only describes enabled topology; it is not a runtime safety certification.'
+if ($RequireOfflineReadiness -and $Mode -ne 'Run') { throw 'RequireOfflineReadiness is valid only with Run.' }
+if ($CheckAllRoutes -and $Mode -ne 'OfflineCheck') { throw 'CheckAllRoutes requires OfflineCheck.' }
 if ($Mode -eq 'Plan') { return }
 function Assert-Unchanged {
     if ((Get-Fingerprints) -cne $fingerprint) { throw 'Config changed during launch; stop and rerun after review.' }
@@ -118,6 +139,7 @@ function Start-Child($entry, [string]$argumentLine, [bool]$preview) {
     foreach ($name in $secretNames) {
         if ($name -and $allowed -notcontains $name) { [void]$psi.EnvironmentVariables.Remove([string]$name) }
     }
+    if ($rehearsal) { [void]$psi.EnvironmentVariables.Remove("CFG12_TEST_MYSQL") }
     return [System.Diagnostics.Process]::Start($psi)
 }
 foreach ($entry in $plan) {
@@ -133,10 +155,14 @@ foreach ($entry in $plan) {
 }
 Write-Host 'Server topology preview succeeded; no DB/Redis connection was tested.' -ForegroundColor Green
 if ($Mode -eq 'Validate') { return }
-# Actual stack starts only in isolated split development, one channel and one gateway.
+# Actual stack is single-route except the exact disposable concurrent rehearsal.
 $gateways = @($plan | Where-Object Role -eq 'gateway')
 $zones = @($plan | Where-Object Role -eq 'zone')
-if ($gateways.Count -ne 1 -or $zones.Count -ne 1 -or $gateways[0].Group -ne 1 -or $gateways[0].Channel -ne 1 -or $zones[0].Zone -ne 1 -or $zones[0].Gateway -ne $gateways[0].Gateway) {
+if ($concurrent) {
+    if ($gateways.Count -ne 3 -or $zones.Count -ne 3 -or
+        (@($gateways | ForEach-Object Gateway | Sort-Object) -join ',') -ne '101,102,201' -or
+        @($zones | Where-Object { $_.Zone -ne 1 }).Count -ne 0) { throw 'Concurrent fixture requires three exact routes and Zone1 per route.' }
+} elseif ($gateways.Count -ne 1 -or $zones.Count -ne 1 -or (!$rehearsal -and ($gateways[0].Group -ne 1 -or $gateways[0].Channel -ne 1)) -or $zones[0].Zone -ne 1 -or $zones[0].Gateway -ne $gateways[0].Gateway) {
     throw 'Run requires group 1/channel 1, exactly one Gateway and Zone1. Other configurations are preview-only.'
 }
 if ($defaults.Development.EnableSplitAccountDatabase -ne $true) { throw 'Run requires isolated split development. See CFG05_CFG07_Integration.md.' }
@@ -146,7 +172,9 @@ if ($null -ne $managedFlag) {
     if ($managedFlag.Value -isnot [bool]) { throw 'EnableManagedDatabaseNames must be boolean.' }
     $managed = $managedFlag.Value
 }
-$group = @($topology.Groups | Where-Object GroupId -eq 1)[0]
+$groups = @($topology.Groups | Where-Object { $gateways.Group -contains $_.GroupId })
+$gameRefs = @($groups | ForEach-Object GameDB)
+$redisRefs = @($groups | ForEach-Object Redis)
 if ($managed) {
     $accountDb = $infra.MySql.PSObject.Properties[$topology.Global.AccountDB].Value
     if ($accountDb.Host -cne '127.0.0.1' -or $accountDb.Database -cne 'account') { throw 'Managed AccountDB must be loopback/account.' }
@@ -156,21 +184,21 @@ if ($managed) {
         if ($gameDb.Host -cne '127.0.0.1' -or $gameDb.Database -cne $expected) { throw "Managed GameDB must be loopback/$expected." }
     }
 }
-foreach ($reference in @($topology.Global.AccountDB,$group.GameDB)) {
+foreach ($reference in (@($topology.Global.AccountDB) + $gameRefs)) {
     $db = $infra.MySql.PSObject.Properties[$reference].Value
     if (!$managed -and $db.Database -notlike '*_cfg05_dev') { throw 'Run requires separately provisioned *_cfg05_dev databases.' }
     if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable([string]$db.PasswordEnv))) { throw "Required DB password environment variable missing: $($db.PasswordEnv)" }
 }
 $roleSecrets = @(
     (Get-PasswordEnv $infra.MySql $topology.Global.AccountDB),
-    (Get-PasswordEnv $infra.MySql $group.GameDB),
+
     $secrets.AccountAuthSecretEnv,$secrets.GatewayKeyEnv,$secrets.ZoneAuthSecretEnv
-)
+) + @($gameRefs | ForEach-Object { Get-PasswordEnv $infra.MySql $_ })
 if (@($roleSecrets | Where-Object { [string]::IsNullOrWhiteSpace($_) }).Count -gt 0 -or
     @($roleSecrets | Sort-Object -Unique).Count -ne $roleSecrets.Count) {
     throw 'Account/Game DB and authentication secret environment variable names must be distinct.'
 }
-foreach ($reference in @($topology.Global.Redis,$group.Redis)) {
+foreach ($reference in (@($topology.Global.Redis) + $redisRefs)) {
     $redisPassword = Get-PasswordEnv $infra.Redis $reference
     if ($redisPassword -and $roleSecrets -contains $redisPassword) { throw 'Redis password environment variable aliases an authentication/DB secret.' }
 }
@@ -178,18 +206,56 @@ foreach ($name in @($secrets.AccountAuthSecretEnv,$secrets.GatewayKeyEnv,$secret
     if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable([string]$name))) { throw "Required secret environment variable missing: $name" }
 }
 # Local process and listener detection is conservative. Never kill an unowned process.
+[IO.Directory]::CreateDirectory($normalRuntime) | Out-Null
 [IO.Directory]::CreateDirectory($runtime) | Out-Null
 $lock = $null
 $children = New-Object 'System.Collections.Generic.List[object]'
+$rehearsalOwner = ''
+$rehearsalGateways = @()
+$liveChecksPassed = $false
 $run = $null; $failure = $false; $markerCreated = $false; $clean = $false
 try {
-    $lock = [IO.File]::Open((Join-Path $runtime 'supervisor.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    $lock = [IO.File]::Open((Join-Path $normalRuntime 'supervisor.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    if ($rehearsal -and (Test-Path -LiteralPath $normalMarker)) { throw 'Managed stack has unresolved evidence; rehearsal blocked.' }
     if (Test-Path -LiteralPath $marker) { throw "Unresolved prior run: $marker. Inspect processes and recovery; no automatic marker/guard clearing." }
-    $existing = @(Get-Process -Name 'Game.AccountServer','Game.GatewayServer','Game.ZoneServer' -ErrorAction SilentlyContinue)
+    $existing = @(Get-Process -Name 'Game.AccountServer','Game.GatewayServer','Game.ZoneServer','Game.PatchServer' -ErrorAction SilentlyContinue)
     if ($existing.Count -gt 0) { throw 'Existing game server process detected. Stop it via its original supervisor first.' }
     $listeners = @([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | ForEach-Object Port)
     foreach ($entry in $plan) {
         foreach ($port in $entry.Ports) { if ($listeners -contains $port) { throw "TCP port already in use: $port" } }
+    }
+    if ($CheckAllRoutes) {
+        # Validate disabled routes without enabling them or changing the live plan.
+        $routeCount = 0
+        foreach ($g in @($topology.Groups)) {
+            foreach ($c in @($g.Channels)) {
+                $gid = [int]$g.GroupId; $cid = [int]$c.ChannelId
+                $gw = @($c.Gateways); $zs = @($c.Zones)
+                if ($gw.Count -ne 1 -or $zs.Count -ne 1 -or $zs[0].ZoneId -ne 1 -or $zs[0].GatewayId -ne $gw[0].GatewayId) {
+                    throw "CFG32 route requires one Gateway and its Zone1: g$gid/c$cid"
+                }
+                $wid = [int]$gw[0].GatewayId; $zid = [int]$zs[0].ZoneId
+                foreach ($port in @([int]$gw[0].ClientPort,[int]$gw[0].ZonePort)) {
+                    if ($listeners -contains $port) { throw "CFG32 route port occupied: g$gid/c$cid port=$port" }
+                }
+                foreach ($role in @('gateway','zone')) {
+                    Assert-Unchanged
+                    $exe = if ($role -eq 'gateway') { 'Game.GatewayServer.exe' } else { 'Game.ZoneServer.exe' }
+                    $idArgs = if ($role -eq 'gateway') { @('--gateway',"$wid") } else { @('--zone',"$zid") }
+                    $entry = [pscustomobject]@{Role=$role; Group=$gid; Channel=$cid; Exe=(Join-Path $BinDir $exe)}
+                    $argsLine = Join-Arguments (@('--topology-dir',$ConfigDir,'--group',"$gid",'--channel',"$cid") + $idArgs + @('--validate-topology'))
+                    $proc = Start-Child $entry $argsLine $true
+                    try {
+                        if (!$proc.WaitForExit(30000)) { throw "CFG32 preview timed out: g$gid/c$cid $role PID=$($proc.Id); no process killed." }
+                        if ($proc.ExitCode -ne 0) { throw "CFG32 preview rejected: g$gid/c$cid $role" }
+                    } finally { $proc.Dispose() }
+                }
+                $routeCount++
+                Write-Host "[CFG32 ROUTE PASS] g$gid/c$cid gateway=$wid zone=$zid DB=$($g.GameDB) Redis=$($g.Redis) PREVIEW ONLY"
+            }
+        }
+        Assert-Unchanged
+        Write-Host "[CFG32] $routeCount route previews passed; runtime admission and restart NOT verified."
     }
     if ($managed) {
         Assert-Unchanged
@@ -198,6 +264,22 @@ try {
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $dbValidator -Mode Validate -ConfigDir $ConfigDir
         if ($LASTEXITCODE -ne 0) { throw 'Managed database preflight failed. No server started.' }
         Assert-Unchanged
+    }
+    if ($Mode -eq 'OfflineCheck' -or $RequireOfflineReadiness) {
+        Assert-Unchanged
+        $probe = Join-Path $repositoryRoot 'GameTest\TopologyReadiness\bin\Release\net8.0\TopologyReadiness.dll'
+        if (!(Test-Path -LiteralPath $probe -PathType Leaf)) {
+            throw 'Build TopologyReadiness in Release before offline observation.'
+        }
+        Write-Host '[HF6] Observing all configured groups under local supervisor lock (read-only)...'
+        & dotnet $probe --config $ConfigDir --all
+        if ($LASTEXITCODE -ne 0) { throw 'Offline readiness observation failed; no server started or guard released.' }
+        Assert-Unchanged
+        if (@(Get-Process -Name 'Game.AccountServer','Game.GatewayServer','Game.ZoneServer','Game.PatchServer' -ErrorAction SilentlyContinue).Count -gt 0) {
+            throw 'Game server process appeared during observation.'
+        }
+        Write-Host '[HF6] Observations passed. External writer fence remains UNVERIFIED; no guard release authorized.'
+        if ($Mode -eq 'OfflineCheck') { return }
     }
     $runId = [guid]::NewGuid().ToString('N')
     $run = Join-Path $runtime $runId
@@ -219,7 +301,7 @@ try {
         $child = [pscustomobject]@{Entry=$entry;Process=$proc;Ready=$ready;Status=$status;Request=$request}
         $children.Add($child)
         # Persist owned process identity even before the readiness file is written.
-        $manifest = [ordered]@{Key=$entry.Key;Pid=$proc.Id;Exe=$entry.Exe;Ready=$ready;Status=$status;Request=$request}
+        $manifest = [ordered]@{Key=$entry.Key;Pid=$proc.Id;StartedUtc=$proc.StartTime.ToUniversalTime().ToString('o');Exe=$entry.Exe;Ready=$ready;Status=$status;Request=$request}
         $manifestPath = Join-Path $run ($entry.Key + '.process.json')
         $manifestTemp = $manifestPath + '.tmp'
         [IO.File]::WriteAllText($manifestTemp,(ConvertTo-Json -InputObject $manifest -Depth 4))
@@ -240,6 +322,23 @@ try {
                     if ($receipt.groupId -ne $entry.Group -or $receipt.channelId -ne $entry.Channel -or
                         $receipt.gatewayId -ne $entry.Gateway -or $receipt.instance -cne $instance) {
                         throw "Readiness scope mismatch: $($entry.Key)"
+                    }
+                }
+                if ($rehearsal) {
+                    if ($entry.Role -eq 'account' -and ($receipt.groupId -ne $gateways[0].Group -or
+                        $receipt.channelId -ne $gateways[0].Channel -or $receipt.gatewayId -ne $gateways[0].Gateway)) {
+                        throw 'Account readiness scope mismatch.'
+                    }
+                    $ownedListeners = @(Get-NetTCPConnection -OwningProcess $proc.Id -State Listen -ErrorAction SilentlyContinue)
+                    foreach ($listener in $ownedListeners) {
+                        if ($entry.Ports -notcontains $listener.LocalPort -or $listener.LocalAddress -notin @('127.0.0.1','::1')) {
+                            throw "Unexpected rehearsal listener: $($entry.Key)"
+                        }
+                    }
+                    foreach ($port in $entry.Ports) {
+                        if (@($ownedListeners | Where-Object LocalPort -eq $port).Count -eq 0) {
+                            throw "Missing owned rehearsal listener: $($entry.Key) port=$port"
+                        }
                     }
                 }
                 $registered = $true
@@ -265,11 +364,30 @@ try {
         [IO.File]::Move($readyTemp,(Join-Path $run 'stack.ready.json'))
         Write-Host '[STACK READY] All registered servers are ready.' -ForegroundColor Green
     }
+    if ($concurrent) {
+        if (!(Test-Path -LiteralPath (Join-Path $run 'stack.ready.json'))) { throw 'Concurrent stack readiness missing.' }
+        $fixtureProject = Join-Path $repositoryRoot 'GameTest/ChannelClaimSmoke/ChannelClaimSmoke.csproj'
+        & dotnet run --project $fixtureProject -c Release --no-build -- --process-live-check
+        if ($LASTEXITCODE -ne 0) { throw 'Concurrent live route checks failed. Verify developer HTTPS certificate trust and inspect evidence.' }
+        foreach ($child in $children) {
+            $child.Process.Refresh()
+            if ($child.Process.HasExited) { throw "Server exited during concurrent checks: $($child.Entry.Key)" }
+        }
+        $liveChecksPassed = $true
+    }
     Write-Host 'Use Stop-TopologyStack.bat from another console for ordered shutdown.'
+    $rehearsalDeadline = if ($rehearsal) { [DateTime]::UtcNow.AddSeconds($RehearsalStopAfterSec) } else { [DateTime]::MaxValue }
     while (!(Test-Path -LiteralPath $stackStop)) {
         foreach ($child in $children) {
             $child.Process.Refresh()
             if ($child.Process.HasExited) { throw "Unexpected exit: $($child.Entry.Key)" }
+        }
+        if ($rehearsal -and [DateTime]::UtcNow -ge $rehearsalDeadline) {
+            if ($children.Count -ne $plan.Count -or !(Test-Path -LiteralPath (Join-Path $run 'stack.ready.json'))) {
+                throw 'Timed rehearsal cannot stop before complete readiness.'
+            }
+            [IO.File]::WriteAllText($stackStop,'stop')
+            break
         }
         Start-Sleep -Milliseconds 300
     }
@@ -286,6 +404,7 @@ try {
             try {
                 $proc.Refresh()
                 $wasLive = !$proc.HasExited
+                if (!$wasLive) { throw "Process exited before supervisor shutdown: $($child.Entry.Key)" }
                 if ($wasLive) {
                     $deadline = [DateTime]::UtcNow.AddSeconds($ShutdownTimeoutSec)
                     do {
@@ -307,6 +426,50 @@ try {
                     @($hooks | Where-Object name -eq 'server-stop').Count -ne 1) {
                     throw "Shutdown receipt rejected: $($child.Entry.Key)"
                 }
+                if ($child.Entry.Role -eq 'gateway') {
+                    # MainArgs wraps the host's flat diagnostic fields in diagnostics.
+                    $d = $receipt.diagnostics
+                    if ($null -eq $d -or $d.kind -cne 'gateway' -or
+                        $d.groupId -ne $child.Entry.Group -or $d.channelId -ne $child.Entry.Channel -or
+                        $d.gatewayId -ne $child.Entry.Gateway -or
+                        $d.startupGuardOwner -isnot [string] -or $d.startupGuardOwner -cnotmatch '^[0-9a-f]{32}$' -or
+                        $d.startupGuardOwner -ceq '00000000000000000000000000000000') {
+                        throw 'Gateway shutdown identity or scope mismatch.'
+                    }
+                    foreach ($field in @('available','shutdownCompleted','clientDrainSucceeded','zoneDrainSucceeded','sqlInventoryVerified','startupGuardOwnerVerified','shutdownWriterVerified','flushSucceeded')) {
+                        $value = $d.PSObject.Properties[$field]
+                        if ($null -eq $value -or $value.Value -isnot [bool] -or !$value.Value) {
+                            throw "Gateway shutdown evidence missing or unsuccessful: $field"
+                        }
+                    }
+                    foreach ($field in @('faulted','externalFenceVerified','startupGuardReleased')) {
+                        $value = $d.PSObject.Properties[$field]
+                        if ($null -eq $value -or $value.Value -isnot [bool] -or $value.Value) {
+                            throw "Unexpected gateway shutdown evidence: $field"
+                        }
+                    }
+                    foreach ($field in @('pendingAfterFlush','droppedAfterFlush','durablePendingAfterFlush')) {
+                        $value = $d.PSObject.Properties[$field]
+                        if ($null -eq $value -or ($value.Value -isnot [int] -and $value.Value -isnot [long]) -or $value.Value -ne 0) {
+                            throw "Gateway shutdown inventory not empty: $field"
+                        }
+                    }
+                    foreach ($field in @('shutdownAccountProducerVerified','shutdownZoneProducerVerified','shutdownRedisLeaseVerified')) {
+                        $value = $d.PSObject.Properties[$field]
+                        if ($null -eq $value -or $value.Value -isnot [bool]) { throw "Gateway writer coverage missing: $field" }
+                    }
+                    if (!$d.shutdownRedisLeaseVerified) { throw 'Gateway shutdown Redis lease was not verified.' }
+                    if (!$d.shutdownAccountProducerVerified -or !$d.shutdownZoneProducerVerified) {
+                        Write-Warning 'Producer coverage incomplete; this receipt cannot authorize guard release or channel switching.'
+                    }
+                    if ($rehearsal -and !$d.shutdownAccountProducerVerified) { throw 'Rehearsal requires the bound diagnostic producer.' }
+                    if ($rehearsal) {
+                        $rehearsalOwner = [string]$d.startupGuardOwner
+                        if ($concurrent -and $rehearsalOwner -cne $defaults.Development.ConcurrentGuardOwners[([int]$child.Entry.Group - 1)]) { throw 'Fixture anchor owner mismatch.' }
+                        $rehearsalGateways += [ordered]@{Group=$child.Entry.Group;Channel=$child.Entry.Channel;Gateway=$child.Entry.Gateway;GuardOwner=$rehearsalOwner}
+                    }
+                    Write-Host '[GATEWAY EVIDENCE] Local shutdown diagnostics verified; external fence and SQL guard release remain unverified.' 
+                }
                 Write-Host "[STOPPED] $($child.Entry.Key)" -ForegroundColor Green
             } catch {
                 $clean = $false
@@ -315,6 +478,20 @@ try {
                 # including a failed receipt after stopping a Zone.
                 break
             }
+        }
+        if ($clean -and !$failure -and $rehearsal) {
+            try {
+                Assert-Unchanged
+                if ($children.Count -ne $plan.Count -or !(Test-Path -LiteralPath (Join-Path $run 'stack.ready.json')) -or
+                    ([string]::IsNullOrWhiteSpace($rehearsalOwner)) -or $rehearsalGateways.Count -ne $gateways.Count) { throw 'Incomplete process rehearsal evidence.' }
+                $result = [ordered]@{SchemaVersion=1;RunId=$runId;RunDir=$run;Group=$gateways[0].Group;Channel=$gateways[0].Channel;Gateway=$gateways[0].Gateway;GuardOwner=$rehearsalOwner;CompletedUtc=[DateTime]::UtcNow.ToString('o')}
+                if ($concurrent) {
+                    $result = [ordered]@{SchemaVersion=2;RunId=$runId;RunDir=$run;Gateways=$rehearsalGateways;LiveChecksPassed=$liveChecksPassed;CompletedUtc=[DateTime]::UtcNow.ToString('o')}
+                }
+                $resultTemp = $rehearsalResult + '.tmp'
+                [IO.File]::WriteAllText($resultTemp,($result | ConvertTo-Json -Depth 6 -Compress))
+                [IO.File]::Move($resultTemp,$rehearsalResult)
+            } catch { $clean = $false; $failure = $true; Write-Host ('[REHEARSAL ERROR] ' + $_.Exception.Message) }
         }
         if ($clean -and !$failure) {
             Remove-Item -LiteralPath $marker

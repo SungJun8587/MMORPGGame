@@ -18,7 +18,7 @@ public enum JournalRecoveryStatus
     NotCompared, InvalidPayload, DatabaseUnavailable, ExactOperationReceipt, ExactFinalReceipt,
     ExactVersionReceipt, ReplayCandidate, PendingSequenceReview, LegacyUnverified, ReceiptConflict,
     ReceiptVersionUnknown, MissingVersion, OwnershipMismatch, StaleVersion, UnverifiedVersion,
-    HistoricalFinalNeedsReview
+    HistoricalFinalNeedsReview, ProducerProofRequired
 }
 
 public sealed record JournalRecoveryAssessment(JournalRecoveryStatus Status, string Detail)
@@ -45,13 +45,19 @@ public static class JournalRecoveryAnalysis
             // The old format does not consume operation receipts during replay.
             if (!record.RequiresReceipt || op.CharId != state.CharId)
                 return new(JournalRecoveryStatus.ReceiptConflict, "Unexpected operation receipt or character ID mismatch.");
-            if (op.HashVersion != PlayerJournalRecord.HashVersion)
-                return new(JournalRecoveryStatus.ReceiptVersionUnknown, "Unknown operation receipt hash version.");
-            if (!PlayerSavePayloadHash.Matches(op.Hash, PlayerJournalRecord.ComputeReceiptHash(state, record.TransferId, record.Release)))
+            ushort expectedVersion = record.Producer == null ? PlayerJournalRecord.HashVersion : PlayerJournalRecord.FencedHashVersion;
+            if (op.HashVersion != expectedVersion)
+                return new(JournalRecoveryStatus.ReceiptVersionUnknown, "Operation receipt hash format differs.");
+            byte[] expectedHash = record.Producer == null
+                ? PlayerJournalRecord.ComputeReceiptHash(state,record.TransferId,record.Release)
+                : PlayerJournalRecord.ComputeFencedReceiptHash(state,record.TransferId,record.Release,record.Producer);
+            if (!PlayerSavePayloadHash.Matches(op.Hash, expectedHash))
                 return new(JournalRecoveryStatus.ReceiptConflict, "Operation ID exists but complete payload hash differs.");
             return new(JournalRecoveryStatus.ExactOperationReceipt, "Exact operation receipt proves a historical commit; normal replay resolves it without reapplying the state.");
         }
 
+        if (record.Producer != null)
+            return new(JournalRecoveryStatus.ProducerProofRequired, "Fenced operation has no exact receipt; producer identity, current transfer and external writer fence require review.");
         if (!PlayerSavePayloadHash.IsVersioned(state))
             return new(JournalRecoveryStatus.LegacyUnverified, "Zero/zero version without exact operation proof is blocked on startup.");
 

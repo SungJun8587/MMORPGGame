@@ -134,6 +134,36 @@ internal sealed class Probes(TopologyConfig cfg,Report report,int samples,bool p
             }
             report.Add("CFG14",scope,"producer topology mappings",n<=4096&&bad==0,$"observed={n}, invalid={bad}");
         }
+        // Provisioning observations only: never create identities or advance epochs here.
+        long orphanMappings=await Count(db,@"SELECT COUNT(*) FROM gateway_recovery_producer_scope s
+            LEFT JOIN producer_identity p ON p.server_id=s.server_id WHERE p.server_id IS NULL");
+        report.Add("HF1D-PROVISION",scope,"producer mappings reference identities",orphanMappings==0,$"orphanMappings={orphanMappings}");
+        long unmapped=await Count(db,@"SELECT COUNT(*) FROM producer_identity p
+            LEFT JOIN gateway_recovery_producer_scope s ON s.server_id=p.server_id WHERE s.server_id IS NULL");
+        report.Info("HF1D-PROVISION",scope,"unmapped producer identities",$"count={unmapped}; historical provenance review required before mapping");
+        foreach(var c in g.Channels)
+        {
+            string channelScope=$"{scope}/c{c.Id}";
+            await using var cmd=db.CreateCommand();
+            cmd.CommandText=@"SELECT s.server_id,p.instance_epoch,p.instance_id FROM gateway_recovery_producer_scope s
+                LEFT JOIN producer_identity p ON p.server_id=s.server_id
+                WHERE s.group_id=@group AND s.channel_id=@channel AND s.gateway_id=@gateway";
+            cmd.Parameters.AddWithValue("@group",g.Id);
+            cmd.Parameters.AddWithValue("@channel",c.Id);
+            cmd.Parameters.AddWithValue("@gateway",c.Gateway);
+            await using var reader=await cmd.ExecuteReaderAsync(ct);
+            if(!await reader.ReadAsync(ct))
+            {
+                report.Info("HF1D-PROVISION",channelScope,"producer registration","MISSING; provisioning required; writer authorization not established");
+                continue;
+            }
+            bool valid=Guid.TryParseExact(reader.GetString(0),"N",out var server)&&server!=Guid.Empty
+                && !reader.IsDBNull(1)&&reader.GetUInt64(1)>0&&!reader.IsDBNull(2)
+                && Guid.TryParseExact(reader.GetString(2),"N",out var instance)&&instance!=Guid.Empty;
+            if(await reader.ReadAsync(ct)) valid=false;
+            report.Add("HF1D-PROVISION",channelScope,"producer registration integrity",valid,
+                valid?"registered identity observed; runtime binding and external fence not verified":"invalid or ambiguous identity; provisioning blocked");
+        }
         foreach(var c in g.Channels)
         {
             long n=await Count(db,@"SELECT COUNT(*) FROM gateway_recovery r JOIN gateway_recovery_producer_scope s ON s.server_id=r.server_id
@@ -170,6 +200,22 @@ internal sealed class Probes(TopologyConfig cfg,Report report,int samples,bool p
             bool distinct=run!=null&&redisIdentities.Add(run+"/"+db.Database);
             report.Add("CFG13",scope,"Redis physical database not shared",distinct,"server identity + selected DB");
             await Latency(scope,"Redis",async()=>{_ = await db.PingAsync().WaitAsync(ct);});
+            if(g!=null)
+            {
+                // Inspect both deployed and future lease namespaces, including disabled channels.
+                foreach(var channel in g.Channels)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var route=new TopologyScope(g.Id,channel.Id,channel.Gateway);
+                    string legacy=FormattableString.Invariant($"mmorpg:world:{g.Id}:gateway:{channel.Gateway}:lease");
+                    foreach(var (kind,key) in new[]{("legacy",legacy),("scoped",route.GatewayLeaseKey)})
+                    {
+                        bool exists=await db.KeyExistsAsync(key).WaitAsync(ct);
+                        report.Add("HF5",$"{scope}/c{channel.Id}",kind+" Gateway startup lease absent",!exists,
+                            "read-only observation; absence is not external writer fencing");
+                    }
+                }
+            }
             if(g!=null&&eventTest) await PubSubAsync(options,mux,g,scope);
             else if(g!=null) report.Info("CFG17",scope,"Pub/Sub","not requested; use --pubsub");
             if(h==null||g==null) return false;

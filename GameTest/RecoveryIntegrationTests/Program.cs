@@ -14,7 +14,7 @@ internal static class Program
         Console.WriteLine("PASS: " + name);
     }
 
-    public static async Task<int> Main()
+    public static async Task<int> Main(string[] args)
     {
         try
         {
@@ -41,6 +41,53 @@ internal static class Program
                 foreach (var (key, value) in args) cmd.Parameters.AddWithValue(key, value);
                 await cmd.ExecuteNonQueryAsync(ct);
             }
+            if (args.Length != 0)
+            {
+                if (args.Length != 1 || args[0] != "--startup-guard-only" || cs.Database != "mmorpg_recovery_test_guard" || cs.Port != 23306)
+                    throw new InvalidOperationException("Dedicated startup guard fixture required.");
+                if (await Sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()") != 0)
+                    throw new InvalidOperationException("Startup guard fixture must be empty.");
+                string? schema = null;
+                for (string? dir = AppContext.BaseDirectory; dir != null; dir = Path.GetDirectoryName(dir))
+                {
+                    string candidate = Path.Combine(dir, "DatabaseMigrator", "Schema", "Game");
+                    if (Directory.Exists(candidate)) { schema = candidate; break; }
+                }
+                if (schema == null) throw new DirectoryNotFoundException("Game schema not found.");
+                using var admin = new Core.Data.MySqlDb(cs.ConnectionString, null,
+                    new Core.Data.DbMetrics(new Core.Util.MetricRegistry(), 0, null, "guard_test"));
+                Check(await Core.Data.MigrationRunner.MigrateAsync(admin, schema, ct) == Directory.GetFiles(schema, "*.sql").Length, "guard fixture schema applied");
+                Check(GatewayStartupGuard.TryClaim(cs.ConnectionString, out var first) && first != Guid.Empty, "clean guard acquired");
+                Check(GatewayStartupGuard.IsCurrentOwner(cs.ConnectionString, first), "current startup owner verified");
+                Check(!GatewayStartupGuard.IsCurrentOwner(cs.ConnectionString, Guid.Empty), "empty startup owner verification denied");
+                Check(!GatewayStartupGuard.IsCurrentOwner(cs.ConnectionString, Guid.NewGuid()), "wrong startup owner verification denied");
+                Check(!GatewayStartupGuard.TryReleaseOffline(cs.ConnectionString, first, false), "missing fence assertion denied on clean DB");
+                Check(!GatewayStartupGuard.TryReleaseOffline(cs.ConnectionString, Guid.NewGuid(), true), "wrong owner denied on clean DB");
+                await Exec("INSERT INTO gateway_channel_startup_guard(group_id,channel_id,gateway_id,owner_id,claimed_at) VALUES(1,2,102,@o,UTC_TIMESTAMP(6))", ("@o", first.ToString("N")));
+                Check(!GatewayStartupGuard.TryReleaseOffline(cs.ConnectionString, first, true), "channel guard blocks release");
+                await Exec("DELETE FROM gateway_channel_startup_guard WHERE group_id=1 AND channel_id=2 AND owner_id=@o", ("@o", first.ToString("N")));
+                var journalId = Guid.NewGuid().ToString("N");
+                await Exec("INSERT INTO player_journal_receipt(operation_id,char_id,hash_version,payload_hash) VALUES(@id,1,1,@hash)", ("@id", journalId), ("@hash", new byte[32]));
+                Check(!GatewayStartupGuard.TryReleaseOffline(cs.ConnectionString, first, true), "unacknowledged journal receipt blocks guard release");
+                Check(GatewayStartupGuard.IsCurrentOwner(cs.ConnectionString, first), "journal blocker preserves guard owner");
+                await Exec("DELETE FROM player_journal_receipt WHERE operation_id=@id", ("@id", journalId));
+                var diagnosticServer = Guid.NewGuid().ToString("N");
+                await Exec("INSERT INTO gateway_diagnostic_run(server_id,instance_epoch,instance_id,group_id,channel_id,gateway_id,bound_utc) VALUES(@s,1,@i,1,1,101,UTC_TIMESTAMP(6))", ("@s", diagnosticServer), ("@i", Guid.NewGuid().ToString("N")));
+                Check(!GatewayStartupGuard.TryReleaseOffline(cs.ConnectionString, first, true), "unmapped diagnostic provenance blocks guard release");
+                Check(GatewayStartupGuard.IsCurrentOwner(cs.ConnectionString, first), "diagnostic blocker preserves guard owner");
+                await Exec("DELETE FROM gateway_diagnostic_run WHERE server_id=@s", ("@s", diagnosticServer));
+                Check(GatewayStartupGuard.TryReleaseOffline(cs.ConnectionString, first, true), "clean offline guard release succeeds");
+                Check(await Sql("SELECT COUNT(*) FROM gateway_startup_guard") == 0, "released guard absent");
+                Check(!GatewayStartupGuard.IsCurrentOwner(cs.ConnectionString, first), "released owner verification denied");
+                Check(GatewayStartupGuard.TryClaim(cs.ConnectionString, out var second) && second != Guid.Empty && second != first, "guard reacquired with new owner");
+                Check(!GatewayStartupGuard.IsCurrentOwner(cs.ConnectionString, first), "replaced owner verification denied");
+                Check(GatewayStartupGuard.IsCurrentOwner(cs.ConnectionString, second), "replacement owner verified");
+                Check(!GatewayStartupGuard.TryReleaseOffline(cs.ConnectionString, first, true), "stale owner cannot release replacement");
+                Check(await Sql("SELECT COUNT(*) FROM gateway_startup_guard WHERE owner_id=@o", ("@o", second.ToString("N"))) == 1, "replacement guard preserved");
+                Check(GatewayStartupGuard.TryReleaseOffline(cs.ConnectionString, second, true), "replacement owner releases clean guard");
+                Console.WriteLine("Startup guard fixture checks passed.");
+                return 0;
+            }
             using var store = new MySqlPlayerStore(cs.ConnectionString);
             var p = await store.AdvanceProducerAsync(Guid.NewGuid(), 0, Guid.NewGuid(), ct)
                 ?? throw new InvalidOperationException("Producer provision failed");
@@ -52,11 +99,18 @@ internal static class Program
                 RecoveryKind.AccountRelease, account, owner, 1, 0, Guid.Empty, 0, Guid.Empty);
             var other = Guid.NewGuid();
             var duplicate = a with { RecoveryId = other, OwnerId = other };
-            var claims = await Task.WhenAll(registry.ClaimAccountWithEvidenceAsync(p, a, "", ct),
-                registry.ClaimAccountWithEvidenceAsync(p, duplicate, "", ct));
-            Check(claims.Count(x => x) == 1, "one account claim wins");
-            var loser = claims[0] ? duplicate : a;
-            a = claims[0] ? a : duplicate;
+            var contenders = new[] { a, duplicate }.Concat(Enumerable.Range(0, 14).Select(_ =>
+            {
+                var id = Guid.NewGuid();
+                return a with { RecoveryId = id, OwnerId = id };
+            })).ToArray();
+            var claims = await Task.WhenAll(contenders.Select(item =>
+                registry.ClaimAccountWithEvidenceAsync(p, item, "", ct)));
+            Check(claims.Count(x => x) == 1, "exactly one of 16 account claims wins");
+            var loser = contenders[Array.FindIndex(claims, x => !x)];
+            a = contenders[Array.FindIndex(claims, x => x)];
+            foreach (var rejected in contenders.Where(item => item != a))
+                Check(await Sql("SELECT COUNT(*) FROM gateway_recovery WHERE recovery_id=@id", ("@id", rejected.RecoveryId.ToString("N"))) == 0, "rejected contender leaves no evidence");
             Check(await Sql("SELECT COUNT(*) FROM gateway_recovery WHERE recovery_id=@id", ("@id", loser.RecoveryId.ToString("N"))) == 0, "losing claim rolls back evidence");
             var id = Guid.NewGuid();
             var z = new RecoveryIdentity(id, p.ServerId, p.InstanceEpoch, p.InstanceId,
@@ -127,6 +181,29 @@ internal static class Program
             Check(await registry.UpdateAccountProofAsync(p, a, "", true, ct), "SQL-only completion");
             Check(await store.AdvanceProducerAsync(p.ServerId, p.InstanceEpoch, Guid.NewGuid(), ct) != null, "producer rotates");
             Check(!await registry.MarkAccountExposureAsync(p, a, character, ct), "stale producer rejected");
+            // Competing provisioning authorities must not both advance the same generation.
+            var fenceSeed = await store.AdvanceProducerAsync(Guid.NewGuid(), 0, Guid.NewGuid(), ct)
+                ?? throw new InvalidOperationException("Fence fixture provision failed");
+            var fenceCandidates = Enumerable.Range(0, 16).Select(_ => Guid.NewGuid()).ToArray();
+            var fenceResults = await Task.WhenAll(fenceCandidates.Select(instance =>
+                store.AdvanceProducerAsync(fenceSeed.ServerId, fenceSeed.InstanceEpoch, instance, ct)));
+            Check(fenceResults.Count(result => result != null) == 1, "exactly one producer generation advance wins");
+            var fenceWinner = fenceResults.Single(result => result != null)!;
+            Check(fenceWinner.InstanceEpoch == fenceSeed.InstanceEpoch + 1, "producer epoch advances exactly once");
+            Check(!await store.IsCurrentProducerAsync(fenceSeed, ct), "old producer generation fenced");
+            Check(await store.IsCurrentProducerAsync(fenceWinner, ct), "winning producer remains current");
+            Check(await store.AdvanceProducerAsync(fenceSeed.ServerId, fenceSeed.InstanceEpoch, fenceWinner.InstanceId, ct) == fenceWinner,
+                "winning generation retry is idempotent");
+            Check(await store.AdvanceProducerAsync(fenceSeed.ServerId, fenceSeed.InstanceEpoch, Guid.NewGuid(), ct) == null,
+                "stale generation cannot advance again");
+            var fencedOwner = Guid.NewGuid();
+            var fencedClaim = new RecoveryIdentity(fencedOwner, fenceSeed.ServerId, fenceSeed.InstanceEpoch, fenceSeed.InstanceId,
+                RecoveryKind.AccountRelease, account + 1000, fencedOwner, 1, 0, Guid.Empty, 0, Guid.Empty);
+            Check(!await registry.ClaimAccountWithEvidenceAsync(fenceSeed, fencedClaim, "", ct), "old producer cannot claim new account");
+            Check(await Sql("SELECT COUNT(*) FROM gateway_recovery WHERE recovery_id=@id", ("@id", fencedOwner.ToString("N"))) == 0,
+                "fenced producer leaves no recovery evidence");
+            Check(await Sql("SELECT COUNT(*) FROM world_account_session WHERE account_id=@a", ("@a", fencedClaim.SubjectId)) == 0,
+                "fenced producer leaves no account owner");
             var next = await store.AdvanceProducerAsync(Guid.NewGuid(), 0, Guid.NewGuid(), ct)
                 ?? throw new InvalidOperationException("Tracked producer provision failed");
             var trackedOwner = Guid.NewGuid();
@@ -156,6 +233,10 @@ internal static class Program
             Check(!await registry.RecoverExposedBatchOfflineAsync(current, 1, redis, false, ct), "batch requires external fence assertion");
             Check(!await registry.RecoverExposedBatchOfflineAsync(current, 1, redis, true, ct), "batch stops on old lease");
             Check(await Sql("SELECT COUNT(*) FROM world_account_session WHERE account_id=@a AND owner_id=@o", ("@a", offline.SubjectId), ("@o", offline.OwnerId.ToString("N"))) == 1, "blocked batch preserves owner");
+            redis.RejectSend = true;
+            Check(!await registry.ReleaseExposedAccountOfflineAsync(current, offline, 1, redis, true, ct), "Redis send failure blocks release");
+            Check(await Sql("SELECT COUNT(*) FROM world_account_session WHERE account_id=@a AND owner_id=@o", ("@a", offline.SubjectId), ("@o", offline.OwnerId.ToString("N"))) == 1, "Redis failure preserves SQL owner");
+            redis.RejectSend = false;
             redis.Result = 0;
             Check(await registry.ReleaseExposedAccountOfflineAsync(current, offline, 1, redis, true, ct), "offline release commits");
             Check(await registry.ReleaseExposedAccountOfflineAsync(current, offline, 1, redis, true, ct), "phase one retry succeeds");
@@ -173,10 +254,10 @@ internal static class Program
                 ?? throw new InvalidOperationException("Boundary producer");
             for (int i = 0; i < 128; i++)
             {
-                var id = Guid.NewGuid();
-                var item = new RecoveryIdentity(id, boundaryOld.ServerId, boundaryOld.InstanceEpoch,
+                var boundaryId = Guid.NewGuid();
+                var item = new RecoveryIdentity(boundaryId, boundaryOld.ServerId, boundaryOld.InstanceEpoch,
                     boundaryOld.InstanceId, RecoveryKind.AccountRelease, account + 1000UL + (ulong)i,
-                    id, 1, 0, Guid.Empty, 0, Guid.Empty);
+                    boundaryId, 1, 0, Guid.Empty, 0, Guid.Empty);
                 Check(await registry.ClaimAccountWithEvidenceAsync(boundaryOld, item, "", ct), "boundary claim");
                 Check(await registry.ReleaseAccountSqlAsync(boundaryOld, item, ct), "boundary SQL release");
             }
@@ -184,6 +265,14 @@ internal static class Program
                 ?? throw new InvalidOperationException("Boundary rotation");
             Check(await registry.ReplayReleasedAccountsAsync(boundaryCurrent, 1, redis, ct), "exact 128 replay succeeds");
             Check(await Sql("SELECT COUNT(*) FROM gateway_recovery WHERE server_id=@s AND recovery_phase=2", ("@s", boundaryOld.ServerId.ToString("N"))) == 128, "all boundary records completed");
+            // This fixture deliberately retains an unresolved account owner.
+            Check(GatewayStartupGuard.TryClaim(cs.ConnectionString, out var startupOwner) && startupOwner != Guid.Empty, "startup guard returns owner identity");
+            Check(!GatewayStartupGuard.TryClaim(cs.ConnectionString, out var rejectedStartupOwner) && rejectedStartupOwner == Guid.Empty, "duplicate startup guard denied");
+            Check(!GatewayStartupGuard.TryReleaseOffline(cs.ConnectionString, startupOwner, false), "startup release requires external fence assertion");
+            Check(!GatewayStartupGuard.TryReleaseOffline(cs.ConnectionString, Guid.Empty, true), "empty startup owner denied");
+            Check(!GatewayStartupGuard.TryReleaseOffline(cs.ConnectionString, Guid.NewGuid(), true), "wrong startup owner denied");
+            Check(!GatewayStartupGuard.TryReleaseOffline(cs.ConnectionString, startupOwner, true), "unresolved SQL inventory blocks startup release");
+            Check(await Sql("SELECT COUNT(*) FROM gateway_startup_guard WHERE id=1 AND owner_id=@o", ("@o", startupOwner.ToString("N"))) == 1, "blocked release preserves startup guard");
             Console.WriteLine("Recovery registry integration checks passed.");
             return 0;
         }
@@ -193,9 +282,10 @@ internal static class Program
     {
         public short DefaultNodeId => 1;
         public long Result;
+        public bool RejectSend;
         public bool SendCommand(IReadOnlyList<string> args, RedisCallback? callback)
         {
-            if (args.Count != 5 || args[0] != "EVALSHA" || args[2] != "1" || !args[3].EndsWith(":lease", StringComparison.Ordinal)) return false;
+            if (RejectSend || args.Count != 5 || args[0] != "EVALSHA" || args[2] != "1" || !args[3].EndsWith(":lease", StringComparison.Ordinal)) return false;
             callback?.Invoke(new RedisValue { Type = RedisType.Integer, Int64Val = Result });
             return true;
         }

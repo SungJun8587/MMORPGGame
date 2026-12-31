@@ -1,0 +1,96 @@
+{
+    "SchemaVersion":  1,
+    "Global":  {
+                   "AccountDB":  "AccountDB",
+                   "Redis":  "GlobalRedis",
+                   "AccountServer":  {
+                                         "Endpoint":  "https://localhost:17443"
+                                     },
+                   "PatchServer":  {
+                                       "Endpoint":  "http://127.0.0.1:15080"
+                                   }
+               },
+    "Groups":  [
+                   {
+                       "GroupId":  1,
+                       "Name":  "Group 1",
+                       "Enabled":  true,
+                       "GameDB":  "GameDB01",
+                       "Redis":  "Group01Redis",
+                       "Channels":  [
+                                        {
+                                            "ChannelId":  1,
+                                            "Name":  "Channel 1",
+                                            "Enabled":  true,
+                                            "Gateways":  [
+                                                             {
+                                                                 "GatewayId":  101,
+                                                                 "ClientBind":  "127.0.0.1",
+                                                                 "ZoneBind":  "127.0.0.1",
+                                                                 "Host":  "127.0.0.1",
+                                                                 "ClientPort":  17000,
+                                                                 "ZonePort":  17100
+                                                             }
+                                                         ],
+                                            "Zones":  [
+                                                          {
+                                                              "ZoneId":  1,
+                                                              "GatewayId":  101
+                                                          }
+                                                      ]
+                                        },
+                                        {
+                                            "ChannelId":  2,
+                                            "Name":  "Channel 2",
+                                            "Enabled":  false,
+                                            "Gateways":  [
+                                                             {
+                                                                 "GatewayId":  102,
+                                                                 "ClientBind":  "127.0.0.1",
+                                                                 "ZoneBind":  "127.0.0.1",
+                                                                 "Host":  "127.0.0.1",
+                                                                 "ClientPort":  17001,
+                                                                 "ZonePort":  17101
+                                                             }
+                                                         ],
+                                            "Zones":  [
+                                                          {
+                                                              "ZoneId":  1,
+                                                              "GatewayId":  102
+                                                          }
+                                                      ]
+                                        }
+                                    ]
+                   },
+                   {
+                       "GroupId":  2,
+                       "Name":  "Group 2",
+                       "Enabled":  false,
+                       "GameDB":  "GameDB02",
+                       "Redis":  "Group02Redis",
+                       "Channels":  [
+                                        {
+                                            "ChannelId":  1,
+                                            "Name":  "Channel 1",
+                                            "Enabled":  false,
+                                            "Gateways":  [
+                                                             {
+                                                                 "GatewayId":  201,
+                                                                 "ClientBind":  "127.0.0.1",
+                                                                 "ZoneBind":  "127.0.0.1",
+                                                                 "Host":  "127.0.0.1",
+                                                                 "ClientPort":  17020,
+                                                                 "ZonePort":  17120
+                                                             }
+                                                         ],
+                                            "Zones":  [
+                                                          {
+                                                              "ZoneId":  1,
+                                                              "GatewayId":  201
+                                                          }
+                                                      ]
+                                        }
+                                    ]
+                   }
+               ]
+}

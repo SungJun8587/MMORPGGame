@@ -25,6 +25,18 @@ public interface IJournaledPlayerSaveStore
     Task ForgetJournalReceiptAsync(Guid operationId, CancellationToken ct);
 }
 
+/// <summary>Explicit writer-bound storage. The producer identity must be provisioned
+/// externally; no operation here grants a network or distributed writer fence.</summary>
+public interface IProducerFencedJournalStore : IJournaledPlayerSaveStore, IProducerIdentityStore
+{
+    Task VerifyFencedJournalStoreAsync(CancellationToken ct);
+    Task<ulong?> ReserveAsync(ulong charId, ulong epoch, ulong revision, Guid transferId, ProducerIdentity producer, CancellationToken ct);
+    Task<bool> TransitionAsync(ulong charId, ulong epoch, ulong revision, Guid transferId, PlayerOwnershipPhase from, PlayerOwnershipPhase to, ProducerIdentity producer, CancellationToken ct);
+    Task<PlayerSaveResult> SaveJournaledAsync(Guid operationId, PlayerState state, Guid transferId,
+        bool release, bool allowApply, ProducerIdentity producer, CancellationToken ct);
+    Task<bool> HasCommittedFinalAsync(PlayerState state, Guid transferId, ProducerIdentity producer, CancellationToken ct);
+}
+
 /// <summary>Optional startup-recovery optimization. Only IDs whose local ACK
 /// has already been flushed may be passed here. A failure leaves harmless
 /// retained receipts; it must not invalidate confirmed writes.</summary>

@@ -17,6 +17,9 @@ public static class TopologyRuntime
     public static bool SplitAccountEnabled { get; private set; }
     public static bool ManagedDatabaseNamesEnabled { get; private set; }
     public static bool GroupClaimDiagnosticEnabled { get; private set; }
+    public static bool ConcurrentProcessRehearsalEnabled { get; private set; }
+    public static Guid ConcurrentAnchorOwner { get; private set; }
+    public static IReadOnlyList<TopologyScope> AccountTicketRoutes { get; private set; } = Array.Empty<TopologyScope>();
     public static TopologyScope? Scope { get; private set; }
     public static string? Instance { get; private set; }
     public static string? Read(string path)
@@ -88,6 +91,86 @@ public static class TopologyRuntime
         // Naming is a deliberate extra tripwire, not proof of physical isolation.
         if (!Str(db["Database"], "MySql.Database").EndsWith("_cfg05_dev", StringComparison.OrdinalIgnoreCase))
             throw Bad("split development requires isolated database name ending _cfg05_dev");
+    }
+
+    // Dedicated live-process rehearsal only: exact disposable endpoints and
+    // names, loopback ports and diagnostic (no gameplay). Concurrent mode is separately gated.
+    // This is not authorization for a managed DB or for concurrent writers.
+    private static bool ProcessRehearsal(JsonObject? development, bool split, bool managed,
+        bool diagnostic, JsonObject infra, JsonObject topology, JsonObject secrets, string dir, string scopedRoot)
+    {
+        if (development?["EnableProcessRehearsal"] == null ||
+            !Bool(development["EnableProcessRehearsal"], "EnableProcessRehearsal")) return false;
+        if (!split || managed || !diagnostic || string.IsNullOrEmpty(scopedRoot) ||
+            !string.Equals(Path.GetFullPath(scopedRoot), Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dir))!, "ScopedRecovery"), StringComparison.OrdinalIgnoreCase))
+            throw Bad("process rehearsal requires isolated diagnostic configuration");
+        ScopedRecoveryPaths.VerifyNoAlias(dir);
+        var mysql = Obj(infra["MySql"], "MySql");
+        var redis = Obj(infra["Redis"], "Redis");
+        var global = Obj(topology["Global"], "Global");
+        void Db(JsonObject db, string name, string env)
+        {
+            if (Str(db["Host"], "Host") != "127.0.0.1" || Num(db["Port"], "Port") != 23306 ||
+                Str(db["Database"], "Database") != name || Str(db["User"], "User") != "recovery_test" ||
+                Str(db["PasswordEnv"], "PasswordEnv") != env)
+                throw Bad("process rehearsal MySQL must be the disposable test endpoint");
+        }
+        void Rd(JsonObject db, int index)
+        {
+            if (Str(db["Host"], "Host") != "127.0.0.1" || Num(db["Port"], "Port") != 26379 ||
+                Num(db["Database"], "Database", 0, 15) != index || db["PasswordEnv"] != null)
+                throw Bad("process rehearsal Redis must be the disposable test endpoint");
+        }
+        Db(Reference(mysql, global["AccountDB"], "AccountDB"), "cfg32_process_account_cfg05_dev", "CFG32_PROCESS_ACCOUNT_PASSWORD");
+        Rd(Reference(redis, global["Redis"], "GlobalRedis"), 0);
+        if (Str(Obj(global["AccountServer"], "AccountServer")["Endpoint"], "Endpoint") != "https://localhost:17443" ||
+            Str(Obj(global["PatchServer"], "PatchServer")["Endpoint"], "Endpoint") != "http://127.0.0.1:15080" ||
+            Str(secrets["AccountAuthSecretEnv"], "AccountAuthSecretEnv") != "CFG32_PROCESS_AUTH" ||
+            Str(secrets["GatewayKeyEnv"], "GatewayKeyEnv") != "CFG32_PROCESS_GATEWAY" ||
+            Str(secrets["ZoneAuthSecretEnv"], "ZoneAuthSecretEnv") != "CFG32_PROCESS_ZONE")
+            throw Bad("process rehearsal requires exact isolated ports and secret names");
+        var routes = new HashSet<int>();
+        foreach (var node in Arr(topology["Groups"], "Groups"))
+        {
+            var group = Obj(node, "Group");
+            int gid = Num(group["GroupId"], "GroupId", 1, 2);
+            Db(Reference(mysql, group["GameDB"], "GameDB"), $"cfg32_process_g{gid}_cfg05_dev", $"CFG32_PROCESS_GAME{gid}_PASSWORD");
+            Rd(Reference(redis, group["Redis"], "Redis"), gid);
+            foreach (var channelNode in Arr(group["Channels"], "Channels"))
+            {
+                var ch = Obj(channelNode, "Channel");
+                int cid = Num(ch["ChannelId"], "ChannelId", 1, gid == 1 ? 2 : 1);
+                int id = gid * 100 + cid;
+                int offset = gid == 1 ? cid - 1 : 20;
+                var gateways = Arr(ch["Gateways"], "Gateways");
+                var zones = Arr(ch["Zones"], "Zones");
+                if (!routes.Add(id) || gateways.Count != 1 || zones.Count != 1) throw Bad("invalid rehearsal route inventory");
+                var gw = Obj(gateways[0], "Gateway");
+                if (Num(gw["GatewayId"], "GatewayId") != id ||
+                    Num(gw["ClientPort"], "ClientPort") != 17000 + offset ||
+                    Num(gw["ZonePort"], "ZonePort") != 17100 + offset ||
+                    Str(gw["Host"], "Host") != "127.0.0.1" ||
+                    Str(gw["ClientBind"], "ClientBind") != "127.0.0.1" ||
+                    Str(gw["ZoneBind"], "ZoneBind") != "127.0.0.1")
+                    throw Bad("invalid rehearsal route endpoints");
+            }
+        }
+        if (!routes.SetEquals(new[] { 101, 102, 201 })) throw Bad("missing rehearsal route");
+        return true;
+    }
+
+    private static bool ConcurrentRehearsal(JsonObject? development, bool rehearsal, out Guid[] anchors)
+    {
+        anchors = Array.Empty<Guid>();
+        if (development?["EnableConcurrentProcessRehearsal"] == null ||
+            !Bool(development["EnableConcurrentProcessRehearsal"], "EnableConcurrentProcessRehearsal")) return false;
+        if (!rehearsal) throw Bad("concurrent rehearsal requires disposable process rehearsal");
+        var values = Arr(development["ConcurrentGuardOwners"], "ConcurrentGuardOwners");
+        if (values.Count != 2) throw Bad("two group guard owners required");
+        anchors = values.Select(v => Guid.TryParseExact(Str(v, "ConcurrentGuardOwners"), "N", out var id) && id != Guid.Empty
+            ? id : throw Bad("invalid fixture guard owner")).ToArray();
+        if (anchors[0] == anchors[1]) throw Bad("group guard owners must differ");
+        return true;
     }
 
     private static string RedisTarget(JsonObject redis)
@@ -193,6 +276,8 @@ public static class TopologyRuntime
             if (claimDiagnostic && !split) throw Bad("group claim diagnostic requires split development");
             if (!string.IsNullOrEmpty(scopedRoot) && (!split || !Path.IsPathFullyQualified(scopedRoot)))
                 throw Bad("scoped recovery requires split development and an absolute root");
+            bool rehearsal = ProcessRehearsal(development, split, managed, claimDiagnostic, infra, topology, secrets, dir, scopedRoot);
+            bool concurrent = ConcurrentRehearsal(development, rehearsal, out var anchors);
             string endpoint = Str(Obj(global["AccountServer"], "AccountServer")["Endpoint"], "AccountServer.Endpoint");
             if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
                 !uri.IsLoopback || uri.AbsolutePath != "/" || uri.Query.Length != 0 || uri.Fragment.Length != 0 || uri.UserInfo.Length != 0)
@@ -210,7 +295,8 @@ public static class TopologyRuntime
             string[] check = { "--topology-dir", dir, "--group", entry.Group.ToString(CultureInfo.InvariantCulture),
                 "--channel", entry.Channel.ToString(CultureInfo.InvariantCulture), "--gateway", entry.Gateway.ToString(CultureInfo.InvariantCulture), "--validate-topology" };
             if (!TryPrepare("GatewayServer", ref check, out _)) return false;
-            if (!preview && (!split || candidates.Length != 1 || entry.Group != 1 || entry.Channel != 1))
+            if (concurrent && candidates.Length != 3) throw Bad("concurrent rehearsal requires all three routes");
+            if (!preview && (!split || candidates.Length != (concurrent ? 3 : 1) || (!rehearsal && (entry.Group != 1 || entry.Channel != 1))))
                 throw Bad("AccountServer split development requires one active group1/channel1 Gateway");
             if (Str(accountDefaults["TicketProvider"], "TicketProvider") != "Redis") throw Bad("topology AccountServer requires Redis tickets");
             int ttl = Num(accountDefaults["TokenTtlSec"], "TokenTtlSec", 1, 30 * 24 * 3600);
@@ -246,6 +332,8 @@ public static class TopologyRuntime
                 ["ServerHeartbeat.json"] = heartbeat.ToJsonString()
             };
             Scope = scope;
+            ConcurrentProcessRehearsalEnabled = concurrent;
+            AccountTicketRoutes = candidates.Select(x => new TopologyScope(x.Group, x.Channel, x.Gateway)).ToArray();
             SplitAccountEnabled = true;
             ManagedDatabaseNamesEnabled = managed;
             GroupClaimDiagnosticEnabled = claimDiagnostic;
@@ -367,6 +455,8 @@ public static class TopologyRuntime
             if (claimDiagnostic && !split) throw Bad("group claim diagnostic requires split development");
             if (!string.IsNullOrEmpty(scopedRoot) && (!split || !Path.IsPathFullyQualified(scopedRoot)))
                 throw Bad("scoped recovery requires split development and an absolute root");
+            bool rehearsal = ProcessRehearsal(development, split, managed, claimDiagnostic, infra, topology, secrets, dir, scopedRoot);
+            bool concurrent = ConcurrentRehearsal(development, rehearsal, out var anchors);
             var mysql = Obj(infra["MySql"], "MySql");
             var redis = Obj(infra["Redis"], "Redis");
             var global = Obj(topology["Global"], "Global");
@@ -445,7 +535,8 @@ public static class TopologyRuntime
             if (selectedGroup == null || selectedChannel == null || selectedGateway == null || (!gateway && selectedZone == null)) throw Bad("server not registered");
             // The current recovery and ownership implementation is NOT channel-safe.
             // Validation may inspect future capacity, but execution must fail closed.
-            if (!preview && (groupId != 1 || channelId != 1 || activeChannels != 1 || activeGateways != 1)) throw Bad("CFG04 runtime requires group 1/channel 1 and exactly one active channel and Gateway");
+            if (concurrent && (activeChannels != 3 || activeGateways != 3)) throw Bad("concurrent rehearsal requires all three routes");
+            if (!preview && ((!rehearsal && (groupId != 1 || channelId != 1)) || activeChannels != (concurrent ? 3 : 1) || activeGateways != (concurrent ? 3 : 1))) throw Bad("CFG04 runtime requires group 1/channel 1 and exactly one active channel and Gateway");
             if (!preview && (Str(selectedGateway["ClientBind"], "ClientBind") != "127.0.0.1" ||
                 Str(selectedGateway["ZoneBind"], "ZoneBind") != "127.0.0.1" ||
                 Str(selectedGateway["Host"], "Gateway.Host") != "127.0.0.1"))
@@ -549,23 +640,37 @@ public static class TopologyRuntime
             }
             Console.WriteLine($"[Topology] {role} Group={groupId} Channel={channelId} Gateway={selectedGatewayId} Server={serverId} GameDB={Str(selectedGroup["GameDB"], "GameDB")} Redis={Str(selectedGroup["Redis"], "Redis")} activeChannels={activeChannels} activeGateways={activeGateways}");
             var scope = new TopologyScope(groupId, channelId, selectedGatewayId);
+            if (rehearsal && (!string.IsNullOrEmpty(options["PlayerJournalPath"]?.GetValue<string>()) ||
+                !string.IsNullOrEmpty(options["SchemaDir"]?.GetValue<string>()) ||
+                (options["AdminCommands"] != null && Bool(options["AdminCommands"], "AdminCommands"))))
+                throw Bad("rehearsal must disable schema writes, journal and admin commands");
+            if (gateway && !string.IsNullOrEmpty(scopedRoot))
+            {
+                var zoneOptions = Obj(Obj(defaults["ZoneServer"], "ZoneServer")["Options"], "ZoneServer.Options");
+                string legacyRoot = zoneOptions["RecoveryDirectory"]?.GetValue<string>() ?? "Recovery";
+                foreach (string legacy in new[] { Path.GetFullPath(legacyRoot),
+                    Path.GetFullPath(legacyRoot, Path.GetDirectoryName(dir)!) }.Distinct(StringComparer.OrdinalIgnoreCase))
+                    ScopedRecoveryPaths.VerifyDistinct(legacy, scopedRoot);
+                ScopedRecoveryPaths.VerifyScopedInventory(scopedRoot, concurrent && !preview ? scope : null);
+                ScopedRecoveryPaths.VerifyGatewayReservation(scope.GatewayRecoveryDirectory(scopedRoot));
+                Console.WriteLine($"[Topology] Gateway journal reservation={scope.GatewayRecoveryDirectory(scopedRoot)} (write-behind remains disabled in split mode)");
+            }
             if (!gateway && !string.IsNullOrEmpty(scopedRoot))
             {
                 string oldRoot = options["RecoveryDirectory"]?.GetValue<string>() ?? "Recovery";
                 string target = scope.ChannelRecoveryRoot(scopedRoot);
-                if (!preview)
+                ScopedRecoveryPaths.VerifyScopedInventory(scopedRoot, concurrent && !preview ? scope : null);
+                // Preview must also reject overlapping or aliased recovery paths.
                 {
                     // Never silently hide existing evidence. Check both current and config-parent roots.
                     string[] legacyRoots = { Path.GetFullPath(oldRoot),
                         Path.GetFullPath(oldRoot, Path.GetDirectoryName(dir)!) };
                     foreach (string legacy in legacyRoots.Distinct(StringComparer.OrdinalIgnoreCase))
                     {
-                        ScopedRecoveryPaths.VerifyDistinct(legacy, target);
+                        ScopedRecoveryPaths.VerifyDistinct(legacy, scopedRoot);
                         ScopedRecoveryPaths.VerifyNoAlias(scope.ZoneRecoveryDirectory(scopedRoot, (uint)serverId));
                         string prior = Path.Combine(legacy, "Zone-" + serverId.ToString(CultureInfo.InvariantCulture));
-                        if (Directory.Exists(prior) && (Directory.EnumerateFiles(prior, "*.hold").Any() ||
-                            Directory.EnumerateFiles(prior, "*.tmp").Any()))
-                            throw Bad("legacy Zone recovery evidence retained; offline migration required");
+                        ScopedRecoveryPaths.VerifyLegacyZoneEmpty(prior);
                     }
                 }
                 options["RecoveryDirectory"] = target;
@@ -582,8 +687,14 @@ public static class TopologyRuntime
                 [role + ".Features.json"] = features.ToJsonString(),
                 ["ServerHeartbeat.json"] = hb.ToJsonString()
             };
+            if (!gateway && !string.IsNullOrEmpty(scopedRoot))
+                ScopedRecoveryPaths.PrepareZoneDirectory(scopedRoot, scope, (uint)serverId, concurrent);
+            if (gateway && split && !string.IsNullOrEmpty(scopedRoot))
+                ScopedRecoveryPaths.PrepareGatewayDirectory(scopedRoot, scope, concurrent);
             Instance = $"g{groupId:D2}:c{channelId:D2}:{serverId:D2}";
             Scope = scope;
+            ConcurrentProcessRehearsalEnabled = concurrent;
+            ConcurrentAnchorOwner = concurrent ? anchors[groupId - 1] : Guid.Empty;
             SplitAccountEnabled = split;
             ManagedDatabaseNamesEnabled = managed;
             GroupClaimDiagnosticEnabled = claimDiagnostic;

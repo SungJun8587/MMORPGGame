@@ -1,0 +1,48 @@
+{
+    "SchemaVersion":  1,
+    "MySql":  {
+                  "AccountDB":  {
+                                    "Host":  "127.0.0.1",
+                                    "Port":  23306,
+                                    "Database":  "cfg32_process_account_cfg05_dev",
+                                    "User":  "recovery_test",
+                                    "PasswordEnv":  "CFG32_PROCESS_ACCOUNT_PASSWORD"
+                                },
+                  "GameDB01":  {
+                                   "Host":  "127.0.0.1",
+                                   "Port":  23306,
+                                   "Database":  "cfg32_process_g1_cfg05_dev",
+                                   "User":  "recovery_test",
+                                   "PasswordEnv":  "CFG32_PROCESS_GAME1_PASSWORD"
+                               },
+                  "GameDB02":  {
+                                   "Host":  "127.0.0.1",
+                                   "Port":  23306,
+                                   "Database":  "cfg32_process_g2_cfg05_dev",
+                                   "User":  "recovery_test",
+                                   "PasswordEnv":  "CFG32_PROCESS_GAME2_PASSWORD"
+                               }
+              },
+    "Redis":  {
+                  "GlobalRedis":  {
+                                      "Host":  "127.0.0.1",
+                                      "Port":  26379,
+                                      "Database":  0
+                                  },
+                  "Group01Redis":  {
+                                       "Host":  "127.0.0.1",
+                                       "Port":  26379,
+                                       "Database":  1
+                                   },
+                  "Group02Redis":  {
+                                       "Host":  "127.0.0.1",
+                                       "Port":  26379,
+                                       "Database":  2
+                                   }
+              },
+    "MySqlDefaults":  {
+                          "MaximumPoolSize":  16,
+                          "ConnectionTimeout":  5,
+                          "DefaultCommandTimeout":  10
+                      }
+}

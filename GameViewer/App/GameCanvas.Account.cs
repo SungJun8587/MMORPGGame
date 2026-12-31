@@ -25,7 +25,7 @@ namespace GameViewer.App
         // ------------------------------------------------------------------ 자동 로그인(토큰과 마지막 캐릭터를 login.json 에 기억한다. 비밀번호는 저장하지 않는다)
 
         private SavedLogin _savedLogin;                 // 파일에 적어 둔 값(없으면 null)
-        private string LoginKey { get { return SavedLogin.ServerKey(_cfg.Host, _cfg.Port); } }
+        private string LoginKey { get { return string.IsNullOrEmpty(_cfg.AccountOrigin) ? SavedLogin.ServerKey(_cfg.Host, _cfg.Port) : _cfg.AccountOrigin + "|" + _cfg.AccountGroupId + "/" + _cfg.AccountChannelId + "|" + SavedLogin.ServerKey(_cfg.Host, _cfg.Port); } }
 
         /// <summary>시작할 때 저장된 로그인을 읽어 둔다. 설정에서 끄면 파일도 버린다.</summary>
         private void LoadSavedLogin()

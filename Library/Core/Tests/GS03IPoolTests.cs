@@ -28,11 +28,12 @@ public sealed class GS03IPoolTests
     public void RawListIsClearedEvenAfterExceptionalWork()
     {
         List<Marker> list = ListPool<Marker>.Rent();
-        Assert.Throws<InvalidOperationException>(() =>
+        Action work = () =>
         {
             try { list.Add(new Marker()); throw new InvalidOperationException(); }
             finally { ListPool<Marker>.Return(list); }
-        });
+        };
+        Assert.Throws<InvalidOperationException>(work);
         var next = ListPool<Marker>.Rent();
         try { Assert.Empty(next); Assert.Same(list, next); }
         finally { ListPool<Marker>.Return(next); }

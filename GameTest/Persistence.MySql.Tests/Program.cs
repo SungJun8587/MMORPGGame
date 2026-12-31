@@ -55,10 +55,10 @@ public static class Program
     {
         for (string? d = AppContext.BaseDirectory; d != null; d = Path.GetDirectoryName(d))
         {
-            string p = Path.Combine(d, "Persistence", "Schema");
+            string p = Path.Combine(d, "DatabaseMigrator", "Schema", "Game");
             if (Directory.Exists(p)) return p;
         }
-        throw new DirectoryNotFoundException("Persistence/Schema not found above " + AppContext.BaseDirectory);
+        throw new DirectoryNotFoundException("DatabaseMigrator/Schema/Game not found above " + AppContext.BaseDirectory);
     }
 
     private static PlayerState Make(ulong id, int hp)
@@ -83,6 +83,170 @@ public static class Program
         s.Mails.Add(pm);
         s.EquippedPet = 2;
         return s;
+    }
+
+    // A real SQL character and two independent channel writers sharing the same GameDB.
+    // Test-only administrative generation changes; no network or production authorization.
+    private static async Task VerifyFencedChannelJournalAsync(string cs, MySqlDb admin,
+        MySqlPlayerStore store, MySqlPlayerStore other, CancellationToken ct)
+    {
+        const ulong account = 987654321;
+        var characters = new MySqlCharacterStore(admin,initializeOwnership:true);
+        var created = await characters.CreateCharacterAsync(account,"Cfg33Hero",3,5,ct);
+        Check(created.Result == AccountResult.Ok && created.Character != null,"CFG33 group character created with ownership");
+        ulong id = (created.Character ?? throw new InvalidOperationException("Fixture character missing.")).CharId;
+        Check((await characters.ListCharactersAsync(account,ct)).Any(x => x.CharId == id),"CFG33 same group character visible");
+        Check(await characters.GetCharacterAsync(account+1,id,ct) == null,"CFG33 foreign account cannot load character");
+        var ch1 = (await store.AdvanceProducerAsync(Guid.NewGuid(),0,Guid.NewGuid(),ct))!;
+        var ch2 = (await other.AdvanceProducerAsync(Guid.NewGuid(),0,Guid.NewGuid(),ct))!;
+        var released = await store.LoadOwnershipAsync(id,ct) ?? throw new InvalidOperationException("Fixture ownership missing.");
+        Check(released.Phase == PlayerOwnershipPhase.Released && released.OwnershipEpoch == 0,"CFG33 created character is released");
+        Guid t1 = Guid.NewGuid(), t2 = Guid.NewGuid();
+        string directory = Path.Combine(Path.GetTempPath(),"cfg33-journal-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        string path1=Path.Combine(directory,"channel1.journal"), path2=Path.Combine(directory,"channel2.journal");
+        string crashPath=Path.Combine(directory,"before-ack.journal"), rejectPath=Path.Combine(directory,"wrong-writer.journal");
+        try
+        {
+            // Separate channel adapters, separate physical journals; same SQL character.
+            using var writer1 = new WriteBehindPlayerStore(new MySqlPlayerStore(cs),journalPath:path1,journalProducer:ch1);
+            using var writer2 = new WriteBehindPlayerStore(new MySqlPlayerStore(cs),journalPath:path2,journalProducer:ch2);
+            var raceChar=await characters.CreateCharacterAsync(account,"Cfg33Race",3,5,ct);
+            ulong raceId=(raceChar.Character ?? throw new InvalidOperationException("Race character missing.")).CharId;
+            var raceReleased=await store.LoadOwnershipAsync(raceId,ct) ?? throw new InvalidOperationException("Race ownership missing.");
+            var race=await Task.WhenAll(
+                writer1.ReserveDurableOwnershipAsync(raceReleased,Guid.NewGuid(),3000,ct),
+                writer2.ReserveDurableOwnershipAsync(raceReleased,Guid.NewGuid(),3000,ct));
+            Check(race.Count(x=>x!=null)==1,"CFG33 parallel channel reservations allow only one writer");
+            if (race.Count(x=>x!=null)!=1) throw new InvalidOperationException("Reservation race invariant failed.");
+            Check(await (race[0]!=null ? writer1 : writer2).ReleaseUndispatchedOwnershipAsync((race[0] ?? race[1])!,ct),
+                "CFG33 winning reservation cancelled before dispatch");
+            var reservation = await writer1.ReserveDurableOwnershipAsync(released,t1,3000,ct);
+            Check(reservation != null && reservation.OwnershipEpoch == 1,"CFG33 channel1 reserves character");
+            if (reservation == null) throw new InvalidOperationException("Fixture reservation missing.");
+            Check(await writer2.ReserveDurableOwnershipAsync(released,t2,3000,ct) == null,"CFG33 channel2 cannot reserve active transfer");
+            var restoring = await writer1.TransitionDurableOwnershipAsync(reservation,PlayerOwnershipPhase.Restoring,3000,ct);
+            if (restoring == null) throw new InvalidOperationException("Fixture restore failed.");
+            var active = await writer1.TransitionDurableOwnershipAsync(restoring,PlayerOwnershipPhase.Active,3000,ct);
+            Check(active != null,"CFG33 channel1 activates ownership");
+
+            var state = new PlayerState { CharId=id, HeroId=3, HasVitals=true, Hp=601, Mp=7,
+                ArrivalZone=1, ArrivalX=12.5f, ArrivalY=33.25f, Level=2, OwnershipEpoch=1, SaveRevision=1, Interim=true };
+            state.Wallet.Add(new KeyValuePair<uint,uint>(1,5000));
+            state.Items.Add(new KeyValuePair<uint,uint>(1001,3));
+            var encoded=PlayerJournalRecord.EncodeFenced(state,t1,false,ch1);
+            var decoded=PlayerJournalRecord.Decode(encoded);
+            Check(decoded.Producer==ch1 && decoded.TransferId==t1 && decoded.RequiresReceipt && !decoded.Release,
+                "CFG33 fenced envelope preserves exact producer and transfer");
+            Check(PlayerSavePayloadHash.Matches(PlayerSavePayloadHash.Compute(state),PlayerSavePayloadHash.Compute(decoded.State)),
+                "CFG33 fenced envelope preserves full payload");
+            Check(!PlayerSavePayloadHash.Matches(PlayerJournalRecord.ComputeFencedReceiptHash(state,t1,false,ch1),
+                PlayerJournalRecord.ComputeFencedReceiptHash(state,t1,false,ch2)),"CFG33 receipt binds producer");
+            Check(!writer1.Enqueue(state) && !await writer1.EnqueueJournalAsync(state,ct),"CFG33 no ordinary save fallback");
+            Check(await other.SaveJournaledAsync(Guid.NewGuid(),state,t1,false,true,ch2,ct)==PlayerSaveResult.InvalidOwnership,
+                "CFG33 foreign producer journal denied");
+            Check(await other.SaveJournaledAsync(Guid.NewGuid(),state,t1,false,true,ct)==PlayerSaveResult.InvalidOwnership,
+                "CFG33 unbound legacy journal denied");
+            Check(await writer1.EnqueueOwnedAsync(state,t1,false,ct),"CFG33 channel1 journal save committed");
+            Check((await other.LoadAsync(id,ct))?.Hp==601,"CFG33 channel1 SQL payload verified");
+
+            // A pending but uncommitted fenced record must not be replayed at startup
+            // without an external writer fence, even for a current producer.
+            string unconfirmedPath=Path.Combine(directory,"unconfirmed.journal");
+            var unconfirmed=PlayerStateCopy.Clone(state); unconfirmed.SaveRevision=2; unconfirmed.Hp=999;
+            using (var j=new Core.Util.DurableOperationJournal(unconfirmedPath))
+                j.Enqueue(Guid.NewGuid(),PlayerJournalRecord.EncodeFenced(unconfirmed,t1,false,ch1));
+            using (var backend=new MySqlPlayerStore(cs))
+            {
+                bool denied=false;
+                try { using var blocked=new WriteBehindPlayerStore(backend,journalPath:unconfirmedPath,journalProducer:ch1); }
+                catch (InvalidOperationException) { denied=true; }
+                Check(denied,"CFG33 absent receipt blocks startup replay");
+            }
+            using (var j=new Core.Util.DurableOperationJournal(unconfirmedPath))
+                Check(j.PendingCount==1,"CFG33 unconfirmed startup record retained");
+            Check((await other.LoadAsync(id,ct))?.Hp==601,"CFG33 startup proof-only did not change SQL");
+            var assessment=JournalRecoveryAnalysis.Assess(decoded,new JournalDatabaseEvidence(null,null,null,null,true,null));
+            Check(assessment.Status==JournalRecoveryStatus.ProducerProofRequired && !assessment.NoBlockerObserved,
+                "CFG33 JournalDoctor requires producer review without exact receipt");
+            var evidence=new JournalOperationEvidence(id,PlayerJournalRecord.FencedHashVersion,
+                PlayerJournalRecord.ComputeFencedReceiptHash(state,t1,false,ch1));
+            Check(JournalRecoveryAnalysis.Assess(decoded,new JournalDatabaseEvidence(evidence,null,null,null,true,null)).HistoricalCommitProven,
+                "CFG33 JournalDoctor recognizes exact v2 receipt");
+            Check(!JournalRecoveryAnalysis.Assess(decoded,new JournalDatabaseEvidence(evidence with
+                { Hash=PlayerJournalRecord.ComputeFencedReceiptHash(state,t1,false,ch2) },null,null,null,true,null)).HistoricalCommitProven,
+                "CFG33 JournalDoctor rejects wrong producer receipt");
+
+            // Simulate a committed DB operation whose disk ACK has not yet happened.
+            var pending=PlayerStateCopy.Clone(state); pending.SaveRevision=2; pending.Hp=602;
+            Guid operation=Guid.NewGuid();
+            using (var journal=new Core.Util.DurableOperationJournal(crashPath))
+                journal.Enqueue(operation,PlayerJournalRecord.EncodeFenced(pending,t1,false,ch1));
+            Check(await store.SaveJournaledAsync(operation,pending,t1,false,true,ch1,ct)==PlayerSaveResult.Applied,
+                "CFG33 DB commit before local journal ACK");
+            Check(await other.SaveJournaledAsync(operation,pending,t1,false,false,ch2,ct)==PlayerSaveResult.ConflictingVersion,
+                "CFG33 same operation different producer proof denied");
+            using (var recovery=new WriteBehindPlayerStore(new MySqlPlayerStore(cs),journalPath:crashPath,journalProducer:ch1))
+                Check(recovery.JournalDurablePending==0 && !recovery.IsFaulted,"CFG33 same producer recovery resolves exact commit and ACK");
+            Check((await other.LoadAsync(id,ct))?.Hp==602,"CFG33 recovery restores exact committed payload");
+            // The old operation receipt is cleaned only after ACK; leave a separate historical proof for epoch test.
+            Guid historical=Guid.NewGuid();
+            Check(await store.SaveJournaledAsync(historical,pending,t1,false,true,ch1,ct)==PlayerSaveResult.DuplicateVersion,
+                "CFG33 exact duplicate version has operation evidence");
+
+            var final=PlayerStateCopy.Clone(pending); final.SaveRevision=3; final.Hp=603; final.Interim=false;
+            Check(await writer1.FinalizeOwnedAsync(final,t1,3000,ct),"CFG33 channel1 final commit releases ownership");
+            Check(await store.HasCommittedFinalAsync(final,t1,ch1,ct) && !await other.HasCommittedFinalAsync(final,t1,ch2,ct),
+                "CFG33 final receipt exact producer only");
+            var left=await other.LoadOwnershipAsync(id,ct) ?? throw new InvalidOperationException("Fixture final ownership missing.");
+            Check(left.Phase==PlayerOwnershipPhase.Released && left.SaveRevision==3,"CFG33 released only after final revision");
+            var next=await writer2.ReserveDurableOwnershipAsync(left,t2,3000,ct);
+            if (next==null) throw new InvalidOperationException("Fixture channel2 reserve failed.");
+            Check(next.OwnershipEpoch==2,"CFG33 channel2 reserves next ownership epoch");
+            var restored=await writer2.LoadReservedRestoreAsync(next,ct);
+            Check(restored!=null && restored.Hp==603 && restored.SaveRevision==0,"CFG33 channel2 restores committed final payload");
+            var restoring2=await writer2.TransitionDurableOwnershipAsync(next,PlayerOwnershipPhase.Restoring,3000,ct);
+            if (restoring2==null) throw new InvalidOperationException("Fixture channel2 restore failed.");
+            Check(await writer2.TransitionDurableOwnershipAsync(restoring2,PlayerOwnershipPhase.Active,3000,ct)!=null,"CFG33 channel2 activates ownership");
+            var newer=PlayerStateCopy.Clone(final); newer.OwnershipEpoch=2; newer.SaveRevision=1; newer.Hp=701; newer.Interim=true;
+            Check(await writer2.EnqueueOwnedAsync(newer,t2,false,ct),"CFG33 channel2 journal save committed");
+            Check(await other.SaveJournaledAsync(Guid.NewGuid(),final,t1,true,true,ch1,ct)==PlayerSaveResult.InvalidOwnership,
+                "CFG33 previous channel cannot overwrite new owner");
+            var ch1New=(await store.AdvanceProducerAsync(ch1.ServerId,ch1.InstanceEpoch,Guid.NewGuid(),ct))!;
+            Check(ch1New.InstanceEpoch==2 && !await writer1.EnqueueOwnedAsync(final,t1,true,ct),"CFG33 retired writer rejects live enqueue");
+            Check(await other.SaveJournaledAsync(historical,pending,t1,false,false,ch1,ct)==PlayerSaveResult.DuplicateOperation,
+                "CFG33 retired producer historical commit proof only");
+            Check(await other.SaveJournaledAsync(Guid.NewGuid(),pending,t1,false,true,ch1,ct)==PlayerSaveResult.InvalidOwnership,
+                "CFG33 stale producer cannot make a new operation");
+            Check(await other.SaveJournaledAsync(Guid.NewGuid(),newer,t2,false,true,ch1New,ct)==PlayerSaveResult.InvalidOwnership,
+                "CFG33 new generation cannot inherit another channel ownership");
+
+            // Reject foreign and unbound readers without dropping pending evidence.
+            using (var journal=new Core.Util.DurableOperationJournal(rejectPath))
+                journal.Enqueue(Guid.NewGuid(),encoded);
+            foreach (ProducerIdentity? writer in new ProducerIdentity?[] {ch2,null})
+            {
+                bool denied=false;
+                using var backend=new MySqlPlayerStore(cs);
+                try { using var unexpected=new WriteBehindPlayerStore(backend,journalPath:rejectPath,journalProducer:writer); }
+                catch (InvalidDataException) { denied=true; }
+                Check(denied,"CFG33 mismatched journal opener denied");
+                using var retained=new Core.Util.DurableOperationJournal(rejectPath);
+                Check(retained.PendingCount==1,"CFG33 rejected journal evidence retained");
+            }
+            Check((await other.LoadAsync(id,ct))?.Hp==701,"CFG33 rejected writes leave latest HP intact");
+            var final2=PlayerStateCopy.Clone(newer); final2.Interim=false; final2.SaveRevision=2; final2.Hp=702;
+            Check(await writer2.FinalizeOwnedAsync(final2,t2,3000,ct),"CFG33 second channel final commit");
+            Check((await other.LoadAsync(id,ct))?.Hp==702,"CFG33 final SQL payload persists");
+            Check(await characters.GetCharacterAsync(account,id,ct)!=null,"CFG33 same account can query final character");
+            Console.WriteLine("[CFG33] Fenced journal and shared-GameDB character transfer checks executed; storage-level only.");
+        }
+        finally
+        {
+            // Preserve fixture evidence on errors, never touch configured runtime journals.
+            Console.WriteLine("[CFG33] Journal fixture evidence: "+directory);
+            // Retained deliberately, including the negative test journal.
+        }
     }
 
     private static async Task Run(string cs)
@@ -164,11 +328,12 @@ public static class Program
         Check(back != null && back.Packages.SequenceEqual(a.Packages), "packages round trip (claimed mask)");
         Check(back != null && back.Mails.Count == 2 && back.Mails[0].MailId == 4 && back.Mails[0].Kind == MailKind.Item && back.Mails[0].Read && back.Mails[0].Title == "점검 보상" && back.Mails[0].Body == "받으세요" && back.Mails[0].ReceivedAt == 1_800_000_000u
             && back.Mails[0].ExpireAt == 1_800_000_000u + 7 * 86400 && back.Mails[0].ClaimedAt == 1_800_000_100u && back.Mails[0].RewardText() == "1001,5;1002,30" && back.Mails[1].Kind == MailKind.Package && back.Mails[1].ClaimedAt == 0 && back.Mails[1].RewardText() == "1;3", "mails round trip (kind, times, claimed time, reward text)");
-        Check(store.TablesWritten == 8 && store.SkippedSaves == 0, "first save writes every table");
+        const int PlayerStateTableCount = 13; // All state tables, excluding version/receipt metadata.
+        Check(store.TablesWritten == PlayerStateTableCount && store.SkippedSaves == 0, "first save writes every table");
 
         // 그대로 다시 저장 -> DB 에 가지 않는다
         await store.SaveAsync(Make(1, 500), CancellationToken.None);
-        Check(store.SkippedSaves == 1 && store.TablesWritten == 8, "unchanged save is skipped");
+        Check(store.SkippedSaves == 1 && store.TablesWritten == PlayerStateTableCount, "unchanged save is skipped");
 
         // hp 만 바뀜 -> players 한 표만 쓴다. 자식 표는 건드리지 않는다는 것을 DB 를 직접 고쳐 둔 값이 남는 것으로 확인한다.
         await using (MySqlConnection c = await admin.OpenAsync(CancellationToken.None))
@@ -176,7 +341,7 @@ public static class Program
         await store.SaveAsync(Make(1, 400), CancellationToken.None);
         await using (MySqlConnection c = await admin.OpenAsync(CancellationToken.None))
         {
-            Check(store.TablesWritten == 9, "hp change writes only the players row (tables written " + store.TablesWritten + ")");
+            Check(store.TablesWritten == PlayerStateTableCount + 1, "hp change writes only the players row (tables written " + store.TablesWritten + ")");
             Check(await Scalar(c, "SELECT hp FROM players WHERE char_id = 1") == 400, "hp was saved");
             Check(await Scalar(c, "SELECT amount FROM player_currency WHERE char_id = 1 AND currency_id = 1") == 1, "unchanged child table was not rewritten");
         }
@@ -248,7 +413,8 @@ public static class Program
         stale.SaveRevision = 2;
         Check(await other.SaveWithResultAsync(stale, CancellationToken.None) == PlayerSaveResult.StaleVersion, "old revision rejected");
         stale.SaveRevision = 3;
-        Check(await other.SaveWithResultAsync(stale, CancellationToken.None) == PlayerSaveResult.DuplicateVersion, "equal version reported, payload not verified");
+        Check(await other.SaveWithResultAsync(stale, CancellationToken.None) == PlayerSaveResult.ConflictingVersion, "equal version with different payload rejected");
+        Check(await other.SaveWithResultAsync(PlayerStateCopy.Clone(newest), CancellationToken.None) == PlayerSaveResult.DuplicateVersion, "equal version with identical payload acknowledged");
         stale.OwnershipEpoch = 99;
         Check(await other.SaveWithResultAsync(stale, CancellationToken.None) == PlayerSaveResult.InvalidOwnership, "unissued epoch rejected");
         bool legacyRejected = false;
@@ -355,6 +521,30 @@ public static class Program
         Check(await store.SaveOwnedAsync(fenced, fencedTransfer, false, producerA, ct) == PlayerSaveResult.InvalidOwnership, "stale producer blocked");
         Check(await other.SaveOwnedAsync(fenced, fencedTransfer, false, producerB, ct) == PlayerSaveResult.InvalidOwnership, "new producer cannot inherit active ownership");
         Check((await other.LoadAsync(9002, ct))?.Hp == 600, "fenced payload unchanged");
+
+        // A journal write has no legacy fingerprint entry. Both payload and receipt
+        // must survive a separate store instance, including proof-only replay.
+        var journalState = Make(9003, 812);
+        Guid operation = Guid.NewGuid();
+        Check(await store.SaveJournaledAsync(operation, journalState, Guid.Empty, false, true, ct) == PlayerSaveResult.Applied, "journal payload applied");
+        using (var journalRestart = new MySqlPlayerStore(cs))
+        {
+            var persisted = await journalRestart.LoadAsync(9003, ct);
+            Check(persisted != null && persisted.Hp == 812 && persisted.Wallet.SequenceEqual(journalState.Wallet), "journal payload and child rows persisted");
+            Check(await journalRestart.SaveJournaledAsync(operation, journalState, Guid.Empty, false, false, ct) == PlayerSaveResult.DuplicateOperation, "journal proof survives restart");
+            var changedJournal = PlayerStateCopy.Clone(journalState);
+            changedJournal.Hp++;
+            Check(await journalRestart.SaveJournaledAsync(operation, changedJournal, Guid.Empty, false, true, ct) == PlayerSaveResult.ConflictingVersion, "journal operation collision rejected");
+            Check((await journalRestart.LoadAsync(9003, ct))?.Hp == 812, "journal collision cannot change payload");
+        }
+
+        // Run the new destructive fixture only in the exact disposable Compose DB.
+        var fixtureSettings = new MySqlConnectionStringBuilder(cs);
+        if (fixtureSettings.Server == "127.0.0.1" && fixtureSettings.Port == 23306 &&
+            fixtureSettings.UserID == "recovery_test" && fixtureSettings.Database == "mmorpg_recovery_test_local")
+            await VerifyFencedChannelJournalAsync(cs,admin,store,other,ct);
+        else
+            Console.WriteLine("[CFG33] Exact disposable Compose fixture not selected; new journal scenario skipped.");
 
         // Keep the dedicated database for inspection. A subsequent run requires a fresh database.
     }

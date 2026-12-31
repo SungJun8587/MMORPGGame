@@ -1789,8 +1789,8 @@ public static partial class Program
         Check(emb.Count >= 4 && emb[0].Version == 1 && emb[0].Name == "players" && emb[1].Version == 2 && SqlScript.Split(emb[1].Text).Count >= 3, "schema scripts are embedded in the Persistence assembly (" + emb.Count + ")");
         string? schemaDir = null;
         for (string? d = AppContext.BaseDirectory; d != null && schemaDir == null; d = Path.GetDirectoryName(d))
-            if (Directory.Exists(Path.Combine(d, "Persistence", "Schema")))
-                schemaDir = Path.Combine(d, "Persistence", "Schema");
+            if (Directory.Exists(Path.Combine(d, "DatabaseMigrator", "Schema", "Game")))
+                schemaDir = Path.Combine(d, "DatabaseMigrator", "Schema", "Game");
         if (schemaDir != null)
         {
             List<MigrationScript> fromDir = MigrationScripts.FromDirectory(schemaDir);
@@ -1849,8 +1849,8 @@ public static partial class Program
 
         string? schemaDir = null;
         for (string? d = AppContext.BaseDirectory; d != null && schemaDir == null; d = Path.GetDirectoryName(d))
-            if (Directory.Exists(Path.Combine(d, "Persistence", "Schema")))
-                schemaDir = Path.Combine(d, "Persistence", "Schema");
+            if (Directory.Exists(Path.Combine(d, "DatabaseMigrator", "Schema", "Game")))
+                schemaDir = Path.Combine(d, "DatabaseMigrator", "Schema", "Game");
         Check(schemaDir != null, "schema dir found");
         if (schemaDir != null)
         {

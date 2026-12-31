@@ -261,7 +261,7 @@ try {
         # so SQL scripts must live inside Packages/GatewayServer/Persistence/Schema.
         # Do not execute migration SQL as part of collection.
         if ($Server -eq 'GatewayServer') {
-            $schemaSource = Join-Path $serverRoot 'Persistence\Schema'
+            $schemaSource = Join-Path $repoRoot 'DatabaseMigrator\Schema\Game'
             $schemaDestination = Join-Path $stage 'Persistence\Schema'
             $gatewayConfigPath = Join-Path $stage 'Config\gatewayserver_account_config.json'
             $schemaSetting = ''

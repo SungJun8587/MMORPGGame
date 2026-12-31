@@ -1,12 +1,13 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../SharedPackages.props" />
   <PropertyGroup>
     <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
     <AssemblyName>Game.RecoveryIntegrationTests</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../GatewayServer/Game.GatewayServer.csproj" />
-    <ProjectReference Include="../../Persistence.MySql/Game.Persistence.MySql.csproj" />
+    <ProjectReference Include="../../GameServer/GatewayServer/Game.GatewayServer.csproj" />
+    <ProjectReference Include="../../GameServer/Persistence.MySql/Game.Persistence.MySql.csproj" />
     <PackageReference Include="MySqlConnector" Version="$(MySqlConnectorVersion)" />
   </ItemGroup>
 </Project>

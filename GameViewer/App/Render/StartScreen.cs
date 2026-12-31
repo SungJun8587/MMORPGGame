@@ -61,7 +61,15 @@ namespace GameViewer.App.Render
             GfxAttr.SetColorMatrix(_dim, m);
         }
 
-        public void Dispose() { _worldLoadingImage?.Dispose(); _worldLoadingImage = null; _dim.Dispose(); foreach (Bitmap b in _cardDim.Values) b.Dispose(); _cardDim.Clear(); }
+        public void Dispose()
+        {
+            _worldLoadingImage?.Dispose(); _worldLoadingImage = null;
+            _loginImage?.Dispose(); _loginImage = null;
+            _loginFit?.Dispose(); _loginFit = null;
+            _dim.Dispose();
+            foreach (Bitmap b in _cardDim.Values) b.Dispose();
+            _cardDim.Clear();
+        }
 
         // ------------------------------------------------------------------ 판정 영역
 
@@ -215,12 +223,97 @@ namespace GameViewer.App.Render
             }
         }
 
-        /// <summary>계정 로그인/캐릭터 선택 화면의 배경(3D 숲 + 제목). 월드와 HUD 는 존에 들어간 뒤에만 그린다.</summary>
-        public void DrawAccountBackdrop(IGfx g, int w, int h)
+        // Dedicated original 2D login art. Do not share the character-select
+        // Backdrop cache: the account screen never initializes the forest GL path.
+        private Bitmap _loginImage, _loginFit;
+        private bool _loginImageTried;
+        private int _loginFitAttemptW, _loginFitAttemptH;
+        private const long MaxLoginFitBytes = 32L * 1024 * 1024;
+
+        private bool DrawLoginBackground(IGfx g, int w, int h)
+        {
+            if (w <= 0 || h <= 0) return false;
+            if (!_loginImageTried)
+            {
+                _loginImageTried = true;
+                try
+                {
+                    string path = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "login_background.png");
+                    using (Image source = Image.FromFile(path))
+                    {
+                        if (source.Width > 8192 || source.Height > 8192) return false;
+                        _loginImage = new Bitmap(source);
+                    }
+                }
+                catch (Exception ex) when (ex is System.IO.IOException || ex is ArgumentException ||
+                    ex is System.Runtime.InteropServices.ExternalException || ex is UnauthorizedAccessException || ex is OutOfMemoryException)
+                {
+                    System.Diagnostics.Trace.TraceWarning("Login background: " + ex.Message);
+                }
+            }
+            if (_loginImage == null) return false;
+
+            // Full bleed, preserving the original aspect ratio. Center crop
+            // rather than stretching the mountain/pavilion artwork.
+            double k = Math.Max(w / (double)_loginImage.Width, h / (double)_loginImage.Height);
+            float sw = (float)(w / k), sh = (float)(h / k);
+            var src = new RectangleF((_loginImage.Width - sw) / 2f, (_loginImage.Height - sh) / 2f, sw, sh);
+            if (_loginFit != null && (_loginFit.Width != w || _loginFit.Height != h))
+            {
+                _loginFit.Dispose(); _loginFit = null;
+                _loginFitAttemptW = _loginFitAttemptH = 0;
+            }
+
+            // Resample only when the window size changes. Unusually large
+            // displays use the original image directly to bound cache memory.
+            if (_loginFit == null && (w != _loginFitAttemptW || h != _loginFitAttemptH) &&
+                (long)w * h * 4 <= MaxLoginFitBytes)
+            {
+                _loginFitAttemptW = w; _loginFitAttemptH = h;
+                Bitmap fit = null;
+                try
+                {
+                    fit = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+                    using (GdiGfx fg = GdiGfx.FromImage(fit))
+                    {
+                        fg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        fg.PixelOffsetMode = PixelOffsetMode.Half;
+                        fg.DrawImage(_loginImage, new RectangleF(0, 0, w, h), src, GraphicsUnit.Pixel);
+                    }
+                    _loginFit = fit; fit = null;
+                }
+                catch (Exception ex) when (ex is ArgumentException || ex is OutOfMemoryException ||
+                    ex is System.Runtime.InteropServices.ExternalException)
+                {
+                    // A failed optional scaled cache must not block login.
+                }
+                finally { fit?.Dispose(); }
+            }
+
+            var mode = g.CompositingMode;
+            try
+            {
+                g.CompositingMode = CompositingMode.SourceCopy;
+                if (_loginFit != null) g.DrawImageUnscaled(_loginFit, 0, 0);
+                else g.DrawImage(_loginImage, new RectangleF(0, 0, w, h), src, GraphicsUnit.Pixel);
+            }
+            finally { g.CompositingMode = mode; }
+            return true;
+        }
+
+        /// <summary>계정 화면의 배경과 제목. 로그인/가입에서는 별도의 2D 일러스트를 사용한다.</summary>
+        public void DrawAccountBackdrop(IGfx g, int w, int h, bool showForest = true)
         {
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            Background(g, w, h, 90);
+            if (showForest)
+                Background(g, w, h, 90);
+            else
+            {
+                // 로그인 전용 2D 이미지. 파일이 없거나 손상된 경우에도 로그인은 계속할 수 있다.
+                _forestDrawn = false;
+                if (!DrawLoginBackground(g, w, h)) g.Clear(Color.FromArgb(12, 20, 18));
+            }
             long now = Environment.TickCount64;
             LoadingShade(g, w, h);
             LoadingMotes(g, w, h, now);

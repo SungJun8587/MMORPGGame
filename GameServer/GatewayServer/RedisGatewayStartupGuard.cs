@@ -27,6 +27,7 @@ internal sealed class RedisGatewayStartupGuard : IDisposable
 
     internal RedisService Redis => _redis;
     internal CancellationToken ShutdownToken => _stop.Token;
+    internal bool IsLocallyValid => Volatile.Read(ref _disposed) == 0 && !_stop.IsCancellationRequested && _lease.IsLocallyValid;
 
     private static string? Read(string key) => FeatureJson.Text(File, "StartupGuard." + key);
     private static uint Id(string? value) => uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out uint id) && id != 0

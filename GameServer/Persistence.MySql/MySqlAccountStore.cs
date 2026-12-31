@@ -1,4 +1,4 @@
-﻿// MySqlAccountStore.cs : Dapper + MySqlConnector 로 만든 IAccountStore. 스키마는 Persistence/Schema/005_accounts.sql.
+﻿// MySqlAccountStore.cs : Dapper + MySqlConnector 로 만든 IAccountStore. 스키마는 DatabaseMigrator/Schema/Game/005_accounts.sql.
 // 이름 유일성은 UNIQUE 키(대소문자 무시 collation)가 보장하고, 중복 오류(1062)를 "이미 있음"으로 돌려준다.
 // 캐릭터 수 한도는 계정 행을 FOR UPDATE 로 잠가 같은 계정의 동시 생성을 한 줄로 세운 다음 세어서 지킨다.
 using System;

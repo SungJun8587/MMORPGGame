@@ -29,7 +29,26 @@ namespace GameViewer.App.Render
         public static readonly string[] PartNames = { "ground", "trees", "scene", "air", "weather+lights", "vignette", "tension", "hud" };
         public double[] SceneSubMs { get { return _world.SubMs; } }
         public double[] EffectKindMs { get { return _world.EffectKindMs; } }
-        public void ResetPerf() { System.Array.Clear(PartMs, 0, PartMs.Length); System.Array.Clear(_world.SubMs, 0, _world.SubMs.Length); System.Array.Clear(EffectKindMs, 0, EffectKindMs.Length); }
+        // RP121: same-frame split of the existing Weather+Lights span; do not
+        // infer light cost from unrelated sparse WEATHER-PROFILE samples.
+        private double _weatherLayerMs, _weatherLabelMs, _weatherLightsMs;
+        private double _weatherLayerPeakMs, _weatherLightsPeakMs;
+        private int _weatherFrames;
+        internal string WeatherLightPerfSummary()
+        {
+            int n = Math.Max(1, _weatherFrames);
+            return FormattableString.Invariant($"RP121 WEATHER-LIGHT frames={_weatherFrames} layerMs={_weatherLayerMs/n:F3} labelMs={_weatherLabelMs/n:F3} lightsMs={_weatherLightsMs/n:F3} layerPeakMs={_weatherLayerPeakMs:F3} lightsPeakMs={_weatherLightsPeakMs:F3} candidates={_world.LightCandidates} daySkipped={_world.LightDaySkipped} glowRequests={_world.LightGlowRequests} zeroSkipped={_world.LightZeroSkipped} offscreenSkipped={_world.LightOffscreenSkipped}");
+        }
+        public void ResetPerf()
+        {
+            System.Array.Clear(PartMs, 0, PartMs.Length);
+            System.Array.Clear(_world.SubMs, 0, _world.SubMs.Length);
+            System.Array.Clear(EffectKindMs, 0, EffectKindMs.Length);
+            _weatherLayerMs = _weatherLabelMs = _weatherLightsMs = 0;
+            _weatherLayerPeakMs = _weatherLightsPeakMs = 0;
+            _weatherFrames = 0;
+            _world.ResetLightPerf();
+        }
         public string PerfSummary(int frames)
         {
             frames = Math.Max(1, frames);
@@ -167,7 +186,29 @@ namespace GameViewer.App.Render
             g.ResetTransform();
             if (v.Settings.DrawAir) _air.Draw(g, v, now);
             Lap(3);
-            if (v.Settings.WeatherOn) { _weather.Draw(g, v, now, ZoneTheme.Current, s.ZoneId, v.Settings.ShowScreenFx, frameWeather); v.WeatherLabel = WeatherRules.Label(frameWeather); _world.DrawLights(g, s, v, now, WeatherRules.LightNeed(ZoneTheme.Current, frameWeather)); }
+            if (v.Settings.WeatherOn)
+            {
+                // Reuse the existing span stopwatch; no extra stopwatch objects.
+                bool profile = LandscapeDiagnostics.Sink != null &&
+                    GameViewer.Core.Config.EngineConfig.Current.Diagnostics.EnablePerformanceLog;
+                double start = profile ? _sw.Elapsed.TotalMilliseconds : 0;
+                _weather.Draw(g, v, now, ZoneTheme.Current, s.ZoneId, v.Settings.ShowScreenFx, frameWeather);
+                double layerEnd = profile ? _sw.Elapsed.TotalMilliseconds : 0;
+                v.WeatherLabel = WeatherRules.Label(frameWeather);
+                double labelEnd = profile ? _sw.Elapsed.TotalMilliseconds : 0;
+                _world.DrawLights(g, s, v, now, WeatherRules.LightNeed(ZoneTheme.Current, frameWeather));
+                if (profile)
+                {
+                    double lights = _sw.Elapsed.TotalMilliseconds - labelEnd;
+                    double layer = layerEnd - start;
+                    _weatherLayerMs += layer;
+                    _weatherLabelMs += labelEnd - layerEnd;
+                    _weatherLightsMs += lights;
+                    _weatherLayerPeakMs = Math.Max(_weatherLayerPeakMs, layer);
+                    _weatherLightsPeakMs = Math.Max(_weatherLightsPeakMs, lights);
+                    ++_weatherFrames;
+                }
+            }
             else { v.WeatherLabel = null; _weather.ReleaseOverlayCaches(); }
             Lap(4);
             if (v.Settings.DrawVignette) DrawVignette(g, v);

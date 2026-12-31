@@ -28,7 +28,7 @@ internal sealed class RedisAccountSessionManager
 
     internal async Task<bool> TryAcquireAsync(ulong accountId, Guid owner)
     {
-        if (_shutdown.IsCancellationRequested || accountId == 0) return false;
+        if (_shutdown.IsCancellationRequested || accountId == 0 || owner == Guid.Empty) return false;
         var lease = new RedisDistributedLease(_redis, FormattableString.Invariant($"mmorpg:world:{_world}:account:{accountId}:lease"));
         var result = await lease.AcquireAsync().ConfigureAwait(false);
         if (result != RedisLeaseResult.Granted || !lease.IsLocallyValid || _shutdown.IsCancellationRequested)
@@ -72,6 +72,12 @@ internal sealed class RedisAccountSessionManager
                 Environment.FailFast("Redis account lease supervisor failed.", ex);
         }
     }
+
+    // Admission checks must not use the release token as evidence of a live lease.
+    internal bool IsAdmissionValid(ulong accountId, Guid owner) =>
+        !_shutdown.IsCancellationRequested && accountId != 0 && owner != Guid.Empty &&
+        _entries.TryGetValue(owner, out var entry) && entry.AccountId == accountId &&
+        Volatile.Read(ref entry.Releasing) == 0 && entry.Lease.IsLocallyValid;
 
     internal bool TryGetReleaseToken(ulong accountId, Guid owner, out string token)
     {

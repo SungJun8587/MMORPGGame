@@ -67,7 +67,8 @@ public sealed partial class GatewayServerMain
         if (!_retainExposedClaims) return true;
         lock (_accountSessionLock)
         {
-            if (!_worldClaimOwners.ContainsKey(client)) return false;
+            if (!_worldClaimOwners.TryGetValue(client, out var claimOwner) ||
+                _worldAccountClaims == null || !_worldAccountClaims.IsAdmissionValid(client.AccountId, claimOwner)) return false;
             _ownedClaims.Remove(client); // a new exposure invalidates earlier final evidence
             _exposedClaims.Add(client);
             return true;
@@ -364,7 +365,8 @@ public sealed partial class GatewayServerMain
                     lock (_accountSessionLock)
                     {
                         if (Volatile.Read(ref _stopping) != 0 || !client.IsConnected || !_clients.TryGetValue(client.ClientSessionId, out GatewayClientSession? current) || !ReferenceEquals(current, client)) return;
-                        if (_singleAccountSession && _accountSessions.TryGetValue(r.AccountId, out GatewayClientSession? owner) && !ReferenceEquals(owner, client)) result = AccountResult.Busy;
+                        if (acquired && (claims == null || !claims.IsAdmissionValid(r.AccountId, claim))) result = AccountResult.Busy;
+                        else if (_singleAccountSession && _accountSessions.TryGetValue(r.AccountId, out GatewayClientSession? owner) && !ReferenceEquals(owner, client)) result = AccountResult.Busy;
                         else
                         {
                             if (_singleAccountSession) _accountSessions[r.AccountId] = client;

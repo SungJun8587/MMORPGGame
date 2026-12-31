@@ -62,6 +62,7 @@ builder.Services.AddSingleton<AccountService>(sp => new AccountService(sp.GetReq
 }));
 var app = builder.Build();
 Game.AccountServer.IGameTicketStore tickets;
+var routeTickets = new Dictionary<(int,int), Game.AccountServer.IGameTicketStore>();
 string ticketProvider = builder.Configuration["Account:TicketProvider"] ?? "MySql";
 if (ticketProvider == "Redis")
 {
@@ -73,9 +74,22 @@ if (ticketProvider == "Redis")
     var redis = StackExchange.Redis.ConnectionMultiplexer.Connect(options);
     app.Lifetime.ApplicationStopped.Register(redis.Dispose);
     tickets = new Game.AccountServer.RedisGameTicketStore(redis.GetDatabase(), Required("Account:TicketScope"));
+    if (TopologyRuntime.ConcurrentProcessRehearsalEnabled)
+        foreach (var route in TopologyRuntime.AccountTicketRoutes)
+            routeTickets.Add((route.GroupId, route.ChannelId), new Game.AccountServer.RedisGameTicketStore(redis.GetDatabase(), route.TicketScope));
 }
 else if (ticketProvider == "MySql") tickets = new Game.AccountServer.SharedGameTickets(connection);
 else throw new InvalidOperationException("Unknown Account:TicketProvider.");
+Game.AccountServer.IGameTicketStore? ResolveTickets(RemoteAuthRequest request, bool allowDefault)
+{
+    if (!TopologyRuntime.SplitAccountEnabled) return tickets;
+    if (allowDefault && !request.GroupId.HasValue && !request.ChannelId.HasValue && !TopologyRuntime.ConcurrentProcessRehearsalEnabled)
+        return tickets;
+    if (request.GroupId is not int group || request.ChannelId is not int channel) return null;
+    if (TopologyRuntime.ConcurrentProcessRehearsalEnabled)
+        return routeTickets.TryGetValue((group, channel), out var store) ? store : null;
+    return TopologyRuntime.Scope is { } scope && scope.GroupId == group && scope.ChannelId == channel ? tickets : null;
+}
 var directGate = new SemaphoreSlim(64);
 var internalGate = new SemaphoreSlim(64);
 _ = app.Services.GetRequiredService<AccountService>();
@@ -93,9 +107,8 @@ app.Use(async (context, next) =>
 });
 app.MapPost("/internal/auth/{operation}", async (string operation, RemoteAuthRequest request, AccountService service, CancellationToken ct) =>
 {
-    if (TopologyRuntime.SplitAccountEnabled &&
-        (TopologyRuntime.Scope == null || request.GroupId != TopologyRuntime.Scope.GroupId ||
-         request.ChannelId != TopologyRuntime.Scope.ChannelId))
+    var selectedTickets = ResolveTickets(request, false);
+    if (selectedTickets == null)
         return Results.Json(RemoteAuthResponse.From(new AuthOutcome(AccountResult.InvalidToken)));
     if (builder.Configuration.GetValue<bool>("Account:TicketOnly") && operation != "ticket")
         return Results.Json(RemoteAuthResponse.From(new AuthOutcome(AccountResult.Disabled)));
@@ -109,7 +122,7 @@ app.MapPost("/internal/auth/{operation}", async (string operation, RemoteAuthReq
         "register" => await service.RegisterAsync(request.Name, request.Password, request.RemoteKey, ct),
         "login" => await service.LoginAsync(request.Name, request.Password, request.RemoteKey, ct),
         "token" => await service.TokenLoginAsync(request.Token, request.RemoteKey, ct),
-        "ticket" => await tickets.ConsumeAsync(request.Token, ct),
+        "ticket" => await selectedTickets.ConsumeAsync(request.Token, ct),
         _ => new AuthOutcome(AccountResult.Disabled)
     };
         // A one-time ticket can outlive removal of its central account; fail closed.
@@ -123,10 +136,8 @@ app.MapPost("/internal/auth/{operation}", async (string operation, RemoteAuthReq
 });
 app.MapPost("/auth/{operation}", async (string operation, RemoteAuthRequest request, AccountService service, HttpContext context, CancellationToken ct) =>
 {
-    if (TopologyRuntime.SplitAccountEnabled &&
-        (request.GroupId.HasValue || request.ChannelId.HasValue) &&
-        (TopologyRuntime.Scope == null || request.GroupId != TopologyRuntime.Scope.GroupId ||
-         request.ChannelId != TopologyRuntime.Scope.ChannelId))
+    var selectedTickets = ResolveTickets(request, true);
+    if (selectedTickets == null)
         return Results.Json(new { Result = AccountResult.InvalidToken });
     if (!directGate.Wait(0)) return Results.Json(new { Result = AccountResult.Busy });
     try
@@ -142,7 +153,7 @@ app.MapPost("/auth/{operation}", async (string operation, RemoteAuthRequest requ
         string ticket = "";
         if (result.Result == AccountResult.Ok && operation != "register")
         {
-            ticket = await tickets.IssueAsync(result.AccountId, ct);
+            ticket = await selectedTickets.IssueAsync(result.AccountId, ct);
             if (ticket.Length == 0) result = new AuthOutcome(AccountResult.Busy);
         }
         context.Response.Headers.CacheControl = "no-store";

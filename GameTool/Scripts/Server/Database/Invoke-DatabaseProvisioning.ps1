@@ -1,7 +1,7 @@
-﻿# CFG19-23. Default is offline plan; mutating modes require explicit switches.
+﻿# DBM04: shared CLI bridge; build explicitly before execution.
 [CmdletBinding()]
 param(
-    [ValidateSet('Plan','Initialize','Update','Validate','Audit','CopyAccounts')][string]$Mode='Plan',
+    [ValidateSet('Plan','Initialize','Update','Validate','Audit','CopyAccounts','Status','History')][string]$Mode='Plan',
     [string]$ConfigDir,
     [switch]$Apply,
     [switch]$Offline,
@@ -15,15 +15,17 @@ $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../../..')).Path
 if(!$ConfigDir){$ConfigDir=Join-Path $root 'GameServer\Config'}
 $ConfigDir=(Resolve-Path -LiteralPath $ConfigDir).Path
-$persistence=Join-Path $root 'GameServer\Persistence'
-$project=Join-Path $root 'GameTest\DatabaseProvisioner\DatabaseProvisioner.csproj'
+$persistence=Join-Path $root 'DatabaseMigrator'
+$exe=Join-Path $persistence 'Bin\Release\DatabaseMigrator.exe'
+if(!(Test-Path -LiteralPath $exe -PathType Leaf)){throw 'DatabaseMigrator Release executable missing. Run Build-DatabaseMigrator.bat first.'}
+$commands=@{Plan='plan';Initialize='init';Update='migrate';Validate='validate';Audit='audit';CopyAccounts='copy-accounts';Status='status';History='history'}
 if($Mode -in @('Initialize','Update','CopyAccounts') -and (!$Apply -or !$Offline)){throw 'Changes require -Apply -Offline. Stop every writer and verify backup first.'}
-$cli=@('run','--project',$project,'--configuration','Release','--','--mode',$Mode,'--config',$ConfigDir,'--persistence',$persistence,'--user-host',$UserHost)
+$cli=@($commands[$Mode],'--config',$ConfigDir,'--migration-root',$persistence,'--server-root',(Join-Path $root 'GameServer'),'--user-host',$UserHost)
 if($Apply){$cli+='--apply'}
 if($Offline){$cli+='--offline'}
 if($ExistingUsers){$cli+='--existing-users'}
 if($ResumeCompleted){$cli+='--resume-completed'}
 if($SourceDatabase){$cli+=@('--source',$SourceDatabase)}
-$dotnet=(Get-Command dotnet -CommandType Application -ErrorAction Stop).Source
-& $dotnet @cli
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+& $exe @cli
 exit $LASTEXITCODE

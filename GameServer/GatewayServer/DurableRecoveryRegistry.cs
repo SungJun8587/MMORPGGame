@@ -30,8 +30,16 @@ internal sealed record RecoveryIdentity(Guid RecoveryId, Guid ServerId, ulong In
 internal sealed partial class DurableRecoveryRegistry
 {
     private readonly string _connectionString;
-    internal DurableRecoveryRegistry(string connectionString, Game.ZoneCommon.TopologyScope? diagnosticScope = null)
-    { _connectionString = connectionString; _diagnosticScope = diagnosticScope; }
+    internal DurableRecoveryRegistry(string connectionString, Game.ZoneCommon.TopologyScope? diagnosticScope = null,
+        Guid diagnosticGuardOwner = default, bool concurrentFixture = false)
+    {
+        _connectionString = connectionString;
+        _diagnosticScope = diagnosticScope;
+        _diagnosticGuardOwner = diagnosticGuardOwner;
+        _concurrentFixture = concurrentFixture;
+        if (concurrentFixture && (diagnosticScope == null || !GatewayChannelStartupGuard.IsConcurrentFixture(connectionString, diagnosticScope)))
+            throw new ArgumentException("Concurrent diagnostic requires exact process fixture.");
+    }
 
     internal async Task<bool> IsCurrentAsync(ProducerIdentity producer, CancellationToken ct)
     {
@@ -41,6 +49,22 @@ internal sealed partial class DurableRecoveryRegistry
         await connection.OpenAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandTimeout = 5;
+        if (_diagnosticScope != null)
+        {
+            // Same row/guard locks as account mutations; observation is only local
+            // SQL admission, not a proof that Redis or remote writers are fenced.
+            await using var tx = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+            command.Transaction = tx;
+            command.CommandText = "SELECT instance_epoch FROM producer_identity WHERE server_id=@server AND instance_epoch=@epoch AND instance_id=@instance FOR UPDATE";
+            command.Parameters.AddWithValue("@server", producer.ServerId.ToString("N"));
+            command.Parameters.AddWithValue("@epoch", producer.InstanceEpoch);
+            command.Parameters.AddWithValue("@instance", producer.InstanceId.ToString("N"));
+            if (await command.ExecuteScalarAsync(ct).ConfigureAwait(false) == null) return false;
+            if (!await VerifyBoundDiagnosticRunAsync(command, _diagnosticScope, producer.InstanceId, ct).ConfigureAwait(false))
+                return false;
+            await tx.RollbackAsync(ct).ConfigureAwait(false);
+            return true;
+        }
         command.CommandText = "SELECT COUNT(*) FROM producer_identity WHERE server_id=@server AND instance_epoch=@epoch AND instance_id=@instance";
         command.Parameters.AddWithValue("@server", producer.ServerId.ToString("N"));
         command.Parameters.AddWithValue("@epoch", producer.InstanceEpoch);

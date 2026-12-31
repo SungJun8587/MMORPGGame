@@ -1,4 +1,4 @@
-﻿﻿# Game — MMORPG 필드 전투 서버
+﻿# Game — MMORPG 필드 전투 서버
 
 C#(.NET 8)으로 만든 MMORPG 필드 전투 서버입니다. 네트워크/유틸은 `Library/Core`를 씁니다.
 
@@ -63,7 +63,7 @@ Game/
 | Game.MapCore.Tests | 콘솔 러너. 맵 저장/읽기, 충돌 내보내기, 파일 바꿔 쓰기, 서버 `BlockMap` 과 판정 일치, 카메라/되돌리기 |
 | Game.AccountTests | 콘솔 러너. 계정 서비스 단위 시험 + 실제 소켓으로 Gateway에 붙는 통합 시험 + GameViewer `ViewerSession` 흐름 시험 (MySQL 없이) |
 
-### 스키마 파일 (`Persistence/Schema`)
+### 스키마 파일 (`DatabaseMigrator/Schema/Game`)
 
 | 파일 | 내용 |
 |---|---|
@@ -96,7 +96,7 @@ Game/
 
 ### 시험 실행
 
-시험 프로젝트는 모두 `GameTest/`에 있고 `GameTest/GameTest.sln`(시험 및 부하/진단 도구와 그것이 참조하는 프로젝트)으로 한꺼번에 연다. 시험 출력은 다른 프로젝트처럼 `Bin\<구성>\`에 모인다. 시험이 `GameData`, `Persistence/Schema`, `GameViewer/Assets` 를 찾을 때는 실행 위치에서 위로 올라가며 찾으므로 `GameTest` 밑에 있어도 그대로 동작한다.
+시험 프로젝트는 모두 `GameTest/`에 있고 `GameTest/GameTest.sln`(시험 및 부하/진단 도구와 그것이 참조하는 프로젝트)으로 한꺼번에 연다. 시험 출력은 다른 프로젝트처럼 `Bin\<구성>\`에 모인다. 시험이 `GameData`, `DatabaseMigrator/Schema/Game`, `GameViewer/Assets` 를 찾을 때는 실행 위치에서 위로 올라가며 찾으므로 `GameTest` 밑에 있어도 그대로 동작한다.
 
 | 시험 | 명령 |
 |---|---|
@@ -179,11 +179,11 @@ GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX ON game.* TO 'game'@'
 
 ### 4-2. 스키마 적용
 
-`Persistence/Schema/NNN_이름.sql`을 번호순으로 적용한다. 스크립트는 모두 다시 실행해도 안전하다.
+`DatabaseMigrator/Schema/Game/NNN_이름.sql`을 번호순으로 적용한다. 스크립트는 모두 다시 실행해도 안전하다.
 
 | 방식 | `SchemaDir` 값 | 동작 |
 |---|---|---|
-| 자동 | `Persistence/Schema` 폴더 경로 또는 `embedded`(실행 파일에 내장) | 시작할 때 아직 적용하지 않은 파일만 번호순으로 적용하고 `schema_version` 표(version, name, checksum, applied_at)에 기록한다 |
+| 자동 | `DatabaseMigrator/Schema/Game` 폴더 경로 또는 `embedded`(실행 파일에 내장) | 시작할 때 아직 적용하지 않은 파일만 번호순으로 적용하고 `schema_version` 표(version, name, checksum, applied_at)에 기록한다 |
 | 수동 | 빈 값 | 서버는 스키마를 건드리지 않는다. 스크립트를 직접 실행한다(적용 기록은 남지 않는다) |
 
 자동 적용의 규칙:

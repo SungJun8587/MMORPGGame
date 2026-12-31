@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using Game.ZoneCommon;
 
@@ -13,6 +14,40 @@ public sealed record PlayerJournalRecord(PlayerState State, Guid TransferId, boo
     private const int HeaderSize = 21; // GSJB, mode, transfer GUID
     private static ReadOnlySpan<byte> Magic => "GSJB"u8;
     public const ushort HashVersion = 1;
+    public const ushort FencedHashVersion = 2;
+    private const int FencedHeaderSize = 44; // GSJF + server GUID + epoch LE + instance GUID
+    private static ReadOnlySpan<byte> FencedMagic => "GSJF"u8;
+    public ProducerIdentity? Producer { get; private init; }
+
+    private static void WriteProducer(Span<byte> target, ProducerIdentity producer)
+    {
+        producer.Validate();
+        FencedMagic.CopyTo(target);
+        producer.ServerId.TryWriteBytes(target.Slice(4,16));
+        BinaryPrimitives.WriteUInt64LittleEndian(target.Slice(20,8),producer.InstanceEpoch);
+        producer.InstanceId.TryWriteBytes(target.Slice(28,16));
+    }
+
+    // V2 receipt commits the exact producer alongside the immutable V1 payload hash.
+    public static byte[] ComputeFencedReceiptHash(PlayerState state, Guid transferId, bool release, ProducerIdentity producer)
+    {
+        ArgumentNullException.ThrowIfNull(producer);
+        if (transferId == Guid.Empty) throw new ArgumentException("Fenced journal requires owned transfer.");
+        Span<byte> input = stackalloc byte[FencedHeaderSize+32];
+        WriteProducer(input,producer);
+        ComputeReceiptHash(state,transferId,release).AsSpan().CopyTo(input.Slice(FencedHeaderSize));
+        return SHA256.HashData(input);
+    }
+
+    public static byte[] EncodeFenced(PlayerState state, Guid transferId, bool release, ProducerIdentity producer)
+    {
+        if (transferId == Guid.Empty) throw new ArgumentException("Fenced journal requires owned transfer.");
+        byte[] inner = Encode(state,transferId,release,true);
+        byte[] data = new byte[FencedHeaderSize+inner.Length];
+        WriteProducer(data,producer);
+        inner.AsSpan().CopyTo(data.AsSpan(FencedHeaderSize));
+        return data;
+    }
 
     public static byte[] ComputeReceiptHash(PlayerState state, Guid transferId, bool release)
     {
@@ -63,6 +98,21 @@ public sealed record PlayerJournalRecord(PlayerState State, Guid TransferId, boo
 
     public static PlayerJournalRecord Decode(ReadOnlySpan<byte> data)
     {
+        if (data.Length == ZoneStateSave.PacketSize + HeaderSize + FencedHeaderSize)
+        {
+            if (!data.Slice(0,4).SequenceEqual(FencedMagic)) throw new InvalidDataException("Unknown fenced journal envelope.");
+            var producer = new ProducerIdentity(new Guid(data.Slice(4,16)),
+                BinaryPrimitives.ReadUInt64LittleEndian(data.Slice(20,8)),new Guid(data.Slice(28,16)));
+            PlayerJournalRecord record = Decode(data.Slice(FencedHeaderSize));
+            if (!record.RequiresReceipt || record.TransferId == Guid.Empty || record.Producer != null)
+                throw new InvalidDataException("Invalid fenced journal transfer.");
+            try { producer.Validate(); }
+            catch (ArgumentException e) { throw new InvalidDataException("Invalid fenced journal producer.",e); }
+            return record with { Producer = producer };
+        }
+        if (data.Length != ZoneStateSave.PacketSize && data.Length != ZoneStateSave.PacketSize + 17 &&
+            data.Length != ZoneStateSave.PacketSize + HeaderSize)
+            throw new InvalidDataException("Unknown journal record length.");
         bool receipt = data.Length == ZoneStateSave.PacketSize + HeaderSize;
         int offset = 0;
         Guid transfer = Guid.Empty;

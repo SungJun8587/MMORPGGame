@@ -25,6 +25,18 @@ internal sealed class WorldAccountClaims
     internal void ConfigureAcquisitionRecording(DurableRecoveryRegistry registry, ProducerIdentity producer, uint world, bool trackedWriter = false)
     { _acquisitionRegistry = registry; _acquisitionProducer = producer; _acquisitionWorld = world; _trackedWriter = trackedWriter; }
 
+    internal bool IsAdmissionValid(ulong accountId, Guid owner) =>
+        accountId != 0 && owner != Guid.Empty &&
+        (_redis == null || _redis.IsAdmissionValid(accountId, owner));
+
+    // A committed SQL claim must remain in place if its lease becomes uncertain.
+    private bool ConfirmAdmission(ulong accountId, Guid owner)
+    {
+        if (IsAdmissionValid(accountId, owner)) return true;
+        LogManager.Error("[WorldAccountClaims] committed claim has no valid admission lease; offline reconciliation required.");
+        return false;
+    }
+
     public async Task<bool> TryClaimAsync(ulong accountId, Guid owner)
     {
         if (accountId == 0 || owner == Guid.Empty) return false;
@@ -36,7 +48,11 @@ internal sealed class WorldAccountClaims
             bool definiteFailure = false;
             try
             {
-                if (!TryGetReleaseToken(accountId, owner, out var token)) return false;
+                if (!IsAdmissionValid(accountId, owner) || !TryGetReleaseToken(accountId, owner, out var token))
+                {
+                    definiteFailure = true; // SQL has not been attempted.
+                    return false;
+                }
                 var producer = _acquisitionProducer;
                 var identity = new RecoveryIdentity(owner, producer.ServerId, producer.InstanceEpoch,
                     producer.InstanceId, RecoveryKind.AccountRelease, accountId, owner,
@@ -44,7 +60,7 @@ internal sealed class WorldAccountClaims
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 bool success = await _acquisitionRegistry.ClaimAccountWithEvidenceAsync(producer, identity, token, timeout.Token, _trackedWriter).ConfigureAwait(false);
                 definiteFailure = !success;
-                return success;
+                return success && ConfirmAdmission(accountId, owner);
             }
             catch (Exception ex)
             {
@@ -59,9 +75,14 @@ internal sealed class WorldAccountClaims
         bool definiteRejection = false;
         try
         {
+            if (!IsAdmissionValid(accountId, owner))
+            {
+                definiteRejection = true; // SQL has not been attempted.
+                return false;
+            }
             bool claimed = await TryClaimDurableAsync(accountId, owner).ConfigureAwait(false);
             definiteRejection = !claimed;
-            return claimed;
+            return claimed && ConfirmAdmission(accountId, owner);
         }
         catch (Exception ex)
         {

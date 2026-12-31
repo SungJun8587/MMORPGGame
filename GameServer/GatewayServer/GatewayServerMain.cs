@@ -24,7 +24,34 @@ namespace Game.GatewayServer;
 public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Game.ZoneCommon.IShutdownDiagnostics
 {
     private object _shutdownDiagnostics = new { kind = "gateway", available = false };
-    public object GetShutdownDiagnostics() => _shutdownDiagnostics;
+    private Guid _startupGuardOwner;
+    private bool _shutdownCompleted;
+    private bool? _startupGuardOwnerVerified, _shutdownWriterVerified;
+    private bool _shutdownAccountProducerVerified, _shutdownZoneProducerVerified, _shutdownRedisLeaseVerified;
+    private bool? _clientDrainSucceeded, _zoneDrainSucceeded, _sqlInventoryVerified;
+    public object GetShutdownDiagnostics()
+    {
+        // Preserve the existing flat receipt contract consumed by the supervisor.
+        var result = new Dictionary<string, object?>();
+        foreach (var property in _shutdownDiagnostics.GetType().GetProperties())
+            result[property.Name] = property.GetValue(_shutdownDiagnostics);
+        result["startupGuardOwner"] = _startupGuardOwner == Guid.Empty ? null : _startupGuardOwner.ToString("N");
+        result["groupId"] = TopologyRuntime.Scope?.GroupId;
+        result["channelId"] = TopologyRuntime.Scope?.ChannelId;
+        result["gatewayId"] = TopologyRuntime.Scope?.GatewayId;
+        result["shutdownCompleted"] = _shutdownCompleted;
+        result["clientDrainSucceeded"] = _clientDrainSucceeded;
+        result["zoneDrainSucceeded"] = _zoneDrainSucceeded;
+        result["sqlInventoryVerified"] = _sqlInventoryVerified;
+        result["startupGuardOwnerVerified"] = _startupGuardOwnerVerified;
+        result["shutdownWriterVerified"] = _shutdownWriterVerified;
+        result["shutdownAccountProducerVerified"] = _shutdownAccountProducerVerified;
+        result["shutdownZoneProducerVerified"] = _shutdownZoneProducerVerified;
+        result["shutdownRedisLeaseVerified"] = _shutdownRedisLeaseVerified;
+        result["externalFenceVerified"] = false;
+        result["startupGuardReleased"] = false;
+        return result;
+    }
     private int _stopping;
     private long _packetRateRejected, _byteRateRejected, _nextNetworkDiagnostics;
 
@@ -297,7 +324,12 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
         // Claim before opening persistence: journal replay can write player state.
         if (!RedisGatewayStartupGuard.TryStart(out _redisStartupGuard))
             return false;
-        if ((options.ProductionMode || _recoveryIntegrationMode || TopologyRuntime.SplitAccountEnabled) && !GatewayStartupGuard.TryClaim(options.MySqlConnectionString))
+        if (TopologyRuntime.ConcurrentProcessRehearsalEnabled)
+            _startupGuardOwner = TopologyRuntime.ConcurrentAnchorOwner;
+        if ((options.ProductionMode || _recoveryIntegrationMode || TopologyRuntime.SplitAccountEnabled) &&
+            !(TopologyRuntime.ConcurrentProcessRehearsalEnabled
+                ? GatewayStartupGuard.IsCurrentOwner(options.MySqlConnectionString, _startupGuardOwner)
+                : GatewayStartupGuard.TryClaim(options.MySqlConnectionString, out _startupGuardOwner)))
         {
             _redisStartupGuard?.Dispose();
             _redisStartupGuard = null;
@@ -308,7 +340,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
         // replaces it until channel-attributed recovery evidence is implemented.
         if (TopologyRuntime.SplitAccountEnabled &&
             (_redisStartupGuard == null || !StartupRecoveryGuard.TryVerify(options.MySqlConnectionString, requireCompletedRecovery: true) ||
-             !GatewayChannelStartupGuard.TryVerifyNone(options.MySqlConnectionString)))
+             (!TopologyRuntime.ConcurrentProcessRehearsalEnabled && !GatewayChannelStartupGuard.TryVerifyNone(options.MySqlConnectionString))))
         {
             _redisStartupGuard?.Dispose();
             _redisStartupGuard = null;
@@ -316,7 +348,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
         }
 
         if (TopologyRuntime.GroupClaimDiagnosticEnabled &&
-            (TopologyRuntime.Scope == null || !GatewayChannelStartupGuard.TryClaim(options.MySqlConnectionString, TopologyRuntime.Scope)))
+            (TopologyRuntime.Scope == null || !GatewayChannelStartupGuard.TryClaim(options.MySqlConnectionString, TopologyRuntime.Scope, _startupGuardOwner, TopologyRuntime.ConcurrentProcessRehearsalEnabled)))
         {
             _redisStartupGuard?.Dispose();
             _redisStartupGuard = null;
@@ -331,6 +363,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
         }
 
         if (!ConfigureAdmission(options.ProductionMode)) { Stop(); return false; }
+        if (!BindDiagnosticProducerBeforeStores(options)) { Stop(); return false; }
 
         if (!OpenStore(options) || !OpenAccounts(options))
         {
@@ -355,6 +388,15 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
             Stop();
             return false;
         }
+
+        if ((options.ProductionMode || _recoveryIntegrationMode || TopologyRuntime.SplitAccountEnabled) &&
+            !GatewayStartupGuard.IsCurrentOwner(options.MySqlConnectionString, _startupGuardOwner))
+        {
+            LogManager.Error("[GatewayStartupGuard] listener denied: startup owner missing or changed.");
+            Stop();
+            return false;
+        }
+        if (!VerifyWriterAdmission("listener startup")) { Stop(); return false; }
 
         // 서버 간/클라이언트 연결 모두 작은 패킷을 자주 주고받으므로 Nagle을 끄고, 조용히 끊긴 연결을 keep-alive로 감지한다.
         if (!IPAddress.TryParse(options.ZoneBindIp, out IPAddress? zoneIp) || !IPAddress.TryParse(options.ClientBindIp, out IPAddress? clientIp))
@@ -436,6 +478,8 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
         if (client != null)
         {
             bool closed = client.Close();
+            _clientDrainSucceeded = closed;
+            incomplete |= !closed;
             var admission = client.GetPeerAdmissionStats();
             LogManager.Info("Client TCP drain={0}, peer slots={1}, peers={2}, per-IP rejected={3}",
                 closed, admission.ReservedSlots, admission.ActivePeers, admission.Rejected);
@@ -470,7 +514,12 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
         ReportRecoveryDiagnostics(force: true);
         ServerService? zone = _zoneService;
         _zoneService = null;
-        zone?.Close();
+        if (zone != null)
+        {
+            bool closed = zone.Close();
+            _zoneDrainSucceeded = closed;
+            incomplete |= !closed;
+        }
 
         _accountCts.Cancel();                       // 진행 중인 계정 요청(DB 읽기)을 멈춘다
         _remoteAccount?.Dispose();
@@ -503,7 +552,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
                 savedAfterFlush = store.Saved, durablePendingAfterFlush = store.JournalDurablePending,
                 faulted = store.IsFaulted
             };
-            if (!flushSucceeded || store.IsFaulted || store.Pending != 0 || store.Dropped != 0)
+            if (!flushSucceeded || store.IsFaulted || store.Pending != 0 || store.Dropped != 0 || store.JournalDurablePending != 0)
             {
                 incomplete = true;
                 LogManager.Error("[GatewayServerMain] shutdown persistence drain incomplete. pending={0}, dropped={1}", store.Pending, store.Dropped);
@@ -528,10 +577,17 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
             Volatile.Read(ref _unifiedRecoveryRunning) != 0 || Volatile.Read(ref _admissionRecoveryInFlight) != 0;
         // Read-only, conservative single-world inventory while the startup guard is held.
         // This is not a Redis fence or a proof that every final snapshot was received.
-        if ((_options.ProductionMode || TopologyRuntime.SplitAccountEnabled) && !StartupRecoveryGuard.TryVerify(_options.MySqlConnectionString, requireCompletedRecovery: true))
-            incomplete = true;
+        if (_options.ProductionMode || _recoveryIntegrationMode || TopologyRuntime.SplitAccountEnabled)
+        {
+            bool verified = StartupRecoveryGuard.TryVerify(_options.MySqlConnectionString, requireCompletedRecovery: true);
+            _sqlInventoryVerified = verified;
+            _startupGuardOwnerVerified = GatewayStartupGuard.IsCurrentOwner(_options.MySqlConnectionString, _startupGuardOwner);
+            _shutdownWriterVerified = VerifyWriterAdmission("shutdown");
+            incomplete |= !verified || _startupGuardOwnerVerified != true || _shutdownWriterVerified != true;
+        }
         _redisStartupGuard?.Dispose();
         _redisStartupGuard = null;
+        _shutdownCompleted = !incomplete;
         if (incomplete)
             throw new InvalidOperationException("Gateway shutdown incomplete; inspect persistence and recovery before restart.");
     }

@@ -72,41 +72,70 @@ public sealed partial class GatewayServerMain
         }
     }
 
-    // Provisioning is external and exclusive; never advance an epoch from a login path.
-    private bool ConfigureAccountRecovery(GatewayOptions options)
+    // Only isolated claim diagnostics consume a provisioned identity. Bind before
+    // opening stores, since opening persistence can itself run recovery writes.
+    private bool BindDiagnosticProducerBeforeStores(GatewayOptions options)
     {
         _accountRecoveryRegistry = null;
         _accountRecoveryProducer = null;
+        if (!Game.ZoneCommon.TopologyRuntime.GroupClaimDiagnosticEnabled) return true;
+        var scope = Game.ZoneCommon.TopologyRuntime.Scope;
+        if (scope == null || _startupGuardOwner == Guid.Empty || _redisStartupGuard == null ||
+            !_redisStartupGuard.IsLocallyValid || options.ProductionMode || _recoveryIntegrationMode ||
+            FeatureJson.Flag("GatewayServer.Features.json", "Recovery.EnableAccountRecording"))
+            return false;
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_redisStartupGuard.ShutdownToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            var registry = new DurableRecoveryRegistry(options.MySqlConnectionString, scope, _startupGuardOwner, Game.ZoneCommon.TopologyRuntime.ConcurrentProcessRehearsalEnabled);
+            var producer = registry.BindDiagnosticRunAsync(timeout.Token).GetAwaiter().GetResult();
+            if (producer == null || !_redisStartupGuard.IsLocallyValid)
+            {
+                LogManager.Error("[CFG32] missing, reused or invalid diagnostic producer/guard; offline review required.");
+                return false;
+            }
+            _accountRecoveryWorld = checked((uint)scope.GroupId);
+            _accountRecoveryRegistry = registry;
+            _accountRecoveryProducer = producer;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LogManager.Error("[CFG32] diagnostic producer binding uncertain: {0}; offline review required.", ex.GetType().Name);
+            return false;
+        }
+    }
+
+    // Provisioning is external and exclusive; never advance an epoch from a login path.
+    private bool ConfigureAccountRecovery(GatewayOptions options)
+    {
         const string file = "GatewayServer.Features.json";
         if (Game.ZoneCommon.TopologyRuntime.GroupClaimDiagnosticEnabled)
         {
             var scope = Game.ZoneCommon.TopologyRuntime.Scope;
             if (scope == null || _worldAccountClaims == null || !_retainExposedClaims || _redisStartupGuard == null ||
-                options.ProductionMode || _recoveryIntegrationMode || FeatureJson.Flag(file, "Recovery.EnableAccountRecording"))
+                options.ProductionMode || _recoveryIntegrationMode || FeatureJson.Flag(file, "Recovery.EnableAccountRecording") ||
+                _accountRecoveryRegistry == null || _accountRecoveryProducer == null ||
+                _accountRecoveryWorld != (uint)scope.GroupId)
                 return false;
             try
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_redisStartupGuard.ShutdownToken);
                 timeout.CancelAfter(TimeSpan.FromSeconds(10));
-                var registry = new DurableRecoveryRegistry(options.MySqlConnectionString, scope);
-                var producer = registry.BindDiagnosticRunAsync(timeout.Token).GetAwaiter().GetResult();
-                if (producer == null)
-                {
-                    LogManager.Error("[CFG12] missing, reused or invalid diagnostic producer; offline provisioning required.");
-                    return false;
-                }
-                _accountRecoveryWorld = checked((uint)scope.GroupId);
-                _accountRecoveryRegistry = registry;
-                _accountRecoveryProducer = producer;
-                _worldAccountClaims.ConfigureAcquisitionRecording(registry, producer, _accountRecoveryWorld);
+                if (!_accountRecoveryRegistry.IsCurrentAsync(_accountRecoveryProducer, timeout.Token).GetAwaiter().GetResult() ||
+                    !_redisStartupGuard.IsLocallyValid) return false;
+                _worldAccountClaims.ConfigureAcquisitionRecording(_accountRecoveryRegistry, _accountRecoveryProducer, _accountRecoveryWorld);
                 return true;
             }
             catch (Exception ex)
             {
-                LogManager.Error("[CFG12] diagnostic producer binding uncertain: {0}; offline review required.", ex.GetType().Name);
+                LogManager.Error("[CFG32] pre-bound diagnostic producer verification failed: {0}", ex.GetType().Name);
                 return false;
             }
         }
+        _accountRecoveryRegistry = null;
+        _accountRecoveryProducer = null;
         if (!FeatureJson.Flag(file, "Recovery.EnableAccountRecording")) return true;
         if (_worldAccountClaims == null || !_retainExposedClaims || (!options.ProductionMode && !_recoveryIntegrationMode) ||
             !Guid.TryParseExact(FeatureJson.Text(file, "Recovery.ServerId"), "N", out var server) || server == Guid.Empty ||

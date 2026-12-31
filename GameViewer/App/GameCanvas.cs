@@ -266,6 +266,7 @@ namespace GameViewer.App
             if (PerfLog) WritePerformanceLog($"PERF {now} FPS {_view.Fps:0.0} | {_view.PerfTiming} | {_view.PerfMemory} | {_view.PerfReadback} | {_view.PerfScene} | {intervalSummary} | {monsterSummary} | {monsterCacheSummary} | {bitmapPoolSummary} | {asyncSummary} | {pboSummary} | RP114 | expiredReclaim {Forest.MonsterGl.AsyncExpiredReclaim} | expiredAge {Forest.MonsterGl.AsyncExpiredAge} | expiredTimeout {Forest.MonsterGl.AsyncExpiredTimeout} | pollNoOwner {Forest.MonsterGl.AsyncPollNoOwner} | RP115 cooldownStarts {Forest.MonsterGl.AsyncCooldownStarts} | cooldownBypasses {Forest.MonsterGl.AsyncCooldownBypasses} | fencePolls {Forest.MonsterGl.AsyncFencePolls} | fenceTimeouts {Forest.MonsterGl.AsyncFenceTimeouts} | asyncSubmittedBytes {Forest.MonsterGl.AsyncSubmittedBytes} | asyncAbandonedBytes {Forest.MonsterGl.AsyncAbandonedBytes} | asyncSubmitMsTotal {Forest.MonsterGl.AsyncSubmitMilliseconds:0.00}");
             if (PerfLog)
                 WritePerformanceLog(FormattableString.Invariant($"GPU samples={n} modelBytes={Forest.MonsterGl.ObservedModelGpuBytes} evictions={Forest.MonsterGl.ModelCacheEvictions - _perfModelEvictions} trimMs={Forest.MonsterGl.ModelTrimMilliseconds - _perfModelTrimMs:F3} readCalls={Forest.MonsterGl.ReadbackCalls - _perfReadCalls} readBytes={Forest.MonsterGl.ReadbackBytes - _perfReadBytes} readMs={Forest.MonsterGl.ReadbackMilliseconds - _perfReadMs:F3} resolveMs={Forest.MonsterGl.ResolveMilliseconds - _perfResolveMs:F3} copyMs={Forest.MonsterGl.ReadbackCopyMilliseconds - _perfCopyMs:F3}"));
+            if (PerfLog) WritePerformanceLog(_renderer.WeatherLightPerfSummary());
             if (PerfLog) WritePerformanceLog(RqSummary());
             ResetRqFrame();
             _fpsLast = now; _fpsFrames = 0;
@@ -703,7 +704,10 @@ namespace GameViewer.App
         /// <summary>시작 화면 배경 + (로그인/캐릭터 선택 | 접속/입장 진행 안내).</summary>
         private void DrawAccountFrame(IGfx g)
         {
-            _start.DrawAccountBackdrop(g, _view.Width, _view.Height);
+            // 로그인/회원가입/접속 중에는 숲을 렌더링하지 않는다.
+            // 인증 후 캐릭터 선택/생성 화면의 기존 3D 배경은 유지한다.
+            bool showForest = _session.State == SessionState.CharSelect;
+            _start.DrawAccountBackdrop(g, _view.Width, _view.Height, showForest);
             if (_session.AccountUi) _acct.Draw(g, _session, _data, _view.Width, _view.Height, Now);
             else _renderer.DrawConnectionOverlay(g, _session, _view, Now);
         }
