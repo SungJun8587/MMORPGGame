@@ -24,4 +24,7 @@
     <Compile Include="../GameCommon/ServerTtlHeartbeat.cs" Link="Monitoring/ServerTtlHeartbeat.cs" />
 
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../GameCommon/ServerLogProvider.cs" Link="Logging/ServerLogProvider.cs" />
+  </ItemGroup>
 </Project>

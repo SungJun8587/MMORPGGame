@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <Import Project="../../SharedPackages.props" Condition="Exists('../../SharedPackages.props')" />
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -15,4 +15,6 @@
     <Compile Include="../../GameServer/GatewayServer/GroupEventSubscription.cs" Link="GroupEventSubscription.cs" />
     <Compile Include="../../GameServer/GameCommon/ZoneCommon/GroupEventEnvelope.cs" Link="GroupEventEnvelope.cs" />
   </ItemGroup>
+  <ItemGroup><Compile Include="../../Library/Core/Data/MySqlSchemaCase.cs" Link="MySqlSchemaCase.cs" /></ItemGroup>
+  <PropertyGroup><DefineConstants>$(DefineConstants);SCHEMA_CASE_LINKED</DefineConstants></PropertyGroup>
 </Project>

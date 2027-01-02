@@ -1,4 +1,4 @@
-﻿{
+{
   "Host": "127.0.0.1",
   "Port": 7000,
   "CharId": 900001,
@@ -18,5 +18,23 @@
       "Host": "127.0.0.1",
       "Port": 7000
     }
-  ]
+  ],
+  "Logging": {
+    "Enabled": true,
+    "Directory": "%LOCALAPPDATA%/MMORPGGame/GameViewer/Logs",
+    "MinimumLevel": "Info",
+    "FileEnabled": true,
+    "ConsoleEnabled": false,
+    "Async": true,
+    "FileFormat": "Daily",
+    "MaxFileSizeMB": 100,
+    "AutoCleanup": false,
+    "FrameEnabled": true,
+    "FrameDirectory": "Frame",
+    "FrameMaxFileSizeMB": 100,
+    "FrameRetentionDays": 7,
+    "FrameMaxTotalSizeMB": 1024,
+    "NetworkEnabled": false,
+    "CrashEnabled": true
+  }
 }

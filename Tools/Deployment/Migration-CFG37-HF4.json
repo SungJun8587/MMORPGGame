@@ -1,0 +1,100 @@
+[
+    {
+        "source": "Build-Server.bat",
+        "sha256": "f52c8063dc7a6f85adeaa4170060402be332988c80d1c582d8753a51bc6fdd5b",
+        "target": "Tools/Deployment/Local/Build-LocalServer.bat",
+        "targetSha256": "1de5f9053bf821aebc8b6d4c1267adc1ffd0391163a6bb2d67ce67d1e3ef4a3a"
+    },
+    {
+        "source": "Start-TopologyStack.bat",
+        "sha256": "9b31fb32a41ba9d41126190867b3f70201278150d1a331f20a5614d5f99516e6",
+        "target": "Tools/Deployment/Local/Start-LocalStack.bat",
+        "targetSha256": "800a31b6c23e139dab854119aac0fcafb93da9cc86e47ed376d78d58e2e3bf63"
+    },
+    {
+        "source": "Stop-TopologyStack.bat",
+        "sha256": "dd05690579e43fad037a04fce05d218f9a7354758c4339505e40e1bdf7ee2c1c",
+        "target": "Tools/Deployment/Local/Stop-LocalStack.bat",
+        "targetSha256": "24ed2b0f36bd110cf1a14535bed8cf926bc51a362eb554c789d03709b29a4ce0"
+    },
+    {
+        "source": "Restart-Server.bat",
+        "sha256": "d61fc5abb1e0cd4c535e27c48816f7d6457b52ff4f426871df0e471866ea7e41",
+        "target": "Tools/Deployment/Local/Restart-LocalStack.bat",
+        "targetSha256": "ebd25ac3ece7fe76099b83959d4eaa8618a0aae80c94d629ba0efce4d183fd17"
+    },
+    {
+        "source": "Start-Local.bat",
+        "sha256": "d64429cbd800184babb94db59a0bbb08742c351e065fd4a679d2eaadcb756bc1",
+        "target": "Tools/Deployment/Local/Start-Local.bat",
+        "targetSha256": "6292766845aad30f72b49cc52cb1ba08d04b194466dd1d0c65cfdaeaae4a936f"
+    },
+    {
+        "source": "Force-Stop-LocalProcesses.bat",
+        "sha256": "bb0c00efdd3f5ce44cccb05da4c091755ae085209d22d184686a5f9094f15095",
+        "target": "Tools/Deployment/Local/Force-Stop-LocalProcesses.bat",
+        "targetSha256": "056b7c1ba5fa69a0930099bb0c566b1789279f1fbea0848eade276c93edda7eb"
+    },
+    {
+        "source": "Select-TopologyGroup.bat",
+        "sha256": "27cfe2fb39be127b00eb0ca833fabaf43675a274d13bcff75da90f1c764a53c0",
+        "target": "Tools/Deployment/Local/Select-TopologyGroup.bat",
+        "targetSha256": "da5ef8a7538dbafaaf4c6c99e6dc1a28965c3439870172ca9ae5d6d3667541f8"
+    },
+    {
+        "source": "Validate-TopologyStack.bat",
+        "sha256": "2e4b309f4a26fef706639ff88a32ec08972cde50be3d43009955e2e6f1bc7774",
+        "target": "Tools/Deployment/Local/Validate-TopologyStack.bat",
+        "targetSha256": "5552ed3781c30eeecf33fb5ded4496fef06aeb8d518ecfed3da73813f1bebb2c"
+    },
+    {
+        "source": "Verify-TopologyDeployment.bat",
+        "sha256": "a464fa6a9082556e61c19d660d5691b6b2f3028258aa2cb61b1da38fbe5a1570",
+        "target": "Tools/Deployment/Local/Verify-TopologyDeployment.bat",
+        "targetSha256": "08b54f2d4a5f8ea746ccc7ec811c9167c26f71ced220f753702e06870171de49"
+    },
+    {
+        "source": "Check-TopologyOffline.bat",
+        "sha256": "3996756da6472ef36fb74977e010e97b302be99f8ca513700d050dc005d3cf58",
+        "target": "Tools/Deployment/Local/Check-TopologyOffline.bat",
+        "targetSha256": "74dfe1604ed28334b3f06b549e8da4a04829600e6d827e41cfb8a1081685c990"
+    },
+    {
+        "source": "Check-TopologyReadiness.bat",
+        "sha256": "e9b0d8edf552c05f4ebcda16f32d17bfbd3e92b14ef56664f4fb11c00c1fd6c7",
+        "target": "Tools/Deployment/Local/Check-TopologyReadiness.bat",
+        "targetSha256": "c5b2c7c8ced6162f5a54a381fb504070312bd5536eac4cdb0f1e34e5a8b1288b"
+    },
+    {
+        "source": "Start-Server.bat",
+        "sha256": "0b24a6fa57f62e4b08807af308ba1e606856488f805f54a0cb4323f3b09c8954",
+        "target": "Tools/Deployment/Local/Start-LocalStack.bat",
+        "targetSha256": "800a31b6c23e139dab854119aac0fcafb93da9cc86e47ed376d78d58e2e3bf63"
+    },
+    {
+        "source": "Stop-Server.bat",
+        "sha256": "3dda7aa7680d4acf8a91c93c09cd30f158038ad9fed134aad202d0af885318a6",
+        "target": "Tools/Deployment/Local/Stop-LocalStack.bat",
+        "targetSha256": "24ed2b0f36bd110cf1a14535bed8cf926bc51a362eb554c789d03709b29a4ce0"
+    },
+    {
+        "source": "Tools/Deployment/Clean-LegacyDeployment.bat",
+        "sha256": "3daa03f8c6856d56be27fcf748173a12687ee622f7104ca2e47a296167faaa09"
+    },
+    {
+        "source": "Tools/Deployment/Clean-LegacyDeployment.ps1",
+        "sha256": "2748031f4baa87e61c8e533d412c7d1cdf65b9d4586616000e2e4f890c054060"
+    },
+    {
+        "source": "Tools/Deployment/Complete-CFG36-Migration.py",
+        "sha256": "cc3c79e48d6413b09ee7b9ba49a0b9de8ecd06257efaa835a181995738ec391a"
+    },
+    {
+        "source": "Tools/Deployment/Copy-LegacyDeployment.ps1",
+        "sha256": "620015232a34c2821be54e7b6b4b9a6e73416dfefc852edcd2b8b29298e6733c"
+    },
+    {
+        "source": "Tools/Deployment/Migration-CFG36.json",
+        "sha256": "a1315fb4b06effa3f097af33feeee397dd32badf65fe4539425512160042f5a8"
+    }
+]

@@ -1,9 +1,0 @@
-{
-    "Key":  "g1-c2-gw102",
-    "Pid":  3356,
-    "StartedUtc":  "2026-12-31T08:46:23.2223881Z",
-    "Exe":  "K:\\GitHub\\MMORPGGame\\GameServer\\Bin\\Release\\Game.GatewayServer.exe",
-    "Ready":  "K:\\GitHub\\MMORPGGame\\GameServer\\Runtime\\TopologyRehearsal\\mmorpg-recovery-3a02db5d1001\\g1-c2-cycle1\\ProcessRuns\\06a384acee6446a880c7344e3ab3fc66\\g1-c2-gw102.ready.json",
-    "Status":  "K:\\GitHub\\MMORPGGame\\GameServer\\Runtime\\TopologyRehearsal\\mmorpg-recovery-3a02db5d1001\\g1-c2-cycle1\\ProcessRuns\\06a384acee6446a880c7344e3ab3fc66\\g1-c2-gw102.shutdown.json",
-    "Request":  "K:\\GitHub\\MMORPGGame\\GameServer\\Runtime\\TopologyRehearsal\\mmorpg-recovery-3a02db5d1001\\g1-c2-cycle1\\ProcessRuns\\06a384acee6446a880c7344e3ab3fc66\\g1-c2-gw102.stop"
-}

@@ -233,6 +233,7 @@ public sealed partial class GatewayServerMain
                 {
                     AuthOutcome r = remoteAccount != null ? await remoteAccount.AuthenticateAsync(register ? "register" : "login", new RemoteAuthRequest(cred.Name, cred.Password, null, remote), _accountCts.Token).ConfigureAwait(false) : register ? await svc!.RegisterAsync(cred.Name, cred.Password, remote, _accountCts.Token).ConfigureAwait(false)
                                              : await svc!.LoginAsync(cred.Name, cred.Password, remote, _accountCts.Token).ConfigureAwait(false);
+                    if (remoteAccount == null) await ServerEventLogging.Auth(register ? "register" : "login", r.Result, r.AccountId, client.ClientSessionId);
                     // 가입은 로그인 상태를 바꾸지 않는다(가입 뒤 로그인 요청을 따로 보낸다): 비밀번호를 두 번 검증하는 일이 없고 규칙이 단순하다.
                     await CompleteAuth(op, r, !register).ConfigureAwait(false);
                 });
@@ -254,7 +255,14 @@ public sealed partial class GatewayServerMain
                 }
                 if (!BeginAccountOp(client, svc)) return true;
                 string remote = RemoteKey(client);
-                RunAccountOp(client, async op => await CompleteAuth(op, (remoteAccount != null ? await remoteAccount.AuthenticateAsync(ticket ? "ticket" : "token", new RemoteAuthRequest(null, null, req.Token, remote), _accountCts.Token).ConfigureAwait(false) : await svc!.TokenLoginAsync(req.Token, remote, _accountCts.Token).ConfigureAwait(false)), true));
+                RunAccountOp(client, async op =>
+                {
+                    AuthOutcome result = remoteAccount != null
+                        ? await remoteAccount.AuthenticateAsync(ticket ? "ticket" : "token", new RemoteAuthRequest(null, null, req.Token, remote), _accountCts.Token).ConfigureAwait(false)
+                        : await svc!.TokenLoginAsync(req.Token, remote, _accountCts.Token).ConfigureAwait(false);
+                    if (remoteAccount == null) await ServerEventLogging.Auth("token", result.Result, result.AccountId, client.ClientSessionId);
+                    await CompleteAuth(op, result, true).ConfigureAwait(false);
+                });
                 return true;
             }
             case AccountPacketType.CharListReq:
@@ -373,6 +381,7 @@ public sealed partial class GatewayServerMain
                             if (acquired) _worldClaimOwners.Add(client, claim);
                             client.SetAccount(r.AccountId);
                             bound = true;
+                            client.AuditConnected();
                         }
                     }
                 }

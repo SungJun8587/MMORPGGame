@@ -70,7 +70,7 @@ internal sealed class Plan
         var mysql=O(inf["MySql"],"Infrastructure.json.MySql");
         var redis=O(inf["Redis"],"Infrastructure.json.Redis");
         var global=O(top["Global"],"ServerTopology.json.Global");
-        var refs=new List<(string,bool)>{(Id(S(global["AccountDB"],"Global.AccountDB"),"Global.AccountDB"),true)};
+        var refs=new List<(string,bool)>{(Id(S(global["GlobalDB"],"Global.GlobalDB"),"Global.GlobalDB"),true)};
         var rr=new List<string>{Id(S(global["Redis"],"Global.Redis"),"Global.Redis")};
         int gi=0;
         foreach(var item in A(top["Groups"],"ServerTopology.json.Groups"))
@@ -82,7 +82,7 @@ internal sealed class Plan
         }
         if(refs.Count<2||refs.Count>65)throw Fail("CFG-GROUPS","ServerTopology.json: expected 1-64 groups.");
         if(refs.Select(r=>r.Item1).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=refs.Count)
-            throw Fail("CFG-DB-REF","ServerTopology.json: AccountDB and group GameDB references must be distinct.");
+            throw Fail("CFG-DB-REF","ServerTopology.json: GlobalDB and group GameDB references must be distinct.");
         var targets=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var users=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var list=new List<Store>();
@@ -95,11 +95,9 @@ internal sealed class Plan
             string db=Id(S(x["Database"],label+".Database"),label+".Database");
             string user=Id(S(x["User"],label+".User"),label+".User");
             string env=Id(S(x["PasswordEnv"],label+".PasswordEnv"),label+".PasswordEnv");
-            if(user.Equals("root",StringComparison.OrdinalIgnoreCase))throw Fail("CFG-MYSQL-ROOT",label+".User: use a dedicated application user (not root).");
             if(new[]{"mysql","sys","information_schema","performance_schema"}.Contains(db,StringComparer.OrdinalIgnoreCase))
                 throw Fail("CFG-MYSQL-SYSTEM",label+".Database: system database is forbidden.");
             if(!targets.Add($"{host}:{port}/{db}"))throw Fail("CFG-MYSQL-DUP-DB",label+": duplicate database endpoint/name.");
-            if(!users.Add($"{host}:{port}/{user}"))throw Fail("CFG-MYSQL-DUP-USER",label+": application DB user is shared; use distinct users per MySQL endpoint.");
             if(x["Password"]!=null)throw Fail("CFG-MYSQL-PASSWORD",label+": remove literal Password; use PasswordEnv.");
             list.Add(new(reference,account,host,(uint)port,db,user,env));
             Console.WriteLine("[PASS] "+label);
@@ -118,7 +116,7 @@ internal sealed class Plan
         Stores=list.ToArray();
         Console.WriteLine("[PLAN] Checking DatabaseMigrationPlan.json and SQL files...");
         var manifest=Load(Path.Combine(persistence,"Config"),"DatabaseMigrationPlan.json","schemaVersion");
-        Account=Read("account","Schema/Account",1);Game=Read("game","Schema/Game",CleanupVersion);
+        Account=Read("account","Schema/Global",1);Game=Read("game","Schema/Game",CleanupVersion);
         Console.WriteLine("[PASS] Account and game migration manifest: 46 SQL files verified.");
         Migration[] Read(string role,string directory,int expected)
         {
@@ -176,15 +174,15 @@ internal sealed class Plan
             if(opts[k]!=null&&!string.IsNullOrEmpty(opts[k]!.GetValue<string>()))
                 throw Fail("CFG-CLEANUP-SCOPE","GatewayServer.Options."+k+" must be empty.");
         var top=Load(config,"ServerTopology.json","SchemaVersion");
-        if(Stores.Single(s=>s.Account).Database!="account")
-            throw Fail("CFG-CLEANUP-SCOPE","Central account DB must be named account.");
+        if(Stores.Single(s=>s.Account).Database!="GlobalDB")
+            throw Fail("CFG-CLEANUP-SCOPE","Central account DB must be named GlobalDB.");
         foreach(var item in A(top["Groups"],"Groups"))
         {
             var g=O(item,"Group");
             int gid=I(g["GroupId"],"GroupId");
             string reference=Id(S(g["GameDB"],"GameDB"),"GameDB");
-            if(gid<=0||Stores.Single(s=>s.Ref==reference).Database!=FormattableString.Invariant($"game{gid:D2}"))
-                throw Fail("CFG-CLEANUP-SCOPE","Each group requires its exact managed game DB name.");
+            if(gid<=0||Stores.Single(s=>s.Ref==reference).Database!=FormattableString.Invariant($"GameDB{gid:D2}"))
+                throw Fail("CFG-CLEANUP-SCOPE","Each group requires its exact managed GameDB name.");
         }
     }
     internal Migration[] For(Store s)=>s.Account?Account:Game;

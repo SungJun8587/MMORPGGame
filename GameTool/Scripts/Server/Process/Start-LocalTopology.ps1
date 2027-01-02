@@ -1,4 +1,4 @@
-﻿# Build is handled by Start-Local.bat. Use the managed topology and wait for verified stack readiness.
+﻿# Build is handled by Tools/Deployment/Local/Start-Local.bat. Use the managed topology and wait for verified stack readiness.
 [CmdletBinding()]
 param([ValidateRange(30,1800)][int]$WaitTimeoutSec=600)
 Set-StrictMode -Version Latest
@@ -10,7 +10,7 @@ $client=Join-Path $root 'GameViewer/Bin/Release/GameViewer.App.exe'
 $server=Join-Path $PSScriptRoot 'Start-TopologyStack.ps1'
 if (!(Test-Path -LiteralPath $client -PathType Leaf)) { throw 'Build GameViewer Release first.' }
 if (!(Test-Path -LiteralPath $server -PathType Leaf)) { throw 'Topology start script missing.' }
-if (Test-Path -LiteralPath $marker) { throw 'Existing topology marker. Use Start-Client.bat for an already verified running stack, or inspect recovery.' }
+if (Test-Path -LiteralPath $marker) { throw 'Existing topology marker. Use Start-Client-Local.bat for an already verified running stack, or inspect recovery.' }
 $ps=Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell/v1.0/powershell.exe'
 $arguments='-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Mode Run' -f $server
 $supervisor=Start-Process -FilePath $ps -ArgumentList $arguments -WorkingDirectory $root -PassThru
@@ -45,11 +45,13 @@ try {
                 $current=Get-Content -LiteralPath $marker -Raw -Encoding UTF8 | ConvertFrom-Json
                 if ([string]$current.RunId -cne [string]$state.RunId) { throw 'Topology run changed.' }
                 Write-Host '[READY] Starting authenticated client.'
-                Start-Process -FilePath $client -ArgumentList '--account' -WorkingDirectory (Split-Path -Parent $client)
+                $config=Join-Path $root 'GameViewer/Config/GameViewer.Local.json'
+                if (!(Test-Path -LiteralPath $config -PathType Leaf)) { throw 'Local client config missing.' }
+                Start-Process -FilePath $client -ArgumentList ('--config "{0}"' -f $config) -WorkingDirectory (Split-Path -Parent $client)
                 return
             }
         }
         Start-Sleep -Milliseconds 500
     }
-    throw 'Topology startup timeout. Client not launched. Inspect server console; if still running, use Stop-Server.bat. No forced stop.'
+    throw 'Topology startup timeout. Client not launched. Inspect server console; if still running, use Tools/Deployment/Local/Stop-LocalStack.bat. No forced stop.'
 } finally { $supervisor.Dispose() }

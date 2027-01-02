@@ -18,6 +18,7 @@ namespace GameViewer.Core
     // Read/write profile fields only; engine startup fields are not persisted here.
     public class ViewerProfile
     {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public JsonElement Logging;
         public string Host = "127.0.0.1";
         public int Port = 7000;
         public ulong CharId = 900001;       // 봇(100000+)과 겹치지 않는 값. 몬스터 전용 대역(최상위 비트)은 쓰지 말 것
@@ -252,6 +253,8 @@ namespace GameViewer.Core
 
                 AccountOrigin = f.AccountOrigin ?? ""; AccountGroupId = f.AccountGroupId; AccountChannelId = f.AccountChannelId;
                 GatewayDiscoveryOrigin = f.GatewayDiscoveryOrigin ?? ""; GatewayDiscoveryWorld = f.GatewayDiscoveryWorld ?? "";
+                Logging = f.Logging;
+                if (Logging.ValueKind != JsonValueKind.Undefined) ViewerLoggingSettings.Read(Logging);
                 Host = f.Host; Port = f.Port; CharId = f.CharId; MultiInstance = f.MultiInstance; UseAccount = f.UseAccount;
                 ZoneId = f.ZoneId == 0 || f.ZoneId == 0x7FFF0000u ? 1u : f.ZoneId; HeroId = f.HeroId; DataDir = f.DataDir ?? DataDir; Auto = f.Auto; AdminTool = f.AdminTool; SkipHeroSelect = f.SkipHeroSelect;
                 ConnectTimeoutMs = f.ConnectTimeoutMs; MoveIntervalMs = f.MoveIntervalMs; Servers = servers;

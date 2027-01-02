@@ -73,7 +73,7 @@ internal sealed class IntegratedIncidentDialog : Form
         };
         clear.Click += async (_, _) => { extra.Clear(); await ScanAsync(); };
         compiler.Click += (_, _) => { using var dialog = new ExecutionErrorAnalysisDialog(); dialog.ShowDialog(this); };
-        frame.Click += (_, _) => { using var dialog = new ClientFrameAnalysisDialog(); dialog.ShowDialog(this); };
+        frame.Click += (_, _) => { using var dialog = new ClientFrameAnalysisDialog(root); dialog.ShowDialog(this); };
         runner.Click += (_, _) => { using var dialog = new ExecutionLogDashboardDialog(); dialog.ShowDialog(this); };
         FormClosing += (_, e) => { if (active != null) { e.Cancel = true; active.Cancel(); } };
         SetBusy(false);

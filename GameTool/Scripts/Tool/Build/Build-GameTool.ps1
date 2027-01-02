@@ -57,8 +57,21 @@ if ($null -eq $dotnet) {
     exit 2
 }
 $logDir = Join-Path $ProjectRoot 'BuildLogs'
+$configPath = Join-Path $ProjectRoot 'Config/GameTool.json'
+if (Test-Path -LiteralPath $configPath) {
+    $logging = (Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json).Logging
+    if ($logging.Enabled -eq $false -or $logging.FileEnabled -eq $false) {
+        & dotnet build $project --configuration $Configuration --nologo -v minimal
+        exit $LASTEXITCODE
+    }
+    if ($logging.Directory) {
+        $base = [Environment]::ExpandEnvironmentVariables([string]$logging.Directory)
+        if (-not [IO.Path]::IsPathRooted($base)) { $base = Join-Path (Join-Path $ProjectRoot "Bin/$Configuration") $base }
+        $logDir = Join-Path $base 'Build'
+    }
+}
 [System.IO.Directory]::CreateDirectory($logDir) | Out-Null
-$logFile = Join-Path $logDir 'GameTool_build.log'
+$logFile = Join-Path $logDir ('GameTool_build-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fffffff') + '-' + $PID + '.log')
 Write-Host "Building $project ($Configuration). Log: $logFile"
 # Avoid pipelines masking dotnet exit code. Capture stdout/stderr together.
 & dotnet build $project --configuration $Configuration --nologo -v minimal *> $logFile

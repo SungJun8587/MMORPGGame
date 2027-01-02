@@ -25,7 +25,7 @@ internal sealed class TopologyConfig
         var i=Load(ConfigDir,Names[0]); var t=Load(ConfigDir,Names[1]); var d=Load(ConfigDir,Names[2]); var s=Load(ConfigDir,Names[3]);
         if(new[]{i,t,d,s}.Any(x=>x["SchemaVersion"]?.GetValue<int>()!=1)) throw new InvalidDataException();
         mysql=Obj(i["MySql"]); redis=Obj(i["Redis"]);
-        AccountDb=Text(t["Global"]?["AccountDB"]); GlobalRedis=Text(t["Global"]?["Redis"]);
+        AccountDb=Text(t["Global"]?["GlobalDB"]); GlobalRedis=Text(t["Global"]?["Redis"]);
         var gids=new HashSet<int>(); var gwids=new HashSet<int>(); var ports=new HashSet<int>();
         foreach(string role in new[]{"AccountServer","PatchServer"})
         {

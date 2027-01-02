@@ -1,5 +1,6 @@
-﻿using MySqlConnector;
+﻿using Game.SchemaCompatibility;
 using Core.Data;
+using MySqlConnector;
 using System.Text.RegularExpressions;
 
 internal sealed class Provisioner(Plan plan,string userHost,bool existingUsers,CancellationToken ct)
@@ -95,9 +96,10 @@ internal sealed class Provisioner(Plan plan,string userHost,bool existingUsers,C
                 continue;
             }
             long users=await Count(admin,"SELECT COUNT(*) FROM mysql.user WHERE User=@u",("@u",s.User));
-            if((users!=0&&!existingUsers)||(users==0&&existingUsers))
+            bool sharedAdmin=s.User==s.Connection(true,false).UserID;
+            if(!sharedAdmin && users==0&&existingUsers)
                 throw new ProvisioningDiagnosticException("DB-USER-POLICY",s.Ref+": application account policy mismatch; inspect existing empty target and users.");
-            if(existingUsers)
+            if(users!=0 || sharedAdmin)
             {
                 await using var current=await Open(s,false,false); // verify existing credential before DDL
             }
@@ -114,21 +116,24 @@ internal sealed class Provisioner(Plan plan,string userHost,bool existingUsers,C
                 // Recheck before creating user or DB to avoid touching nonempty targets.
                 if(await Tables(admin,s.Database)!=0)
                     throw new ProvisioningDiagnosticException("DB-NONEMPTY",s.Ref+": changed during preflight.");
-                if(!existingUsers && await Count(admin,"SELECT COUNT(*) FROM mysql.user WHERE User=@u",("@u",s.User))!=0)
-                    throw new ProvisioningDiagnosticException("DB-USER-POLICY",s.Ref+": user appeared during setup.");
+                bool sharedAdmin=s.User==s.Connection(true,false).UserID;
                 await Exec(admin,"CREATE DATABASE IF NOT EXISTS "+Plan.Q(s.Database)+" DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
-                if(!existingUsers)
+                if(!sharedAdmin && !existingUsers)
                 {
-                    await Exec(admin,"CREATE USER"+UserSpec(s,userHost)+"IDENTIFIED BY @pw",null,("@pw",Plan.Env(s.PasswordEnv)));
-                    await Exec(admin,"GRANT SELECT,INSERT,UPDATE,DELETE ON "+Plan.Q(s.Database)+".* TO"+UserSpec(s,userHost));
+                    long count=await Count(admin,"SELECT COUNT(*) FROM mysql.user WHERE User=@u",("@u",s.User));
+                    if(count==0)
+                        await Exec(admin,"CREATE USER"+UserSpec(s,userHost)+"IDENTIFIED BY @pw",null,("@pw",Plan.Env(s.PasswordEnv)));
+                    await using var login=await Open(s,false,false);
+                    string actual=Convert.ToString(await Scalar(login,"SELECT CURRENT_USER()"))??"";
+                    if(actual!=s.User+"@"+userHost)throw new InvalidDataException("Existing account host mismatch.");
+                    await Exec(admin,"GRANT SELECT,INSERT,UPDATE,DELETE ON "+Plan.Q(await MySqlSchemaCase.ModeAsync(admin,ct)==1?s.Database.ToLowerInvariant():s.Database)+".* TO"+UserSpec(s,userHost));
                 }
             }
             // Fail before schema writes if app user cannot actually connect to the target.
             Console.WriteLine("[CHECK] "+s.Ref+": application login before migration");
             await using(var app=await Open(s,false))
             {
-                if(Convert.ToString(await Scalar(app,"SELECT DATABASE()"))!=s.Database)
-                    throw new ProvisioningDiagnosticException("DB-TARGET",s.Ref+": selected database mismatch.");
+                await MySqlSchemaCase.SelectedAsync(app,s.Database,ct);
             }
             await using(var c=await Open(s,true)) {await Migrate(c,s,true);}
             await VerifyStore(s);
@@ -219,7 +224,7 @@ internal sealed class Provisioner(Plan plan,string userHost,bool existingUsers,C
     private async Task Migrate(MySqlConnection c,Store s,bool fresh)
     {
         // Exact same advisory lock convention as Core.Data.MigrationRunner.
-        string name="core_data_migration:"+s.Database+":schema_version";
+        string name="core_data_migration:"+await MySqlSchemaCase.SelectedAsync(c,s.Database,ct)+":schema_version";
         if(name.Length>64)name=name[..64];
         if(await Count(c,"SELECT GET_LOCK(@n,10)",("@n",name))!=1)throw new InvalidOperationException("Migration locked");
         try
@@ -266,7 +271,10 @@ internal sealed class Provisioner(Plan plan,string userHost,bool existingUsers,C
 
     internal async Task ReportAsync(bool history)
     {
-        foreach(var s in plan.Stores)
+        foreach(var s in plan.Stores)await ReportOne(s,history);
+    }
+    internal async Task ReportOne(Store s,bool history)
+    {
         {
             await using var c=await Open(s,false);
             int applied=await ReadHistory(c,s);
@@ -277,16 +285,25 @@ internal sealed class Provisioner(Plan plan,string userHost,bool existingUsers,C
                     Console.WriteLine($"[HISTORY] {s.Ref} {m.Version} {m.Name} {m.Hash}");
         }
     }
+    internal Task ValidateOne(Store s)=>VerifyStore(s);
     internal async Task ValidateAsync()
     {
         foreach(var s in plan.Stores)await VerifyStore(s);
+    }
+    internal async Task VerifyLegacyForCopy(Store s,bool allowPrevious=false)
+    {
+        await using var c=await Open(s,true);
+        int version=await ReadHistory(c,s);
+        if(version!=plan.For(s).Length&&!(allowPrevious&&!s.Account&&version==Plan.CleanupVersion-1))throw new InvalidDataException("Legacy database must be at current managed version.");
+        await CheckQuiet(c,s);
+        if(!s.Account&&version==Plan.CleanupVersion)await VerifyLegacyAuthAbsent(c,s);
     }
     private async Task VerifyStore(Store s,bool allowPrevious=false)
     {
         Console.WriteLine("[CHECK] "+s.Ref+": login / TLS");
         await using var c=await Open(s,false);
         string? actual=Convert.ToString(await Scalar(c,"SELECT DATABASE()"));
-        if(actual!=s.Database)throw new ProvisioningDiagnosticException("DB-TARGET",s.Ref+": selected database mismatch.");
+        if(!MySqlSchemaCase.Matches(actual,s.Database,await MySqlSchemaCase.ModeAsync(c,ct)))throw new ProvisioningDiagnosticException("DB-TARGET",s.Ref+": selected database mismatch.");
         Console.WriteLine("[CHECK] "+s.Ref+": managed marker and migration history");
         int applied=await ReadHistory(c,s);
         if(applied!=plan.For(s).Length&&!(allowPrevious&&!s.Account&&applied==Plan.CleanupVersion-1))
@@ -308,8 +325,8 @@ internal sealed class Provisioner(Plan plan,string userHost,bool existingUsers,C
         var s=target.Store;
         await VerifyStore(s);
         await using var c=await Open(s,apply); // verify with app, apply with admin
-        if(!string.Equals(c.Database,s.Database,StringComparison.Ordinal))throw new InvalidOperationException("Wrong database");
-        string migrationLock="core_data_migration:"+s.Database+":schema_version";
+        await MySqlSchemaCase.SelectedAsync(c,s.Database,ct);
+        string migrationLock="core_data_migration:"+await MySqlSchemaCase.SelectedAsync(c,s.Database,ct)+":schema_version";
         // Match existing migration lock; do not run registration concurrent with DDL.
         if(apply && await Count(c,"SELECT GET_LOCK(@n,10)",("@n",migrationLock))!=1)
             throw new ProvisioningDiagnosticException("PRODUCER-LOCK","Migration lock unavailable.");

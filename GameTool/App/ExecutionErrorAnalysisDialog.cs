@@ -23,9 +23,7 @@ internal sealed class ExecutionErrorAnalysisDialog : Form
         @"\[(?<project>[^\[\]\r\n]+\.(?:csproj|vbproj|fsproj))\]\s*$",
         RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         TimeSpan.FromMilliseconds(250));
-    private static string LogDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "MMORPGGame", "GameTool", "ExecutionLogs");
+    private static string LogDirectory => ToolLogPaths.Execution;
     private readonly ComboBox severity = new() { Width = 110, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ComboBox projectSelection = new() { Width = 190, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ComboBox logSelection = new() { Width = 240, DropDownStyle = ComboBoxStyle.DropDownList };
@@ -145,8 +143,7 @@ internal sealed class ExecutionErrorAnalysisDialog : Form
         var result = new List<DiagnosticEntry>();
         var times = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         var signatures = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (!Directory.Exists(LogDirectory)) return new AnalysisResult(result, times, signatures);
-        var files = Directory.EnumerateFiles(LogDirectory, "*.log", SearchOption.TopDirectoryOnly)
+        var files = ToolLogPaths.ExecutionFiles()
             .Select(path => new FileInfo(path))
             .OrderByDescending(info => info.LastWriteTimeUtc).Take(1000).ToArray();
         lock (cacheLock)

@@ -1,9 +1,0 @@
-{
-    "Key":  "account",
-    "Pid":  380,
-    "StartedUtc":  "2026-12-31T09:05:48.0732501Z",
-    "Exe":  "K:\\GitHub\\MMORPGGame\\GameServer\\Bin\\Release\\Game.AccountServer.exe",
-    "Ready":  "K:\\GitHub\\MMORPGGame\\GameServer\\Runtime\\TopologyRehearsal\\mmorpg-recovery-e622433ed4ac\\g2-c1-cycle1\\ProcessRuns\\a81118ae04f94caab6aca06493995f93\\account.ready.json",
-    "Status":  "K:\\GitHub\\MMORPGGame\\GameServer\\Runtime\\TopologyRehearsal\\mmorpg-recovery-e622433ed4ac\\g2-c1-cycle1\\ProcessRuns\\a81118ae04f94caab6aca06493995f93\\account.shutdown.json",
-    "Request":  "K:\\GitHub\\MMORPGGame\\GameServer\\Runtime\\TopologyRehearsal\\mmorpg-recovery-e622433ed4ac\\g2-c1-cycle1\\ProcessRuns\\a81118ae04f94caab6aca06493995f93\\account.stop"
-}

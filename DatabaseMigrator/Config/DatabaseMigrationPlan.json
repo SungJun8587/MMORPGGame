@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "account": {
-    "directory": "Schema/Account",
+    "directory": "Schema/Global",
     "scripts": [
       {
         "version": 1,

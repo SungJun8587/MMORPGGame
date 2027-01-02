@@ -16,6 +16,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <None Update="Config\GameTool.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="Config\RedisHeartbeatMonitor.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="Config\ProjectHealthSettings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
@@ -52,8 +53,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Library\Core\Util\Core.Util.csproj" />
+    <ProjectReference Include="..\Library\Core\EventLog\Core.EventLog.csproj" />
     <ProjectReference Include="..\GameServer\GameCommon\ZoneCore\Game.ZoneCore.csproj" />
     <ProjectReference Include="..\GameViewer\MapCore\Game.MapCore.csproj" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(CoreMySqlConnectorVersion)' != '' And '$(SkipMySql)' != 'true'"><Compile Include="../Library/Core/Data/MySqlSchemaCase.cs" Link="MySqlSchemaCase.cs" /></ItemGroup>
+  <PropertyGroup><DefineConstants>$(DefineConstants);SCHEMA_CASE_LINKED</DefineConstants></PropertyGroup>
 </Project>

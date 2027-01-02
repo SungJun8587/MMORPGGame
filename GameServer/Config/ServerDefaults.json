@@ -1,5 +1,36 @@
 {
   "SchemaVersion": 1,
+  "Logging": {
+    "Enabled": true,
+    "Directory": "Logs/GameServer",
+    "MinimumLevel": "Info",
+    "FileEnabled": true,
+    "ConsoleEnabled": true,
+    "DebugOutputEnabled": false,
+    "Async": true,
+    "FileFormat": "Daily",
+    "MaxFileSizeMB": 100,
+    "MaxTotalSizeMB": 5120,
+    "RetentionDays": 30,
+    "ErrorRetentionDays": 90,
+    "AutoCleanup": false,
+    "CleanupIntervalMinutes": 60,
+    "FallbackDirectory": "Logs/Fallback/GameServer"
+  },
+  "EventLogging": {
+    "Enabled": true,
+    "GameplayObservationsEnabled": false,
+    "SaveReasonEvidenceEnabled": false,
+    "Directory": "AuditLogs",
+    "QueueCapacity": 4096,
+    "BatchSize": 128,
+    "FlushIntervalMs": 50,
+    "RotationIntervalMs": 5000,
+    "MaxFileSizeMB": 16,
+    "MaxEventSizeKB": 64,
+    "LegacyGroupId": 1,
+    "LegacyChannelId": 1
+  },
   "GatewayServer": {
     "Options": {
       "Name": "GatewayServer",

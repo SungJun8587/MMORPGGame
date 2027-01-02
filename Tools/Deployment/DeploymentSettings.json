@@ -1,0 +1,15 @@
+{
+    "SchemaVersion": 1,
+    "Local": {
+        "RootDirectory": "%LOCALAPPDATA%/MMORPGGame/Deployment/Local",
+        "PackagesDirectory": "Packages"
+    },
+    "Docker": {
+        "RootDirectory": "%LOCALAPPDATA%/MMORPGGame/Deployment/Docker",
+        "RuntimeConfigDirectory": "Config/Runtime",
+        "CollectorsConfigDirectory": "Config/Collectors",
+        "ReviewConfigDirectory": "Temp/Review",
+        "PublishDirectory": "Publish",
+        "CleanupReviewAfterValidation": true
+    }
+}

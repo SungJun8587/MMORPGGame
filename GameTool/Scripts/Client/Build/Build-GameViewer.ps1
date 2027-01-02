@@ -25,6 +25,16 @@ if ($PublishDirectory) {
 }
 if ($BinLog) {
     $logs = Join-Path $root 'GameViewer\App\obj\BuildLogs'
+    $cfg = Join-Path $root 'GameTool/Config/GameTool.json'
+    if (Test-Path -LiteralPath $cfg) {
+        $logging = (Get-Content -LiteralPath $cfg -Raw -Encoding UTF8 | ConvertFrom-Json).Logging
+        if ($logging.Enabled -eq $false -or $logging.FileEnabled -eq $false) { throw 'GameTool file logging disabled; remove -BinLog or enable logging.' }
+        if ($logging.Directory) {
+            $base = [Environment]::ExpandEnvironmentVariables([string]$logging.Directory)
+            if (-not [IO.Path]::IsPathRooted($base)) { $base = Join-Path (Join-Path $root "GameTool/Bin/$Configuration") $base }
+            $logs = Join-Path $base 'Build/GameViewer'
+        }
+    }
     New-Item -ItemType Directory -Force -Path $logs | Out-Null
     $arguments += "-bl:$logs\$verb-$Configuration-$([Guid]::NewGuid()).binlog"
 }

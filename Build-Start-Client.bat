@@ -1,8 +1,4 @@
 @echo off
-setlocal
-cd /d "%~dp0" || exit /b 1
-call "%~dp0Build-Client.bat" %*
-set "RC=%ERRORLEVEL%"
-if not "%RC%"=="0" exit /b %RC%
-call "%~dp0Start-Client.bat"
+setlocal DisableDelayedExpansion
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0GameTool\Scripts\Client\Process\Start-GameViewer.ps1" -Build -RepositoryRoot "%~dp0." %*
 exit /b %ERRORLEVEL%

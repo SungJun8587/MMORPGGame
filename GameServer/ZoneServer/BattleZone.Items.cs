@@ -1,6 +1,7 @@
 ﻿// BattleZone.Items.cs : 가방 현황 통지와 소모품(물약) 사용. 보유 수량, 재사용 대기, 효과는 모두 서버가 정하며 클라이언트 요청은 검증한다.
 // 규칙: 사용 요청 -> 사망/정의/보유/재사용 대기/효과 유무 검사 -> 수량 차감 -> 체력·MP 즉시 회복 + 상태 효과(본인) + 경험치(영웅/장착한 판다) -> 재사용 대기 기록 -> 결과 통지.
 // 검사를 통과하지 못하면 수량도 재사용 대기도 건드리지 않는다. 재사용 대기는 CooldownGroup 이 같은 소모품끼리 공유한다.
+using Core.EventLog;
 using System;
 using System.Collections.Generic;
 using Game.Generated;
@@ -102,9 +103,11 @@ public sealed partial class BattleZone
             return;
         }
 
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.ItemUse, itemId, AuditAssets.Items);
         player.Inventory.TryRemove(itemId, 1, out _);
         player.ItemReadyAt(item.CooldownKey) = now + item.CooldownMs;
         player.SaveDirty = true;
+        gameplayAudit?.Dispose(); // Do not include secondary reward callbacks.
 
         if (heals)
         {

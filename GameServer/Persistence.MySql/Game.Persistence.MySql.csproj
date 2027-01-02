@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../Persistence/Game.Persistence.csproj" />
+    <ProjectReference Include="../../Library/Core/EventLog/Core.EventLog.csproj" />
     <ProjectReference Include="../../Library/Core/Data/Core.Data.csproj" />
   </ItemGroup>
 

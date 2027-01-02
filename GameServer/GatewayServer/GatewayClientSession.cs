@@ -2,6 +2,8 @@
 using System;
 using System.Threading;
 using Core.Net;
+using Core.EventLog;
+using Game.ZoneCommon;
 using Core.Util;
 using Game.Generated;
 
@@ -156,9 +158,41 @@ public sealed class GatewayClientSession : PacketSession
         return _byteLimiter.TryAcquire(bytes, now);
     }
 
+    private readonly object _auditLock = new();
+    private bool _auditConnected, _auditClosed;
+    internal void AuditConnected()
+    {
+        lock (_auditLock)
+        {
+            if (_auditClosed || _auditConnected) return;
+            _auditConnected = true;
+            ServerEventLogging.Session(EventKind.Connected, EventResult.Success, AccountId, CharId, ClientSessionId);
+        }
+    }
+    internal void AuditDisconnected(CloseReason reason)
+    {
+        lock (_auditLock)
+        {
+            if (_auditClosed) return;
+            _auditClosed = true;
+            if (!_auditConnected) return;
+            var result = reason switch
+            {
+                CloseReason.ServiceClosing => EventResult.ServerShutdown,
+                CloseReason.IdleTimeout => EventResult.Timeout,
+                CloseReason.RemoteClosed => EventResult.RemoteClosed,
+                CloseReason.RecvError or CloseReason.SendError or CloseReason.SendQueueOverflow => EventResult.NetworkLost,
+                CloseReason.ProtocolError => EventResult.ProtocolError,
+                CloseReason.Local => EventResult.LocalClosed,
+                _ => EventResult.Unknown
+            };
+            ServerEventLogging.Session(EventKind.Disconnected, result, AccountId, CharId, ClientSessionId);
+        }
+    }
+
     protected override void OnConnected() => _server.OnClientConnected(this);
 
-    protected override void OnDisconnected(CloseReason reason) => _server.OnClientDisconnected(this);
+    protected override void OnDisconnected(CloseReason reason) => _server.OnClientDisconnected(this, reason);
 
     protected override int MaxRecvPacketSize => ProtocolConst.MaxClientPacketBytes;
 

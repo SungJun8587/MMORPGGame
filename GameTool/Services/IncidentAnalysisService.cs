@@ -46,12 +46,18 @@ internal static class IncidentAnalysisService
             new("서버 장애", Path.Combine(tool, "CrashReports"), false, "*.json", "crash"),
             new("서버 종료", Path.Combine(tool, "ShutdownHistory"), false, "*.json", "shutdown"),
             new("클라이언트", Path.Combine(local, "GameViewer", "Logs"), false, "*.log"),
-            new("GameTool", Path.Combine(local, "GameTool", "Logs"), false, "*.log"),
-            new("빌드·테스트", Path.Combine(tool, "ExecutionLogs"), false, "*.log")
+            new("GameTool", ToolLogPaths.Error, false, "*.log"),
+            new("GameTool 런타임", ToolLogPaths.Folder("Runtime"), true, "*.log"),
+            new("GameTool 빌드", ToolLogPaths.Folder("Build"), false, "*.log"),
+            new("빌드·테스트", ToolLogPaths.Execution, false, "*.log")
         };
         foreach (string role in new[] { "AccountServer", "GatewayServer", "PatchServer", "ZoneServer" })
             result.Add(new("서버", Path.Combine(root, "GameServer", role, "Logs"), true, "*.log"));
-        return result.ToArray();
+        foreach (string category in new[] { "Error", "Runtime", "Build", "Execution" })
+            foreach (string folder in ToolLogPaths.CategoryFolders(category))
+                result.Add(new("GameTool " + category, folder, category is "Runtime" or "Build", "*.log"));
+        result.AddRange(UnifiedLogPaths.ConfiguredSources(root));
+        return result.DistinctBy(s => (s.Directory.ToUpperInvariant(), s.Pattern)).ToArray();
     }
 
     private static FileSource[] Enumerate(Source source, CancellationToken token, List<string> notes)
@@ -78,7 +84,7 @@ internal static class IncidentAnalysisService
                 }
                 if (source.Recursive)
                     foreach (string child in Directory.EnumerateDirectories(directory, "*", options))
-                    { if (pending.Count >= 2000) { limited = true; break; } pending.Push(child); }
+                    { if (Path.GetFileName(child).Equals("_LG09_Quarantine", StringComparison.OrdinalIgnoreCase)) continue; if (pending.Count >= 2000) { limited = true; break; } pending.Push(child); }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { notes.Add("탐색 실패: " + directory + " | " + ex.Message); }
         }
@@ -169,16 +175,20 @@ internal static class IncidentAnalysisService
         bool fileTime = true; DateTimeOffset time = modified;
         if (match.Success && DateTimeOffset.TryParse(match.Groups["time"].Value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var parsed))
         { time = parsed; fileTime = false; line = line[match.Length..].TrimStart(); }
+        if (line.StartsWith("# ", StringComparison.Ordinal)) line = line[2..];
         // Tool runner marks stderr with [ERR], but stderr alone is not proof of a failure.
         bool stderr = file.Category == "빌드·테스트" && line.StartsWith("[ERR] ", StringComparison.Ordinal);
         if (stderr) line = line[6..].TrimStart();
         var compiler = Compiler.Match(line);
+        string? fileLevel = global::Core.Util.CoreLogFileName.GetLevel(Path.GetFileName(file.Path), ignoreCase: true);
         string level, code;
         if (compiler.Success)
         {
             code = compiler.Groups["code"].Value.ToUpperInvariant();
             level = compiler.Value.StartsWith("warning", StringComparison.OrdinalIgnoreCase) || compiler.Value.StartsWith("경고", StringComparison.Ordinal) ? "경고" : "오류";
         }
+        else if (fileLevel == "ERROR" || Path.GetFileName(file.Path).StartsWith("1_ERROR", StringComparison.OrdinalIgnoreCase)) { level = "오류"; code = "CORE_ERROR"; }
+        else if (fileLevel == "WARNING" || Path.GetFileName(file.Path).StartsWith("1_WARNING", StringComparison.OrdinalIgnoreCase)) { level = "경고"; code = "CORE_WARNING"; }
         else if (ErrorMarker.IsMatch(line)) { level = "오류"; code = "LOG_ERROR"; }
         else if (WarnMarker.IsMatch(line)) { level = "경고"; code = "LOG_WARN"; }
         else if (ExitCode.Match(line) is { Success: true } exit &&

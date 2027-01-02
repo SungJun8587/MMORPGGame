@@ -1,0 +1,6 @@
+{
+  "SchemaVersion": 1,
+  "MySqlEndpoint": null,
+  "RedisEndpoint": null,
+  "RecoveryRoot": "Runtime/ScopedRecovery"
+}

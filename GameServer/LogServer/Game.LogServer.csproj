@@ -1,0 +1,19 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MySqlConnector" Version="$(MySqlConnectorVersion)" />
+    <ProjectReference Include="../../Library/Core/EventLog/Core.EventLog.csproj" />
+    <!-- Exclude legacy files left by ZIP overlay; uninstall via the guarded cleanup script. -->
+    <Compile Remove="LogDbProvisioner.cs;LogDbPartitionMaintenance.cs" />
+    <None Remove="Sql/*.sql" />
+    <None Include="../Config/LogRetention.json" Link="Config/LogRetention.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+    <None Include="../Config/LogServer*.json" Link="Config/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+  <ItemGroup><Compile Include="../../Library/Core/Data/MySqlSchemaCase.cs" Link="MySqlSchemaCase.cs" /></ItemGroup>
+  <PropertyGroup><DefineConstants>$(DefineConstants);SCHEMA_CASE_LINKED</DefineConstants></PropertyGroup>
+</Project>

@@ -7,7 +7,18 @@ if (!TopologyRuntime.TryPreparePatch(ref args, out bool preview))
     return;
 }
 if (preview) return;
+if (!ServerLogging.TryInitialize("PatchServer", out bool loggingConfigured))
+{
+    Environment.ExitCode = -1;
+    return;
+}
 var builder = WebApplication.CreateBuilder(args);
+if (loggingConfigured)
+{
+    builder.Logging.ClearProviders();
+    builder.Logging.SetMinimumLevel(Microsoft.Extensions.Logging.LogLevel.Trace);
+    builder.Logging.AddProvider(new ServerLogProvider());
+}
 if (TopologyRuntime.Read("PatchServer.appsettings.json") is string resolved)
     builder.Configuration.AddJsonStream(new MemoryStream(Encoding.UTF8.GetBytes(resolved)));
 var root = Path.GetFullPath(builder.Configuration["Patch:Root"] ?? throw new InvalidOperationException("Patch:Root required"));

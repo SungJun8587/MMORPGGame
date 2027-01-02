@@ -1,6 +1,7 @@
 ﻿// BattleZone.Skills.cs : 스킬 개방/구매/장착. 보유 스킬과 장착 칸은 서버가 정하며, 클라이언트 요청은 모두 검증한다.
 // 규칙: HeroSkill 표의 UnlockLevel 에 이른 무료(Price 0) 스킬은 고정 칸(1~6)으로 자동 지급, 상점 스킬은 UnlockLevel 이상에서 구매해 레벨로 열린 칸 7·8 에 장착한다.
 // 장착 중(칸 1~8)인 스킬만 시전할 수 있다. 지급/구매/장착이 바뀔 때마다 상태를 Gateway 로 보내 저장한다.
+using Core.EventLog;
 using System;
 using System.Collections.Generic;
 using Game.ZoneCommon;
@@ -130,6 +131,7 @@ public sealed partial class BattleZone
         if (sc != SpendCheck.Ok)
             return sc == SpendCheck.NotEnough ? SkillOpResult.NotEnough : SkillOpResult.Unknown;
 
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.SkillPurchase, skillId, AuditAssets.Currency);
         SpendCurrency(player, u.PriceCurrencyId, u.Price);
         player.Skills[skillId] = FirstOpenShopSlot(player, hero);        // 열려 있는 빈 상점 칸이 있으면 바로 끼운다
         return SkillOpResult.Ok;

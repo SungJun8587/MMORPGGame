@@ -1,6 +1,7 @@
 ﻿// BattleZone.Shop.cs : 상점 구매. 재화로 소모품을 사며, 일일 한도가 있는 상품은 오늘 산 수를 캐릭터 상태에 기록한다.
 // 규칙: 요청 -> 상품/수량/사망/일일 한도/재화 검사 -> 가방에 넣기(실패하면 아무것도 바꾸지 않는다) -> 재화 차감 -> 구매 기록 -> 결과/재화/가방 통지 -> 즉시 저장.
 // 재화, 가방, 구매 기록은 같은 PlayerState 로 저장되므로 롤백되어도 함께 되돌아간다. 유료 재화는 상품 검증에서 걸러지므로 이 경로에서 차감하는 재화는 모두 존 서버 재화다.
+using Core.EventLog;
 using System;
 using System.Collections.Generic;
 using Game.Generated;
@@ -96,6 +97,7 @@ public sealed partial class BattleZone
         if (sc != SpendCheck.Ok)
             return sc == SpendCheck.NotEnough ? ShopBuyResult.NotEnough : ShopBuyResult.Unknown;
 
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.ShopPurchase, p.Id, AuditAssets.Currency | AuditAssets.Items);
         ulong count = (ulong)p.Count * quantity;
         if (count > GameConsts.MaxItemStack || !player.Inventory.TryAdd(p.ItemId, (uint)count, out _))
             return ShopBuyResult.BagFull;

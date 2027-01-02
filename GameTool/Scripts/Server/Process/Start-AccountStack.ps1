@@ -7,7 +7,12 @@ if (Test-Path -LiteralPath (Join-Path $root 'Runtime/TopologyStack/active.json')
 Set-Location $root
 $started = New-Object 'System.Collections.Generic.List[object]'
 $settings = @{ Mode='ErrorOnly'; Directory='Logs/AccountStack'; ShowWarnings=$true; ShowServerOutput=$false; BufferLinesPerServer=500; RetentionDays=7 }
-$configPath = Join-Path $PSScriptRoot 'AccountStack.json'
+$serverDefaults = Join-Path $root 'Config/ServerDefaults.json'
+$commonLog = $null
+if (Test-Path -LiteralPath $serverDefaults) {
+    $commonLog = (Get-Content -LiteralPath $serverDefaults -Raw -Encoding UTF8 | ConvertFrom-Json).Logging
+}
+$configPath = Join-Path $PSScriptRoot 'AccountStack.json' 
 # The configuration is owned by GameTool; never fall back to the retired Tools folder.
 if (Test-Path -LiteralPath $configPath) {
     $cfg = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -15,7 +20,15 @@ if (Test-Path -LiteralPath $configPath) {
 }
 if ($settings.Mode -notin @('None','ErrorOnly','All')) { throw 'Invalid logging mode.' }
 if ([int]$settings.BufferLinesPerServer -lt 1 -or [int]$settings.BufferLinesPerServer -gt 10000) { throw 'BufferLinesPerServer must be 1..10000.' }
-$baseLog = [string]$settings.Directory
+if ($null -ne $commonLog) {
+    if ($commonLog.Enabled -eq $false -or $commonLog.FileEnabled -eq $false) { $settings.Mode = 'None' }
+    if ($commonLog.Directory) {
+        $serverLog = [Environment]::ExpandEnvironmentVariables([string]$commonLog.Directory)
+        if (-not [IO.Path]::IsPathRooted($serverLog)) { $serverLog = Join-Path (Join-Path $root "Bin/$Configuration") $serverLog }
+        $settings.Directory = Join-Path $serverLog 'Launcher'
+    }
+}
+$baseLog = [Environment]::ExpandEnvironmentVariables([string]$settings.Directory)
 if (-not [IO.Path]::IsPathRooted($baseLog)) { $baseLog = Join-Path $root $baseLog }
 $logRoot = Join-Path $baseLog ((Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + $PID)
 $history = New-Object 'System.Collections.Generic.Queue[string]'

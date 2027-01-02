@@ -3,23 +3,28 @@ internal static class Program
 {
     private static void PrintHelp()
     {
-        Console.WriteLine("DatabaseMigrator DBM05\nCommands: init, migrate, validate, plan, status, history, audit, copy-accounts, backup, backup-history, verify-backup, restore, provision-producers, verify-producers");
+        Console.WriteLine("DatabaseMigrator DBM06\nCommands: init, migrate, validate, plan, status, history, audit, copy-accounts, backup, backup-history, verify-backup, restore, provision-producers, verify-producers");
         Console.WriteLine("Usage: DatabaseMigrator <command> --config <directory> --migration-root <directory>");
         Console.WriteLine("Legacy: --mode Plan|Initialize|Update|Validate|Audit|CopyAccounts");
         Console.WriteLine("Writes require --server-root <GameServer> --apply --offline. Stop all writers first.");
         Console.WriteLine("Options: --user-host <host>, --existing-users, --resume-completed (init), --source <id> (audit/copy-accounts).");
         Console.WriteLine("Producer commands: --group <id>; provision-producers defaults to offline plan, add --apply --offline to register.");
+        Console.WriteLine("LogDB: --provision-logdb, --validate-logdb, --create-logdb, --maintain-logdb, --prepare-numeric-logdb, --extend-numeric-logdb, --check-numeric-logdb, --plan-numeric-coverage, --ensure-numeric-coverage, --inspect-numeric-logdb. Append --server-root <GameServer>.");
+        Console.WriteLine("LogDB operations: --logdb-status-all | --logdb-status <group> | --logdb-history <group> | --logdb-check-users <group> | --logdb-backup/restore <group> <path> --apply --offline | --logdb-backup-history/verify-backup <group> <path> | --logdb-create-user <group> writer|reader <host> --apply --offline. Append --server-root <GameServer>.");
+        Console.WriteLine("All DB: --all-db plan|create|update|validate|status|backup|drop|reset|legacy|history --server-root <GameServer> --migration-root <DatabaseMigrator> [--apply --offline]");
         Console.WriteLine("plan: no network; status/history: read-only validated migration history. All configured stores are included.");
     }
     private static async Task<int> Main(string[] args)
     {
+        if(args.Length>0 && args[0]=="--all-db")return await LogDbOperations.AllAsync(args);
+        if(LogDbCommands.Recognized(args))return await LogDbCommands.RunAsync(args);
         string mode="Plan",host="localhost";string? config=null,persistence=null,serverRoot=null,source=null;bool apply=false,offline=false,existing=false,resumeCompleted=false;
         string? backupRoot=null, backupDir=null, storeRef=null; int? groupId=null;
         string stage="arguments";
         try
         {
             if(args.Length==0 || (args.Length==1 && args[0] is "help" or "--help" or "-h")) { PrintHelp(); return 0; }
-            if(args.Length==1 && args[0]=="--version") { Console.WriteLine("DatabaseMigrator DBM05"); return 0; }
+            if(args.Length==1 && args[0]=="--version") { Console.WriteLine("DatabaseMigrator DBM06"); return 0; }
             int start=0;
             if(!args[0].StartsWith("-",StringComparison.Ordinal))
             {

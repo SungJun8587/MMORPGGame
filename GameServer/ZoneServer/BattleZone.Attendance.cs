@@ -2,6 +2,7 @@
 // 규칙: 요청 -> 이벤트/사망/오늘 출석 여부 검사 -> 아이템 보상이 가방에 안 들어가면 우편으로(우편함도 가득이면 아무것도 바꾸지 않고 MailFull) -> 출석 기록 갱신, 보상 지급 -> 저장 -> 결과/재화/가방/우편/현황 통지.
 // 빠진 날이 있어도 누적 일수는 줄지 않고, 모든 날을 받은 이벤트는 끝난다(캐릭터마다 한 번). 이벤트 표(Attendance)가 없으면 기능이 꺼진다.
 // 출석 기록은 PlayerState.Attendance 로 캐릭터와 함께 저장되므로 재접속/존 이동 뒤에도 유지된다.
+using Core.EventLog;
 using System;
 using System.Collections.Generic;
 using Game.Generated;
@@ -171,6 +172,7 @@ public sealed partial class BattleZone
         if (!TryReserveItems(player, items, out mailed))
             return AttendanceResult.MailFull;
 
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.AttendanceReward, eventId, AuditAssets.Currency | AuditAssets.Items);
         // 여기부터는 실패하지 않는다.
         foreach (AttendanceData.Event e in todo)
         {

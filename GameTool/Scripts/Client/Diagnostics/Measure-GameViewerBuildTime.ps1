@@ -3,7 +3,7 @@ param([ValidateSet('Debug','Release')][string]$Configuration='Debug', [ValidateR
 $ErrorActionPreference='Stop'
 # GT10: resolve the repository root from the relocated script, not its previous Tools directory.
 if ([string]::IsNullOrWhiteSpace($RepositoryRoot)) {
-    $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../../../..'))
+    $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../../..'))
 } else {
     $root = [IO.Path]::GetFullPath($RepositoryRoot)
 }
@@ -11,6 +11,16 @@ if (-not (Test-Path -LiteralPath (Join-Path $root 'GameViewer/App/GameViewer.App
 $project=Join-Path $root 'GameViewer\App\GameViewer.App.csproj'
 if (!(Test-Path -LiteralPath $project -PathType Leaf)) { throw "Missing project: $project" }
 $logs=Join-Path $root ('GameViewer\App\obj\BuildLogs\'+[Guid]::NewGuid())
+$cfg = Join-Path $root 'GameTool/Config/GameTool.json'
+if (Test-Path -LiteralPath $cfg) {
+    $logging = (Get-Content -LiteralPath $cfg -Raw -Encoding UTF8 | ConvertFrom-Json).Logging
+    if ($logging.Enabled -eq $false -or $logging.FileEnabled -eq $false) { throw 'Build timing requires file logging; enable it explicitly.' }
+    if ($logging.Directory) {
+        $base = [Environment]::ExpandEnvironmentVariables([string]$logging.Directory)
+        if (-not [IO.Path]::IsPathRooted($base)) { $base = Join-Path (Join-Path $root "GameTool/Bin/$Configuration") $base }
+        $logs = Join-Path (Join-Path $base 'Build/GameViewer') ([Guid]::NewGuid().ToString('N'))
+    }
+}
 New-Item -ItemType Directory -Path $logs -Force | Out-Null
 $results=@()
 for ($i=1; $i -le $Runs; $i++) {

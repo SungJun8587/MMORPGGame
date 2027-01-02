@@ -1,6 +1,6 @@
 ﻿param(
     [string]$RepositoryRoot = '',
-    [Parameter(Mandatory=$true)][ValidateSet('AccountServer','GatewayServer','ZoneServer','PatchServer')][string]$Role,
+    [Parameter(Mandatory=$true)][ValidateSet('AccountServer','GatewayServer','ZoneServer','PatchServer','LogServer')][string]$Role,
     [Parameter(Mandatory=$true)][string]$Output,
     [ValidateSet('win-x64','linux-x64','linux-arm64')][string]$Runtime = 'win-x64',
     [switch]$SelfContained

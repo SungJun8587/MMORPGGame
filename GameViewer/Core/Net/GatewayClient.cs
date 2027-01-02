@@ -50,7 +50,9 @@ namespace GameViewer.Core.Net
                     var resolved = NetAddress.TryCreateAsync(host, port, timeoutMs).GetAwaiter().GetResult();
                     if (!resolved.Ok) { error = "cannot resolve " + host + ":" + port; return false; }
 
-                    service = new ClientService(resolved.Address.EndPoint, () => new Link(), ServiceOptions);
+                    service = new ClientService(resolved.Address.EndPoint, () => new Link(), GameViewer.Core.Config.ViewerLoggingSettings.Current.NetworkEnabled
+                        ? new NetServiceOptions { MaxSessionCount = 1, Logger = new global::Core.Net.LogManagerNetLogger() }
+                        : ServiceOptions);
                     Link link = (Link)service.ConnectAsync(cts.Token).GetAwaiter().GetResult();
                     bool stale;
                     lock (_sync)

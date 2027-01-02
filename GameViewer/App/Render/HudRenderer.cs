@@ -980,10 +980,7 @@ namespace GameViewer.App.Render
             _frameExpLastError[index] = now;
             try
             {
-                string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameViewer", "Logs");
-                System.IO.Directory.CreateDirectory(dir);
-                System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "render-diagnostic.log"),
-                    DateTime.Now.ToString("O") + $" HUD EXP failed pet={pet} stage={stage} ratio={ratio} " + ex + Environment.NewLine);
+                global::Core.Util.LogManager.Error("[HUD] EXP failed pet={0} stage={1} ratio={2}: {3}", pet, stage, ratio, ex);
             }
             catch (System.IO.IOException) { }
             catch (UnauthorizedAccessException) { }

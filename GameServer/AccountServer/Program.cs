@@ -12,6 +12,14 @@ if (!TopologyRuntime.TryPrepareAccount(ref args, out bool topologyPreview))
     return;
 }
 if (topologyPreview) return;
+if (!ServerLogging.TryInitialize("AccountServer", out bool loggingConfigured))
+{
+    Environment.ExitCode = -1;
+    return;
+}
+
+ServerEventLogging.Start("AccountServer");
+AppDomain.CurrentDomain.ProcessExit += (_, _) => ServerEventLogging.Stop();
 
 // Prefer the source-tree AccountServer configuration when running from the repository.
 // For deployed builds, use the appsettings.json copied beside the executable.
@@ -29,11 +37,29 @@ while (directory is not null)
     directory = directory.Parent;
 }
 var builder = WebApplication.CreateBuilder(TopologyRuntime.Enabled ? Array.Empty<string>() : args);
+if (loggingConfigured)
+{
+    builder.Logging.ClearProviders();
+    builder.Logging.SetMinimumLevel(Microsoft.Extensions.Logging.LogLevel.Trace);
+    builder.Logging.AddProvider(new ServerLogProvider());
+}
 if (sourceAccountSettings is not null)
     builder.Configuration.AddJsonFile(sourceAccountSettings, optional: false, reloadOnChange: false);
 
 if (TopologyRuntime.Read("AccountServer.appsettings.json") is string resolved)
     builder.Configuration.AddJsonStream(new MemoryStream(Encoding.UTF8.GetBytes(resolved)));
+
+// Explicit certificate for the Linux development container; never fall back to a dev certificate.
+if (TopologyRuntime.DockerDevelopmentEnabled)
+{
+    string? certificatePath = Environment.GetEnvironmentVariable("MMORPG_ACCOUNT_CERTIFICATE_PATH");
+    string? certificatePassword = Environment.GetEnvironmentVariable("MMORPG_ACCOUNT_CERTIFICATE_PASSWORD");
+    if (string.IsNullOrWhiteSpace(certificatePath) || !Path.IsPathFullyQualified(certificatePath) ||
+        !File.Exists(certificatePath) || string.IsNullOrEmpty(certificatePassword))
+        throw new InvalidOperationException("Docker AccountServer requires an explicit mounted HTTPS certificate and password.");
+    builder.Configuration["Kestrel:Certificates:Default:Path"] = certificatePath;
+    builder.Configuration["Kestrel:Certificates:Default:Password"] = certificatePassword;
+}
 
 string Required(string key) => builder.Configuration[key] is string value && !string.IsNullOrWhiteSpace(value) ? value : throw new InvalidOperationException($"Missing {key}");
 string secret = Required("Account:AuthSecret");
@@ -105,16 +131,21 @@ app.Use(async (context, next) =>
     context.Response.Headers.CacheControl = "no-store";
     await next(context);
 });
+async Task<AuthOutcome> Audited(string operation, AuthOutcome result)
+{
+    await ServerEventLogging.Auth(operation, result.Result, result.AccountId);
+    return result;
+}
 app.MapPost("/internal/auth/{operation}", async (string operation, RemoteAuthRequest request, AccountService service, CancellationToken ct) =>
 {
     var selectedTickets = ResolveTickets(request, false);
     if (selectedTickets == null)
-        return Results.Json(RemoteAuthResponse.From(new AuthOutcome(AccountResult.InvalidToken)));
+        return Results.Json(RemoteAuthResponse.From(await Audited(operation, new AuthOutcome(AccountResult.InvalidToken))));
     if (builder.Configuration.GetValue<bool>("Account:TicketOnly") && operation != "ticket")
-        return Results.Json(RemoteAuthResponse.From(new AuthOutcome(AccountResult.Disabled)));
+        return Results.Json(RemoteAuthResponse.From(await Audited(operation, new AuthOutcome(AccountResult.Disabled))));
     if (string.IsNullOrWhiteSpace(request.RemoteKey) || request.RemoteKey.Length > 128)
-        return Results.BadRequest();
-    if (!internalGate.Wait(0)) return Results.Json(RemoteAuthResponse.From(new AuthOutcome(AccountResult.Busy)));
+    { await ServerEventLogging.Auth(operation, AccountResult.InvalidName); return Results.BadRequest(); }
+    if (!internalGate.Wait(0)) return Results.Json(RemoteAuthResponse.From(await Audited(operation, new AuthOutcome(AccountResult.Busy))));
     try
     {
         AuthOutcome result = operation switch
@@ -129,17 +160,17 @@ app.MapPost("/internal/auth/{operation}", async (string operation, RemoteAuthReq
         if (TopologyRuntime.SplitAccountEnabled && operation == "ticket" && result.Result == AccountResult.Ok &&
             await app.Services.GetRequiredService<MySqlIdentityStore>().GetAsync(result.AccountId, ct) == null)
             result = new AuthOutcome(AccountResult.InvalidToken);
-        return Results.Json(RemoteAuthResponse.From(result));
+        return Results.Json(RemoteAuthResponse.From(await Audited(operation, result)));
     }
-    catch (Exception ex) when (ex is MySqlConnector.MySqlException or StackExchange.Redis.RedisException) { return Results.Json(RemoteAuthResponse.From(new AuthOutcome(AccountResult.Busy))); }
+    catch (Exception ex) when (ex is MySqlConnector.MySqlException or StackExchange.Redis.RedisException) { return Results.Json(RemoteAuthResponse.From(await Audited(operation, new AuthOutcome(AccountResult.Busy)))); }
     finally { internalGate.Release(); }
 });
 app.MapPost("/auth/{operation}", async (string operation, RemoteAuthRequest request, AccountService service, HttpContext context, CancellationToken ct) =>
 {
     var selectedTickets = ResolveTickets(request, true);
     if (selectedTickets == null)
-        return Results.Json(new { Result = AccountResult.InvalidToken });
-    if (!directGate.Wait(0)) return Results.Json(new { Result = AccountResult.Busy });
+    { await ServerEventLogging.Auth(operation, AccountResult.InvalidToken); return Results.Json(new { Result = AccountResult.InvalidToken }); }
+    if (!directGate.Wait(0)) { await ServerEventLogging.Auth(operation, AccountResult.Busy); return Results.Json(new { Result = AccountResult.Busy }); }
     try
     {
         string remote = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
@@ -157,9 +188,10 @@ app.MapPost("/auth/{operation}", async (string operation, RemoteAuthRequest requ
             if (ticket.Length == 0) result = new AuthOutcome(AccountResult.Busy);
         }
         context.Response.Headers.CacheControl = "no-store";
+        await ServerEventLogging.Auth(operation, result.Result, result.AccountId);
         return Results.Json(new { result.Result, result.AccountId, result.Token, result.ExpiresInSec, Ticket = ticket });
     }
-    catch (Exception ex) when (ex is MySqlConnector.MySqlException or StackExchange.Redis.RedisException) { return Results.Json(new { Result = AccountResult.Busy }); }
+    catch (Exception ex) when (ex is MySqlConnector.MySqlException or StackExchange.Redis.RedisException) { await ServerEventLogging.Auth(operation, AccountResult.Busy); return Results.Json(new { Result = AccountResult.Busy }); }
     finally { directGate.Release(); }
 });
 Game.AccountServer.RedisWorldDirectory.Map(app, builder.Configuration);
@@ -230,7 +262,8 @@ app.Lifetime.ApplicationStarted.Register(() =>
     }
 });
 app.Lifetime.ApplicationStopping.Register(() => ttlHeartbeat?.Dispose());
-app.Run();
+try { app.Run(); }
+finally { ServerEventLogging.Stop(); }
 stopMonitorCancellation.Cancel();
 if (stopMonitor is not null) stopMonitor.GetAwaiter().GetResult();
 if (startupReceiptFailed) Environment.ExitCode = -1;

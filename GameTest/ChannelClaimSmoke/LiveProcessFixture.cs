@@ -121,7 +121,7 @@ internal static class LiveProcessFixture
         {
             if (await Scalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()") != 0)
                 throw new InvalidOperationException("Process fixture must be empty.");
-            string kind = group == 0 ? "Account" : "Game";
+            string kind = group == 0 ? "Global" : "Game";
             string? schema = null;
             for (string? dir = AppContext.BaseDirectory; dir != null; dir = Path.GetDirectoryName(dir))
             {
@@ -130,7 +130,7 @@ internal static class LiveProcessFixture
             }
             if (schema == null) throw new DirectoryNotFoundException("Fixture schema missing.");
             int expected = group == 0 ? 1 : 44;
-            // The managed manifest applies only 001 to the AccountDB. Some source
+            // The managed manifest applies only 001 to the GlobalDB. Some source
             // trees still retain optional 002 tickets; Redis tickets are used here.
             string? isolatedAccountSchema = null;
             try

@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <Import Project="../SharedPackages.props" Condition="Exists('../SharedPackages.props')" />
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -11,6 +11,9 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="MySqlConnector" Version="$(MySqlConnectorVersion)" />
+    <ProjectReference Include="../GameServer/LogServer/Game.LogServer.csproj" />
+    <EmbeddedResource Include="Schema/Log/001_LogDb.sql;Schema/Log/002_EconomyLogs.sql;Schema/Log/003_SaveReasonEvidence.sql;Schema/Log/004_NumericLogReceipts.sql;Schema/Log/005_NumericEconomyLogs.sql" />
+    <Compile Include="../Library/Core/Data/ManagedDatabaseNames.cs" Link="ManagedDatabaseNames.cs" />
     <Compile Include="../Library/Core/Data/SqlScript.cs" Link="SqlScript.cs" />
   </ItemGroup>
 </Project>

@@ -1,6 +1,7 @@
 ﻿// BattleZone.Teleport.cs : 순간이동 캡슐. 유저가 캡슐 칸을 눌러야만 쓰며(자동 사용은 없다), 목적지는 NPC 번호나 보스 출현 위치로만 서버가 정한다(클라이언트 좌표를 믿고 옮기지 않는다).
 // 규칙: 요청 -> 사망/정의(Teleport 소모품)/보유/재사용 대기 검사 -> 기절/속박/전투 중이면 거절 -> 목적지(NPC 표의 자리, 또는 가장 가까운 보스 출현 위치) -> 너무 가까우면 거절 -> 그 둘레에서 설 수 있는 자리 -> 캡슐 하나 차감 + 재사용 대기 + 순간이동.
 // 어느 검사든 통과하지 못하면 수량도 재사용 대기도 건드리지 않는다. 순간이동은 FieldZoneBase.Teleport 라 이동 중단/주변 통지/본인 위치 보정이 기존 경로로 나간다.
+using Core.EventLog;
 using System;
 using System.Collections.Generic;
 using Game.Generated;
@@ -74,11 +75,13 @@ public sealed partial class BattleZone
         }
 
         Core.Util.LogManager.Info("[TeleportCapsule] zone={0} entity={1} kind={2} from=({3:F2},{4:F2}) to=({5:F2},{6:F2})", ZoneId, player.Id, req.Kind, previous.X, previous.Y, spot.X, spot.Y);
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.TeleportItem, itemId, AuditAssets.Items);
         player.Inventory.TryRemove(itemId, 1, out _);
         player.ItemReadyAt(item!.CooldownKey) = now + item.CooldownMs;      // 이동·통지 뒤에 다시 가져온다(참조를 오래 쥐지 않는다)
         player.SaveDirty = true;
         SendInventory(player);                                              // 줄어든 수량을 가방 현황으로 알린다(뷰어의 캡슐 개수는 이 통지로 바뀐다)
         SendTeleportResult(player, TeleportResult.Ok, itemId);
+        gameplayAudit?.Dispose();
         QuestCount(player, QuestData.Kind.UseItem, itemId);
     }
 

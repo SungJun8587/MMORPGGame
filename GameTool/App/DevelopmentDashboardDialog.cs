@@ -95,7 +95,7 @@ internal sealed class DevelopmentDashboardDialog : Form
             dialog.ShowDialog(this);
             UpdateAuditHistory();
         };
-        openFrame.Click += (_, _) => { using var dialog = new ClientFrameAnalysisDialog(); dialog.ShowDialog(this); };
+        openFrame.Click += (_, _) => { using var dialog = new ClientFrameAnalysisDialog(repositoryRoot); dialog.ShowDialog(this); };
         run.Click += async (_, _) => await RunChecksAsync();
         cancel.Click += (_, _) => cancellation?.Cancel();
         copy.Click += (_, _) =>
@@ -156,9 +156,7 @@ internal sealed class DevelopmentDashboardDialog : Form
         string frame = "GameViewer 프레임 로그 없음";
         try
         {
-            string logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameViewer", "Logs");
-            string? newest = Directory.Exists(logDir) ? Directory.EnumerateFiles(logDir, "frame-*.log")
-                .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault() : null;
+            string? newest = UnifiedLogPaths.LatestFrame(repositoryRoot);
             if (newest != null)
             {
                 string? lastPacing = null;
@@ -219,9 +217,7 @@ internal sealed class DevelopmentDashboardDialog : Form
         FrameMetrics? frame = null;
         try
         {
-            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameViewer", "Logs");
-            var latest = Directory.Exists(folder) ? Directory.EnumerateFiles(folder, "frame-*.log")
-                .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault() : null;
+            var latest = UnifiedLogPaths.LatestFrame(repositoryRoot);
             if (latest != null)
             {
                 string? pacing = null;

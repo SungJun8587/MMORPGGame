@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Core.Util;
+using Core.EventLog;
 using Game.Generated;
 using Game.ZoneCommon;
 using Game.ZoneCore;
@@ -335,10 +336,17 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     public uint SpawnMonsters() => _monsters.SpawnAll();
 
     /// <summary>틱 스레드를 멈추고 몬스터 시스템과 보스 시스템의 연결을 뗀다.</summary>
+    private bool _auditShutdownLogged;
     public void Shutdown()
     {
         Stop();
         _monsters.SetBossSystem(null);
+        if (!_auditShutdownLogged)
+        {
+            _auditShutdownLogged = true;
+            foreach (var player in _sessionToPlayer.Values)
+                ServerEventLogging.Session(EventKind.ZoneExited, EventResult.ServerShutdown, 0, player.Id, player.ClientSessionId);
+        }
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -601,6 +609,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
 
         _sessionToPlayer.Add(clientSessionId, player);
         Interlocked.Increment(ref _playerCount);
+        ServerEventLogging.Session(EventKind.ZoneEntered, EventResult.Success, 0, charId, clientSessionId);
         if (!ownedEntry.HasValue && _admissionResponse != null) SendEnterRes(res, ZoneEnterResult.Ok);
         if (ownedEntry.HasValue)
         {
@@ -720,6 +729,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         // Unified final send requires verified local removal. If RemoveEntity throws,
         // leave the mapping in place for the reset/leave recovery path.
         _sessionToPlayer.Remove(clientSessionId);
+        ServerEventLogging.Session(EventKind.ZoneExited, ShutdownDraining ? EventResult.ServerShutdown : EventResult.Unknown, 0, charId, clientSessionId);
         try { SendLeaveState(clientSessionId, state, player.TransferId); }
         finally { _link.ReleaseClientRoute(clientSessionId); }
     }
@@ -826,6 +836,16 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         if (player.OwnershipEpoch != 0)
             player.SaveRevision = checked(player.SaveRevision + 1);
         st.SaveRevision = player.SaveRevision;
+        if (ServerEventLogging.SaveReasonEnabled && st.OwnershipEpoch != 0)
+        {
+            try
+            {
+                player.SaveReasonTracker ??= new ZoneSaveReasonTracker();
+                var evidence = player.SaveReasonTracker.Capture(st);
+                if (evidence != null) ServerEventLogging.SaveReasonCandidate(player.Id, evidence);
+            }
+            catch (Exception) { player.SaveReasonTracker = null; ServerEventLogging.GameplayCaptureFailed(); }
+        }
         return st;
     }
 
@@ -942,6 +962,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
                     ++removed;
                 }
                 _sessionToPlayer.Remove(sessionId);
+                ServerEventLogging.Session(EventKind.ZoneExited, ShutdownDraining ? EventResult.ServerShutdown : EventResult.NetworkLost, 0, player.Id, sessionId);
                 _pendingRestores.Remove(player.Id);
                 _pendingNames.Remove(player.Id);
             }
@@ -1323,6 +1344,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             return;
         }
 
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.GroundPickup, item.ItemId, AuditAssets.Items);
         if (!player.Inventory.TryAdd(item.ItemId, item.Count, out _))
         {
             SendPickupReject(player, req.EntityId, PickupRejectReason.InventoryFull);
@@ -1333,6 +1355,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         Metrics.CountPicked();
         player.SaveDirty = true;
 
+        gameplayAudit?.Dispose(); // Close before possible quest auto-reward.
         SendItemGain(player, item.ItemId, item.Count);
         QuestCount(player, QuestData.Kind.Pickup, item.ItemId, item.Count);
     }
@@ -1697,10 +1720,13 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             uint monsterExp = slain.LevelStat?.Exp ?? _levels.ExpOf(slain.Template.Id);
             uint adjustedExp = MonsterExperiencePolicy.Apply(monsterExp, killerPlayer.Level, slain.Level);
             GrantExp(killerPlayer, AccessoryData.Boost(adjustedExp, Accessories.ExpPermille(killerPlayer.AccKind, killerPlayer.AccTier), ref killerPlayer.ExpBonusCarry));       // 부적 등 낀 장신구의 경험치 보너스(공적치는 원래 경험치로 계산한다)
+            using var gameplayAudit = BeginGameplayAudit(killerPlayer, GameplayActionReason.MonsterReward, slain.Template.Id, AuditAssets.Currency);
             GrantCurrency(killerPlayer, slain);
+            gameplayAudit?.Dispose();
             GrantMerit(killerPlayer, slain, monsterExp);
             GrantEquipDrops(killerPlayer, slain);
             GrantAccessoryDrops(killerPlayer, slain);
+            // Quest reward has its own observation.
             QuestCount(killerPlayer, QuestData.Kind.Kill, slain.Template.Id);
         }
         _monsters.OnDied(victim);

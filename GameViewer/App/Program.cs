@@ -64,6 +64,9 @@ namespace GameViewer.App
                 return 0;
             }
 
+            try { GameViewer.Core.Config.ViewerLoggingSettings.Configure(cfg.Logging); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "Logging configuration"); return 1; }
+            using var logging = ViewerLogLifetime.Start();
             cfg.DataDir = global::Core.Util.GameDataPath.Resolve(cfg.DataDir, preferExecutable: true);
 
             try
@@ -81,6 +84,7 @@ namespace GameViewer.App
             }
             catch (Exception ex)
             {
+                global::Core.Util.LogManager.Error("GameData validation failed: {0}", ex);
                 MessageBox.Show(ex.Message, "GameData 검증 오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
@@ -108,6 +112,7 @@ namespace GameViewer.App
             loader.Start();
 
             try { MainForm mainForm = new MainForm(cfg, loader, demo); Application.Run(mainForm); }
+            catch (Exception ex) { if (GameViewer.Core.Config.ViewerLoggingSettings.Current.CrashEnabled) global::Core.Util.LogManager.Error("[Crash] {0}", ex); throw; }
             finally { try { GameViewer.App.Forest.MonsterGl.Shutdown(); GameViewer.App.Forest.ForestBackdrop.Shutdown(); } finally { GameCanvas.ClosePerformanceLog(); } }          // GL 자원과 숨은 창 정리
             return 0;
         }

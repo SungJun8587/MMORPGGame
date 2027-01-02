@@ -53,7 +53,7 @@ function Add-Entry($role, $exe, $g, $c, $gateway, $zone, $ports, $arguments) {
     $key = if ($role -eq 'account') { 'account' } elseif ($role -eq 'gateway') { "g$g-c$c-gw$gateway" } else { "g$g-c$c-zone$zone" }
     $dbRef = '-'
     if ($role -eq 'account') {
-        $dbRef = $topology.Global.AccountDB
+        $dbRef = $topology.Global.GlobalDB
         $redisRef = $topology.Global.Redis
     } else {
         $ownerGroup = @($topology.Groups | Where-Object GroupId -eq $g)[0]
@@ -118,7 +118,7 @@ function Start-Child($entry, [string]$argumentLine, [bool]$preview) {
     if (!$preview) {
         $allowed += @(Get-PasswordEnv $infra.Redis $topology.Global.Redis)
         if ($entry.Role -eq 'account') {
-            $allowed += @(Get-PasswordEnv $infra.MySql $topology.Global.AccountDB)
+            $allowed += @(Get-PasswordEnv $infra.MySql $topology.Global.GlobalDB)
             $allowed += @($secrets.AccountAuthSecretEnv,$secrets.GatewayKeyEnv)
         } else {
             $g = @($topology.Groups | Where-Object GroupId -eq $entry.Group)[0]
@@ -176,21 +176,21 @@ $groups = @($topology.Groups | Where-Object { $gateways.Group -contains $_.Group
 $gameRefs = @($groups | ForEach-Object GameDB)
 $redisRefs = @($groups | ForEach-Object Redis)
 if ($managed) {
-    $accountDb = $infra.MySql.PSObject.Properties[$topology.Global.AccountDB].Value
-    if ($accountDb.Host -cne '127.0.0.1' -or $accountDb.Database -cne 'account') { throw 'Managed AccountDB must be loopback/account.' }
+    $accountDb = $infra.MySql.PSObject.Properties[$topology.Global.GlobalDB].Value
+    if ($accountDb.Host -cne '127.0.0.1' -or $accountDb.Database -cne 'GlobalDB') { throw 'Managed GlobalDB must be loopback/GlobalDB.' }
     foreach ($g in $topology.Groups) {
         $gameDb = $infra.MySql.PSObject.Properties[$g.GameDB].Value
-        $expected = 'game{0:D2}' -f [int]$g.GroupId
+        $expected = 'GameDB{0:D2}' -f [int]$g.GroupId
         if ($gameDb.Host -cne '127.0.0.1' -or $gameDb.Database -cne $expected) { throw "Managed GameDB must be loopback/$expected." }
     }
 }
-foreach ($reference in (@($topology.Global.AccountDB) + $gameRefs)) {
+foreach ($reference in (@($topology.Global.GlobalDB) + $gameRefs)) {
     $db = $infra.MySql.PSObject.Properties[$reference].Value
     if (!$managed -and $db.Database -notlike '*_cfg05_dev') { throw 'Run requires separately provisioned *_cfg05_dev databases.' }
     if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable([string]$db.PasswordEnv))) { throw "Required DB password environment variable missing: $($db.PasswordEnv)" }
 }
 $roleSecrets = @(
-    (Get-PasswordEnv $infra.MySql $topology.Global.AccountDB),
+    (Get-PasswordEnv $infra.MySql $topology.Global.GlobalDB),
 
     $secrets.AccountAuthSecretEnv,$secrets.GatewayKeyEnv,$secrets.ZoneAuthSecretEnv
 ) + @($gameRefs | ForEach-Object { Get-PasswordEnv $infra.MySql $_ })
@@ -259,9 +259,9 @@ try {
     }
     if ($managed) {
         Assert-Unchanged
-        $dbValidator = Join-Path $repositoryRoot 'GameTool\Scripts\Server\Database\Invoke-DatabaseProvisioning.ps1'
+        $dbValidator = Join-Path $repositoryRoot 'GameTool\Scripts\Server\Database\Invoke-DatabaseManager.ps1'
         Write-Host '[CFG24] Checking managed databases (read-only)...'
-        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $dbValidator -Mode Validate -ConfigDir $ConfigDir
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $dbValidator -Mode Validate -Scope Data -ConfigDir $ConfigDir
         if ($LASTEXITCODE -ne 0) { throw 'Managed database preflight failed. No server started.' }
         Assert-Unchanged
     }
@@ -375,7 +375,7 @@ try {
         }
         $liveChecksPassed = $true
     }
-    Write-Host 'Use Stop-TopologyStack.bat from another console for ordered shutdown.'
+    Write-Host 'Use Tools/Deployment/Local/Stop-LocalStack.bat from another console for ordered shutdown.'
     $rehearsalDeadline = if ($rehearsal) { [DateTime]::UtcNow.AddSeconds($RehearsalStopAfterSec) } else { [DateTime]::MaxValue }
     while (!(Test-Path -LiteralPath $stackStop)) {
         foreach ($child in $children) {

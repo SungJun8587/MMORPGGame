@@ -1,0 +1,32 @@
+# Configuration validation only. No DB connections, published ports or persistent writes.
+x-preview: &preview
+  platform: linux/amd64
+  environment:
+    MMORPG_DOCKER_DEVELOPMENT: '1'
+  volumes:
+    - type: bind
+      source: ${MMORPG_RUNTIME_CONFIG:?Set MMORPG_RUNTIME_CONFIG}
+      target: /config
+      read_only: true
+      bind:
+        create_host_path: false
+  network_mode: none
+  read_only: true
+  tmpfs:
+    - /tmp
+services:
+  account-preview:
+    <<: *preview
+    image: mmorpg/account:candidate
+    entrypoint: [dotnet, Game.AccountServer.dll]
+    command: [--topology-dir, /config, --validate-topology]
+  gateway-preview:
+    <<: *preview
+    image: mmorpg/gateway:candidate
+    entrypoint: [dotnet, Game.GatewayServer.dll]
+    command: [--topology-dir, /config, --group, '1', --channel, '1', --gateway, '101', --validate-topology]
+  zone-preview:
+    <<: *preview
+    image: mmorpg/zone:candidate
+    entrypoint: [dotnet, Game.ZoneServer.dll]
+    command: [--topology-dir, /config, --group, '1', --channel, '1', --zone, '1', --validate-topology]

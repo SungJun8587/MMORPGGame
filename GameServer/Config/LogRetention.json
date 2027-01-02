@@ -1,0 +1,11 @@
+{
+  "Version": 1,
+  "Enabled": false,
+  "AllowFileQuarantine": false,
+  "Defaults": {
+    "GoldDays": 90,
+    "OtherMonths": 12,
+    "AuditFileDays": 30
+  },
+  "Groups": {}
+}

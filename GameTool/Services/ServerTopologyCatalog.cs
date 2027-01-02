@@ -63,7 +63,7 @@ internal static class ServerTopologyCatalog
         foreach (string n in new[] { "AccountAuthSecretEnv", "GatewayKeyEnv", "ZoneAuthSecretEnv" }) Str(secrets[n],n);
         var mysql = Obj(infra["MySql"],"MySql"); var redis = Obj(infra["Redis"],"Redis");
         var global = Obj(topology["Global"],"Global");
-        string accountRef = Str(global["AccountDB"],"AccountDB"), globalRedis = Str(global["Redis"],"Global.Redis");
+        string accountRef = Str(global["GlobalDB"],"GlobalDB"), globalRedis = Str(global["Redis"],"Global.Redis");
         var stores = new List<Store>();
         var dbTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var redisTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -103,8 +103,8 @@ internal static class ServerTopologyCatalog
             new("patch",0,0,0,0,true,patch.GetLeftPart(UriPartial.Authority),"-","-",null)
         };
         var groups = new HashSet<int>(); var gateways = new HashSet<int>(); bool localRoutes = account.IsLoopback;
-        bool devDb = (managed ? ManagedTarget(accountRef,"account") : accountDb.EndsWith("_cfg05_dev",StringComparison.OrdinalIgnoreCase)) && Local(heartbeatRedis.host);
-        if (managed && !ManagedTarget(accountRef,"account")) throw Bad("관리 DB account 이름/주소 불일치");
+        bool devDb = (managed ? ManagedTarget(accountRef,"GlobalDB") : accountDb.EndsWith("_cfg05_dev",StringComparison.OrdinalIgnoreCase)) && Local(heartbeatRedis.host);
+        if (managed && !ManagedTarget(accountRef,"GlobalDB")) throw Bad("관리 DB account 이름/주소 불일치");
         int activeGroups = 0;
         foreach (var gn in Arr(topology["Groups"],"Groups"))
         {
@@ -114,7 +114,7 @@ internal static class ServerTopologyCatalog
             if (ge) activeGroups++;
             string dbRef = Str(g["GameDB"],"GameDB"), redisRef = Str(g["Redis"],"Group.Redis");
             string scope = "Group " + gid; string target = Db(dbRef,scope); var rd = Redis(redisRef,scope);
-            if (managed && !ManagedTarget(dbRef,FormattableString.Invariant($"game{gid:D2}"))) throw Bad("관리 GameDB 이름/주소 불일치");
+            if (managed && !ManagedTarget(dbRef,FormattableString.Invariant($"GameDB{gid:D2}"))) throw Bad("관리 GameDB 이름/주소 불일치");
             if (ge) devDb &= (managed || target.EndsWith("_cfg05_dev",StringComparison.OrdinalIgnoreCase)) && Local(rd.host);
             var channels = new HashSet<int>();
             foreach (var cn in Arr(g["Channels"],"Channels"))

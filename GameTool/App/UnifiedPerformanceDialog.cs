@@ -66,7 +66,7 @@ internal sealed class UnifiedPerformanceDialog : Form
         localOnly.CheckedChanged += (_, _) => Populate();
         reset.Click += (_, _) => { history.Clear(); Populate(); status.Text = "메모리 이력 초기화"; };
         export.Click += (_, _) => Export();
-        detail.Click += (_, _) => { using var dialog = new ClientFrameAnalysisDialog(); dialog.ShowDialog(this); };
+        detail.Click += (_, _) => { using var dialog = new ClientFrameAnalysisDialog(repositoryRoot); dialog.ShowDialog(this); };
         Shown += async (_, _) => { timer.Start(); await RefreshAsync(); };
         FormClosing += (_, e) =>
         {

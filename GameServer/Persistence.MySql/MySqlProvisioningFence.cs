@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Core.Data;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using MySqlConnector;
@@ -17,7 +18,7 @@ public static class MySqlProvisioningFence
         await c.OpenAsync(ct).ConfigureAwait(false);
         await using var cmd=c.CreateCommand();
         cmd.CommandText="SELECT DATABASE()";
-        if (requireExactManagedHistory && Convert.ToString(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))!=b.Database)
+        if (requireExactManagedHistory && !MySqlSchemaCase.Matches(Convert.ToString(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false)),b.Database,await MySqlSchemaCase.ModeAsync(c,ct).ConfigureAwait(false)))
             throw new InvalidOperationException("Managed database target mismatch.");
         cmd.CommandText="SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cfg_db_provision_state'";
         if(Convert.ToInt64(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))==0)return false;

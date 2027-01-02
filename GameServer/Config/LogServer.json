@@ -1,0 +1,13 @@
+{
+  "SchemaVersion": 1,
+  "Defaults": {
+    "PollIntervalMs": 2000,
+    "BatchSize": 200,
+    "MaxEventSizeKB": 64,
+    "MaxFileSizeMB": 256,
+    "UseBatchWrites": false,
+    "RequireNumericProjection": false,
+    "ReportBatchMetrics": false
+  },
+  "Instances": {}
+}

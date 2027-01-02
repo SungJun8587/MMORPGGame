@@ -23,6 +23,7 @@ internal sealed class DatabaseDiagnosticsDialog : Form
     private readonly Button mysqlTcp=ButtonOf("TCP 점검"),mysqlQuery=ButtonOf("인증·상태 조회"),redisTcp=ButtonOf("TCP 점검"),redisQuery=ButtonOf("Redis 상태 조회"),reload=ButtonOf("Redis 설정 다시 읽기"),heartbeat=ButtonOf("Heartbeat 상세"),cancel=ButtonOf("취소"),export=ButtonOf("결과 JSON 저장");
     private readonly Button provisionPlan=ButtonOf("DB 구축 계획"), provisionValidate=ButtonOf("통합 스키마 검증");
     private readonly Button provisionStatus=ButtonOf("DB 버전 상태"), provisionHistory=ButtonOf("마이그레이션 이력");
+    private readonly Button logdb=ButtonOf("LogDB 통합 관리");
     private readonly TabControl tabs=new(){Dock=DockStyle.Fill};
     private DatabaseDiagnostics.Row[] myRows=Array.Empty<DatabaseDiagnostics.Row>(),redisRows=Array.Empty<DatabaseDiagnostics.Row>();
     private CancellationTokenSource? active;
@@ -43,7 +44,7 @@ internal sealed class DatabaseDiagnosticsDialog : Form
         outer.Controls.Add(new Label{Dock=DockStyle.Fill,Text="읽기 전용 진단 · SQL은 허용된 고정 명령만 사용 · 비밀번호는 현재 창에서만 사용하며 저장하지 않습니다.\r\nMySQL 원격 연결은 VerifyFull TLS 필요. Redis INFO는 로컬 loopback만 허용."},0,0);
         outer.Controls.Add(tabs,0,1);
         var actions=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft,WrapContents=false,AutoScroll=true};
-        actions.Controls.Add(cancel);actions.Controls.Add(export);actions.Controls.Add(provisionValidate);actions.Controls.Add(provisionPlan);actions.Controls.Add(provisionStatus);actions.Controls.Add(provisionHistory);outer.Controls.Add(actions,0,2);outer.Controls.Add(status,0,3);Controls.Add(outer);
+        actions.Controls.Add(cancel);actions.Controls.Add(export);actions.Controls.Add(provisionValidate);actions.Controls.Add(provisionPlan);actions.Controls.Add(provisionStatus);actions.Controls.Add(provisionHistory);actions.Controls.Add(logdb);outer.Controls.Add(actions,0,2);outer.Controls.Add(status,0,3);Controls.Add(outer);
         void Page(string name,DataGridView grid,(string Label,Control Input)[] fields,Control[] buttons,string hint)
         {
             var page=new TabPage(name);var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(8)};
@@ -81,6 +82,7 @@ internal sealed class DatabaseDiagnosticsDialog : Form
         provisionValidate.Click+=async(_,_)=>await RunProvisioningAsync("Validate");
         provisionStatus.Click+=async(_,_)=>await RunProvisioningAsync("Status");
         provisionHistory.Click+=async(_,_)=>await RunProvisioningAsync("History");
+        logdb.Click+=(_,_)=>{if(active!=null)return;try{using var dialog=new LogDbAdministrationDialog(root);dialog.ShowDialog(this);}catch(Exception e){status.Text="LogDB 관리 실패: "+e.GetType().Name;}};
         cancel.Click+=(_,_)=>active?.Cancel();export.Click+=(_,_)=>Export();tabs.SelectedIndexChanged+=(_,_)=>UpdateButtons();
         FormClosing+=(_,e)=>{if(active!=null){e.Cancel=true;active.Cancel();status.Text="취소 완료 후 닫아 주세요.";}else mysqlPassword.Clear();};
         UpdateButtons();
@@ -98,7 +100,7 @@ internal sealed class DatabaseDiagnosticsDialog : Form
     {
         bool idle=active==null;
         mysqlTcp.Enabled=redisTcp.Enabled=redisQuery.Enabled=reload.Enabled=heartbeat.Enabled=idle;
-        provisionPlan.Enabled=provisionValidate.Enabled=provisionStatus.Enabled=provisionHistory.Enabled=idle;
+        provisionPlan.Enabled=provisionValidate.Enabled=provisionStatus.Enabled=provisionHistory.Enabled=logdb.Enabled=idle;
         mysqlQuery.Enabled=idle&&DatabaseDiagnostics.MySqlAvailable;
         foreach(Control c in new Control[]{mysqlHost,mysqlPort,mysqlUser,mysqlPassword,mysqlDb,tls,redisHost,redisPort,redisDb,redisTimeout})c.Enabled=idle;
         cancel.Enabled=!idle;export.Enabled=idle&&(tabs.SelectedIndex==0?myRows.Length:redisRows.Length)>0;
@@ -124,10 +126,10 @@ internal sealed class DatabaseDiagnosticsDialog : Form
         active=new CancellationTokenSource();UpdateButtons();status.Text="DatabaseMigrator 조회 실행 중…";
         try
         {
-            string script=Path.Combine(root,"GameTool","Scripts","Server","Database","Invoke-DatabaseProvisioning.ps1");
+            string script=Path.Combine(root,"GameTool","Scripts","Server","Database","Invoke-DatabaseManager.ps1");
             string ps=Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe");
             if(!File.Exists(script))throw new FileNotFoundException();
-            if(!File.Exists(Path.Combine(root,"DatabaseMigrator","Bin","Release","DatabaseMigrator.exe")))
+            if(!File.Exists(Path.Combine(root,"DatabaseMigrator","Bin","Release","DatabaseMigrator.dll")))
             { status.Text="DatabaseMigrator Release 빌드 필요 — Build-DatabaseMigrator.bat 실행"; return; }
             var result=await ToolExecutionService.RunAsync(ps,new[]{"-NoLogo","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",script,"-Mode",mode},root,active.Token);
             using var dialog=new Form{Text="통합 DB "+mode,Width=900,Height=570,StartPosition=FormStartPosition.CenterParent};

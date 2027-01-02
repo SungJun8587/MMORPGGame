@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
@@ -21,6 +21,7 @@
     <ProjectReference Include="../Generated/Game.Generated.csproj" />
     <ProjectReference Include="../../../Library/Core/Net/Core.Net.csproj" />
     <ProjectReference Include="../../../Library/Core/Util/Core.Util.csproj" />
+    <ProjectReference Include="../../../Library/Core/EventLog/Core.EventLog.csproj" />
   </ItemGroup>
 
 </Project>

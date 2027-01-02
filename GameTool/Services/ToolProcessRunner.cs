@@ -27,24 +27,18 @@ internal static class ToolProcessRunner
         // Log under the current user's profile; never place logs in the repository.
         // A log failure must not prevent a build or deployment.
         StreamWriter? writer = null;
+        string name = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss_fffffff", CultureInfo.InvariantCulture)
+            + "_" + Guid.NewGuid().ToString("N")[..8] + ".log";
         try
         {
-            var folder = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "MMORPGGame", "GameTool", "ExecutionLogs");
-            Directory.CreateDirectory(folder);
-            var name = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss_fffffff", CultureInfo.InvariantCulture)
-                + "_" + Guid.NewGuid().ToString("N")[..8] + ".log";
-            writer = new StreamWriter(Path.Combine(folder, name), false, new UTF8Encoding(false))
-            { AutoFlush = true };
+            writer = ToolLogPaths.OpenNew("Execution", name, new UTF8Encoding(false));
+            if (writer != null) writer.AutoFlush = true;
         }
-        catch (IOException) { try { writer?.Dispose(); } catch (Exception) { } writer = null; }
-        catch (UnauthorizedAccessException) { try { writer?.Dispose(); } catch (Exception) { } writer = null; }
-        catch (ArgumentException) { try { writer?.Dispose(); } catch (Exception) { } writer = null; }
+        catch (Exception) { try { writer?.Dispose(); } catch (Exception) { } writer = null; }
 
         var logGate = new object();
-        const long maxLogCharacters = 8 * 1024 * 1024;
-        long loggedCharacters = 0;
+        long maxLogBytes = ToolLogPaths.Settings.MaxFileSizeMB > 0 ? Math.Min(8 * 1048576L, ToolLogPaths.Settings.MaxFileSizeMB * 1048576L) : 8 * 1048576L;
+        long loggedBytes = 0;
         bool bodyLimited = false;
         void SafeDisposeWriter()
         {
@@ -61,7 +55,7 @@ internal static class ToolProcessRunner
                     try
                     {
                         string safe = IncidentAnalysisService.Redact(line);
-                        if (!bodyLimited && loggedCharacters + safe.Length + 48 > maxLogCharacters)
+                        if (!bodyLimited && loggedBytes + Encoding.UTF8.GetByteCount(safe) + 48 > maxLogBytes)
                         {
                             writer.WriteLine("[경고] 로그 본문 크기 제한 도달 — 후속 본문은 저장하지 않습니다.");
                             bodyLimited = true;
@@ -69,7 +63,7 @@ internal static class ToolProcessRunner
                         if (!bodyLimited || terminal)
                         {
                             writer.WriteLine(DateTimeOffset.Now.ToString("O") + " " + safe);
-                            loggedCharacters += safe.Length + 48;
+                            loggedBytes += Encoding.UTF8.GetByteCount(safe) + 48;
                         }
                     }
                     catch (Exception) { SafeDisposeWriter(); }

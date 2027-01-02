@@ -71,7 +71,7 @@ try {
         Invoke-CheckedLocal dotnet @('run','--project',$fixtureProject,'-c','Release','--','--process-init')
     }
     $infra = [ordered]@{SchemaVersion=1;MySql=[ordered]@{
-        AccountDB=(New-DbRef 'cfg32_process_account_cfg05_dev' 'CFG32_PROCESS_ACCOUNT_PASSWORD')
+        GlobalDB=(New-DbRef 'cfg32_process_account_cfg05_dev' 'CFG32_PROCESS_ACCOUNT_PASSWORD')
         GameDB01=(New-DbRef 'cfg32_process_g1_cfg05_dev' 'CFG32_PROCESS_GAME1_PASSWORD')
         GameDB02=(New-DbRef 'cfg32_process_g2_cfg05_dev' 'CFG32_PROCESS_GAME2_PASSWORD')
     };Redis=[ordered]@{GlobalRedis=(New-RedisRef 0);Group01Redis=(New-RedisRef 1);Group02Redis=(New-RedisRef 2)};
@@ -97,7 +97,7 @@ try {
             Assert-NoServers
             $config = Join-Path $evidenceRoot "g$g-c$c-cycle$cycle"
             [IO.Directory]::CreateDirectory($config) | Out-Null
-            $topology = [ordered]@{SchemaVersion=1;Global=[ordered]@{AccountDB='AccountDB';Redis='GlobalRedis';AccountServer=[ordered]@{Endpoint='https://localhost:17443'};PatchServer=[ordered]@{Endpoint='http://127.0.0.1:15080'}};
+            $topology = [ordered]@{SchemaVersion=1;Global=[ordered]@{GlobalDB='GlobalDB';Redis='GlobalRedis';AccountServer=[ordered]@{Endpoint='https://localhost:17443'};PatchServer=[ordered]@{Endpoint='http://127.0.0.1:15080'}};
                 Groups=@(
                     [ordered]@{GroupId=1;Name='Group 1';Enabled=($g -eq 1);GameDB='GameDB01';Redis='Group01Redis';Channels=@((New-Channel 1 1 $g $c),(New-Channel 1 2 $g $c))},
                     [ordered]@{GroupId=2;Name='Group 2';Enabled=($g -eq 2);GameDB='GameDB02';Redis='Group02Redis';Channels=@((New-Channel 2 1 $g $c))}

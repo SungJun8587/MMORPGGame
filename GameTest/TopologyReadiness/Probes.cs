@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿using Game.SchemaCompatibility;
+using System.Diagnostics;
 using MySqlConnector;
 using StackExchange.Redis;
 using Game.ZoneCommon;
@@ -52,11 +53,12 @@ internal sealed class Probes(TopologyConfig cfg,Report report,int samples,bool p
             await using var db=new MySqlConnection(builder.ConnectionString);
             await db.OpenAsync(ct);
             string actual=Convert.ToString(await Scalar(db,"SELECT DATABASE()"))??"";
-            bool same=string.Equals(actual,builder.Database,StringComparison.Ordinal);
+            int caseMode=await MySqlSchemaCase.ModeAsync(db,ct);
+            bool same=MySqlSchemaCase.Matches(actual,builder.Database,caseMode);
             report.Add("CFG13",scope,"MySQL auth and database",same);
             if(!same) return false;
             string server=Convert.ToString(await Scalar(db,"SELECT @@server_uuid"))??"";
-            bool unique=server.Length>0&&mysqlIdentities.Add(server+"/"+actual);
+            bool unique=server.Length>0&&mysqlIdentities.Add(server+"/"+(caseMode==0?actual:actual.ToLowerInvariant()));
             report.Add("CFG13",scope,"MySQL physical database not shared",unique);
             if(!unique) return false;
             string[] tables=group==null?new[]{"accounts:account_id,name,password_hash,created_at"}:GameTables;

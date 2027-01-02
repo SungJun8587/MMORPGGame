@@ -5,4 +5,7 @@
     <Content Include="../Config/ServerTopology.json" Link="Config/ServerTopology.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../Config/ServerDefaults.json" Link="Config/ServerDefaults.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../GameCommon/ServerLogProvider.cs" Link="Logging/ServerLogProvider.cs" />
+  </ItemGroup>
 </Project>

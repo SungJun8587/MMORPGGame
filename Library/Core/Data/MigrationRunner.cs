@@ -37,6 +37,7 @@ public static class MigrationRunner
             object? r = await q.ExecuteScalarAsync(ct).ConfigureAwait(false);
             dbName = r == null || r is DBNull ? "" : Convert.ToString(r) ?? "";
         }
+        if (await MySqlSchemaCase.ModeAsync(conn,ct).ConfigureAwait(false)!=0) dbName=dbName.ToLowerInvariant();
         string lockName = ("core_data_migration:" + dbName + ":" + versionTable);
         if (lockName.Length > 64)
             lockName = lockName.Substring(0, 64);

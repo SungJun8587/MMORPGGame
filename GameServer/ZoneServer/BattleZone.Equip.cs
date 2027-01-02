@@ -1,6 +1,7 @@
 ﻿// BattleZone.Equip.cs : 장비(부위 5칸 x 단계 6). 장착한 장비는 영웅 능력치 보너스로 들어간다(StatsStaged: 레벨 배율 -> 판다 -> 장비 -> 계급).
 // 이 파일은 장비 데이터, 장비 지급(관리 명령, 몬스터 처치 보상)과 부위별 장착 단계 바꾸기(관리 명령, 플레이어 요청), 저장한 장비의 복원을 둔다.
 // 장비(입은 단계와 갖고 있는 단계)는 PlayerState 로 저장되며 players 표의 equip_worn/equip_owned 열에 들어간다.
+using Core.EventLog;
 using System;
 using System.Collections.Generic;
 using Game.ZoneCommon;
@@ -70,6 +71,7 @@ public sealed partial class BattleZone
         if (!Equips.Enabled)
             return AdminResult.NoData;
         uint from = slot == AllSlots ? 0u : slot, to = slot == AllSlots ? EquipData.Slots - 1 : slot;
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.AdminEquipmentGrant, slot, AuditAssets.Equipment);
         long given = 0;
         for (uint s = from; s <= to; ++s)
         {
@@ -96,6 +98,7 @@ public sealed partial class BattleZone
     private AdminResult AdminEquip(ZonePlayer player, uint slot, long tier, out long value)
     {
         value = slot < EquipData.Slots ? player.Equip[slot] : 0;
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.AdminEquipmentWear, slot, AuditAssets.Equipment);
         if (slot == AllSlots)
         {
             if (tier != 0)
@@ -143,6 +146,7 @@ public sealed partial class BattleZone
     {
         if (!Equips.Enabled || player.IsLeaving)
             return;
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.MonsterReward, slain.Template.Id, AuditAssets.Equipment);
         IReadOnlyList<EquipDropRow>? rows = EquipDrops.Find(slain.Template.Id);
         Span<byte> gainSlot = stackalloc byte[EquipDropRow.MaxPerKill];
         Span<byte> gainTier = stackalloc byte[EquipDropRow.MaxPerKill];
@@ -163,6 +167,7 @@ public sealed partial class BattleZone
         SendEquip(player);
         for (int i = 0; i < gained; ++i)
             SendPacket(player, new ZcEquipGainNotify { Slot = gainSlot[i], Tier = gainTier[i] });
+        gameplayAudit?.Dispose();
         SaveNow(player);
     }
 
@@ -187,6 +192,7 @@ public sealed partial class BattleZone
         if (player.Equip[slot] == tier)
             return EquipWearResult.AlreadyWorn;
 
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.EquipmentWear, slot, AuditAssets.Equipment);
         player.Equip[slot] = (byte)tier;
         player.SaveDirty = true;
         ApplyHeroStats(player);

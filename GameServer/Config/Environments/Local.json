@@ -1,0 +1,12 @@
+{
+  "SchemaVersion": 1,
+  "MySqlEndpoint": {
+    "Host": "127.0.0.1",
+    "Port": 3306
+  },
+  "RedisEndpoint": {
+    "Host": "127.0.0.1",
+    "Port": 16379
+  },
+  "RecoveryRoot": "Runtime/ScopedRecovery"
+}

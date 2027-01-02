@@ -3,6 +3,7 @@
 //   한 번 시도 = 강화석 + 골드를 내고 굴림 -> 성공이면 +1, 실패면 연속 실패 +1(성공률 보정과 보장), FailDown 단계는 하한(Floor) 위에서 -1(보호권으로 막을 수 있다).
 //   비용 확인 -> 굴림 -> 반영 -> 저장을 한 번에 하고 응답 전에 SaveNow 로 저장한다(접속을 끊어 결과를 물리는 재굴림을 막는다).
 // 승급: 같은 부위/종류에서 갖고 있는 가장 높은 단계의 다음 단계를 조각과 골드로 얻는다(아래 단계 장비는 그대로 둔다).
+using Core.EventLog;
 using System;
 using System.Security.Cryptography;
 using Game.ZoneCommon;
@@ -127,6 +128,8 @@ public sealed partial class BattleZone
         uint rate = EnhanceData.EffectiveRate(row, streak);
         EnhanceData.Resolve(row, level, streak, NextEnhanceRoll(), protect, out uint newLevel, out uint newStreak, out bool success, out bool fell, out bool protectUsed);
 
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.EquipmentEnhance, slot, AuditAssets.All);
+        if (gameplayAudit != null) gameplayAudit.Outcome = success ? GameplayOutcome.EnhanceSucceeded : GameplayOutcome.EnhanceFailed;
         player.Inventory.TryRemove(row.StoneItemId, row.Stones, out _);
         if (row.Gold != 0)
             SpendCurrency(player, EnhanceData.GoldCurrencyId, row.Gold);
@@ -147,6 +150,7 @@ public sealed partial class BattleZone
         res.Rate = (ushort)rate;
         SendInventory(player);
         SendCurrency(player, EnhanceData.GoldCurrencyId, 0);
+        gameplayAudit?.Dispose();
         SaveNow(player);
         return res;
     }
@@ -206,6 +210,7 @@ public sealed partial class BattleZone
             return res;
         }
 
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.EquipmentUpgrade, null, AuditAssets.All);
         player.Inventory.TryRemove(row.PieceItemId, row.Pieces, out _);
         if (row.Gold != 0)
             SpendCurrency(player, EnhanceData.GoldCurrencyId, row.Gold);
@@ -227,6 +232,7 @@ public sealed partial class BattleZone
             SendAccessory(player);
             SendPacket(player, new ZcAccessoryGainNotify { Kind = (byte)index, Tier = (byte)target });
         }
+        gameplayAudit?.Dispose();
         SaveNow(player);
         return res;
     }

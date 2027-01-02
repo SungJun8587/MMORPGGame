@@ -1,4 +1,4 @@
-"""Foreground, single-host supervisor for the DS07C baseline. Python 3.8+."""
+﻿"""Foreground, single-host supervisor for the DS07C baseline. Python 3.8+."""
 # Resolve shared modules from their consolidated GameTool locations.
 import sys as _sys
 from pathlib import Path as _Path
@@ -8,7 +8,7 @@ for _relative in ("Server/Configuration", "Server/Data", "Server/Deployment", "S
     if _directory not in _sys.path:
         _sys.path.insert(0, _directory)
 
-import argparse, contextlib, json, os, signal, socket, subprocess, sys, time, uuid
+import argparse, contextlib, json, os, re, signal, socket, subprocess, sys, time, uuid
 from pathlib import Path
 from server_data_bundle import verify, no_links
 from server_config_bundle import ROLES
@@ -56,6 +56,61 @@ def state_dir(root):
     if os.name!='nt' and p.stat().st_mode&0o077: raise ValueError('State directory must be private')
     return p
 
+def stdout_log_directories(root, role, state):
+    # State receipts stay private and independent of log configuration.
+    candidates = (root / role / "Config" / "ServerDefaults.json", root / "Config" / "ServerDefaults.json")
+    cfg = next((p for p in candidates if p.is_file()), None)
+    if cfg is None:
+        return [state]
+    no_links(cfg)
+    data = json.loads(cfg.read_text(encoding="utf-8-sig"))
+    def lower(value):
+        if not isinstance(value, dict):
+            raise ValueError("Logging settings must be objects")
+        return {k.lower(): v for k, v in value.items()}
+    data = lower(data)
+    common = lower(data.get("logging", {}))
+    override = lower(lower(data.get(role.lower(), {})).get("logging", {}))
+    if not common and not override:
+        return [state]
+    settings = {**common, **override}
+    if settings.get("enabled") is False or settings.get("fileenabled") is False:
+        return [None]
+    result = []
+    for value in (settings.get("directory", "Logs/GameServer"), settings.get("fallbackdirectory")):
+        if not value:
+            continue
+        expanded = os.path.expandvars(re.sub(r"%([^%]+)%", lambda m: os.environ.get(m.group(1), m.group(0)), value))
+        target = root / role / Path(expanded) / "Launcher"
+        if target not in result:
+            result.append(target)
+    return result + [state]
+
+
+def open_stdout_log(root, role, state, token):
+    try:
+        targets = stdout_log_directories(root, role, state)
+    except (OSError, ValueError, TypeError):
+        print("Invalid stdout log settings; using private supervisor state.", file=sys.stderr)
+        targets = [state]
+    for target in targets:
+        if target is None:
+            return open(os.devnull, "wb")
+        try:
+            existing = target
+            while not os.path.lexists(existing) and existing != existing.parent:
+                existing = existing.parent
+            no_links(existing)
+            target.mkdir(parents=True, exist_ok=True)
+            no_links(target)
+            log = target / (token + "." + role + ".log")
+            return os.fdopen(os.open(log, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb")
+        except (OSError, ValueError):
+            print("Stdout log path unavailable; trying alternate.", file=sys.stderr)
+    print("No stdout log path available; server output capture disabled for this run.", file=sys.stderr)
+    return open(os.devnull, "wb")
+
+
 def supervise(root,roles):
     state=state_dir(root)
     with lock(state/'manager.lock'):
@@ -77,8 +132,7 @@ def supervise(root,roles):
         try:
             for role in roles:
                 if stopping or request.exists(): break
-                log=state/(token+'.'+role+'.log')
-                with os.fdopen(os.open(log,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'wb') as out:
+                with open_stdout_log(root,role,state,token) as out:
                     child=subprocess.Popen(command(root,role),cwd=root/role,stdin=subprocess.DEVNULL,stdout=out,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name=='nt' else 0,start_new_session=os.name!='nt')
                 children.append((role,child))
                 write_new(state/(token+'.'+role+'.json'),{'pid':child.pid,'role':role})

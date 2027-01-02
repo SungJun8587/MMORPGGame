@@ -622,7 +622,10 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
                     }
                     else if (options.RequireAccountAuth)
                         _accountStore = new Game.Persistence.MySql.MySqlAccountStore(gameDb, false, options.ExperimentalOwnershipTransfer);      // 연결 풀은 플레이어 저장소와 나눠 쓴다(닫는 것도 그쪽)
-                    inner = new Game.Persistence.MySql.MySqlPlayerStore(gameDb, true);
+                    var economySource = Game.Persistence.MySql.MySqlPlayerStore.EconomySource(Core.EventLog.EventServerRole.GatewayServer);
+                    var playerStore = new Game.Persistence.MySql.MySqlPlayerStore(gameDb, true, economySource);
+                    playerStore.VerifyEconomyAuditAsync(CancellationToken.None).GetAwaiter().GetResult();
+                    inner = playerStore;
                 }
                 catch
                 {
@@ -676,7 +679,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
     /// 클라이언트 연결 종료. 존에 있었다면 존 서버에 퇴장을 통지하고 슬롯을 반환한다(입장 진행 중이던 경우 포함).
     /// 그 뒤 로그인 레지스트리와 클라이언트 레지스트리에서 제거한다.
     /// </summary>
-    internal void OnClientDisconnected(GatewayClientSession session)
+    internal void OnClientDisconnected(GatewayClientSession session, CloseReason reason)
     {
         Interlocked.Increment(ref _disconnectingClients);
         try
@@ -685,6 +688,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
             // 비동기 로그인 마무리(FinishLogin)도 이 순서 덕분에 "내가 등록한 캐릭터를 끊긴 쪽이 못 풀었다"를 스스로 알아챈다.
             ulong sessionId = session.ClientSessionId;
             _clients.TryRemove(new KeyValuePair<ulong, GatewayClientSession>(sessionId, session));
+            session.AuditDisconnected(reason);
             DetachFromZone(session);
             if (session.IsLoggedIn)
             {
@@ -908,6 +912,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost, Gam
             client.SetCharHero(heroId);
             client.SetCharName(charName);
             client.MarkLoggedIn(charId);
+            client.AuditConnected();
             // 연결 종료(OnClientDisconnected)는 레지스트리에서 자신을 먼저 빼고 IsLoggedIn을 본다. 그래서 여기서 이미 빠져 있으면
             // 끊긴 쪽이 이 캐릭터를 못 풀었을 수 있으니 직접 푼다(빠져 있지 않았다면 끊긴 쪽이 IsLoggedIn을 보고 푼다).
             if (!_clients.ContainsKey(client.ClientSessionId))

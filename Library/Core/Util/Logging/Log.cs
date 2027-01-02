@@ -121,11 +121,42 @@ public sealed class Log : IDisposable
     private LogFileFormat _logFmt = LogFileFormat.Sec;  // 로그 파일 분할 포맷 값
     private LogOutput _output = LogOutput.File | LogOutput.Console;
 
+    private string? _fallbackDirectory;
+    private long _fileFailures, _skippedLines, _fallbackSwitches;
+    private string? _lastFailure;
+    internal LogFileStatus GetStatus()
+    {
+        lock (_sync) return new(_fileNamePrefix, _directory, _currentPath, _fileFailures, _skippedLines, _fallbackSwitches, _lastFailure);
+    }
+    private void HandleFileFailure(Exception error)
+    {
+        _fileFailures++;
+        _lastFailure = error.GetType().Name + ": " + error.Message;
+        CloseWriter();
+        if (!string.IsNullOrEmpty(_fallbackDirectory) && !string.Equals(_directory, _fallbackDirectory, StringComparison.OrdinalIgnoreCase))
+        {
+            _directory = _fallbackDirectory;
+            _cachedPath = null;
+            _periodPath = null;
+            _fallbackSwitches++;
+            _retryPending = false;
+        }
+        else
+        {
+            _retryPending = true;
+            _retryAfterMs = TimeUtil.MonotonicNowMillis() + FileRetryDelayMs;
+        }
+    }
+    private long _maxFileBytes;
+    private long _writtenBytes;
+    private string? _periodPath;
+    private int _part;
     private StreamWriter? _writer;      // 현재 열려 있는 로그 파일
     private string? _currentPath;       // 현재 열려 있는 로그 파일 경로
 
     // 파일명 캐시: 파일명은 분할 단위(초/분/시/일/월)가 바뀔 때만 달라지므로, 그때까지는 매 줄 문자열을 만들지 않는다.
     private string? _cachedPath;
+    private DateTime _cachedFrom;
     private DateTime _cachedUntil = DateTime.MinValue;
 
     // 파일 열기/쓰기에 실패하면 이 시각(단조 ms)까지는 파일 쓰기를 건너뛴다. 디스크가 가득 찼거나 권한이 없을 때 줄마다 열기를 재시도하지 않게 한다.
@@ -149,11 +180,19 @@ public sealed class Log : IDisposable
     //***************************************************************************
     public void Init(string directory, string fileNamePrefix, LogFileFormat format,
                       LogOutput output = LogOutput.File | LogOutput.Console)
+        => Init(directory, fileNamePrefix, format, output, 0);
+
+    internal void Init(string directory, string fileNamePrefix, LogFileFormat format, LogOutput output, long maxFileBytes, string? fallbackDirectory = null)
     {
         lock (_sync)
         {
             CloseWriter();
             _cachedPath = null;
+            _periodPath = null;
+            _maxFileBytes = maxFileBytes;
+            _fallbackDirectory = fallbackDirectory;
+            _fileFailures = _skippedLines = _fallbackSwitches = 0;
+            _lastFailure = null;
             _retryPending = false;
 
             _directory = directory ?? string.Empty;
@@ -197,7 +236,7 @@ public sealed class Log : IDisposable
     // @param prefix 파일명 접두사
     // @param format 분할 형식
     // @param time 기준 시각
-    // @return 예: format=Daily, prefix="1_INFO" → "1_INFO20261108.log"
+    // @return 예: format=Daily, prefix="INFO-" → "INFO-20261108.log"
     //***************************************************************************
     public static string BuildFileName(string prefix, LogFileFormat format, DateTime time)
     {
@@ -269,24 +308,40 @@ public sealed class Log : IDisposable
             try { _writer.Flush(); }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ObjectDisposedException)
             {
-                CloseWriter();
-                _retryPending = true;
-                _retryAfterMs = TimeUtil.MonotonicNowMillis() + FileRetryDelayMs;
+                HandleFileFailure(e);
             }
         }
     }
 
-    private void WriteFile(DateTime now, string line, bool flush)
+    private void WriteFile(DateTime now, string line, bool flush, bool allowFallbackRetry = true)
     {
         if (_directory.Length == 0)
             return; // 초기화되지 않음
 
         if (_retryPending && TimeUtil.MonotonicNowMillis() < _retryAfterMs)
-            return; // 직전 실패 뒤 쉬는 중(그동안의 줄은 파일에 남지 않는다. 콘솔/디버그 출력은 계속된다)
+            { _skippedLines++; return; }
 
+        bool writeStarted = false;
         try
         {
-            string path = CurrentPath(now);
+            string period = CurrentPath(now);
+            if (!string.Equals(period, _periodPath, StringComparison.Ordinal))
+            {
+                _periodPath = period;
+                _part = 0;
+            }
+            string path = PartPath(period, _part);
+            long bytes = s_encoding.GetByteCount(line) + s_encoding.GetByteCount(Environment.NewLine);
+            if (_maxFileBytes > 0)
+            {
+                while (true)
+                {
+                    long length = _writer != null && path == _currentPath ? _writtenBytes :
+                        (File.Exists(path) ? new FileInfo(path).Length : 0);
+                    if (length == 0 || length + bytes <= _maxFileBytes) break;
+                    path = PartPath(period, ++_part);
+                }
+            }
 
             if (_writer == null || !string.Equals(path, _currentPath, StringComparison.Ordinal))
             {
@@ -297,9 +352,12 @@ public sealed class Log : IDisposable
                 var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
                 _writer = new StreamWriter(stream, s_encoding);      // 줄마다 flush 하지 않는다(syscall 절약): 동기 모드는 줄마다, 비동기 모드는 LogPump 가 묶어서
                 _currentPath = path;
+                _writtenBytes = stream.Length == 0 ? s_encoding.GetPreamble().Length : stream.Length;
             }
 
+            writeStarted = true;
             _writer.WriteLine(line);
+            _writtenBytes += bytes;
             if (flush)
                 _writer.Flush();
             _retryPending = false;
@@ -307,18 +365,24 @@ public sealed class Log : IDisposable
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException)
         {
             // 로그 기록 실패가 호출자를 죽이지 않도록 삼키고, FileRetryDelayMs 뒤에 파일을 다시 연다.
-            CloseWriter();
-            _retryPending = true;
-            _retryAfterMs = TimeUtil.MonotonicNowMillis() + FileRetryDelayMs;
+            long switches = _fallbackSwitches;
+            HandleFileFailure(e);
+            if (allowFallbackRetry && !writeStarted && switches != _fallbackSwitches)
+                WriteFile(now, line, flush, false);
+            else _skippedLines++;
         }
     }
 
+    private static string PartPath(string path, int part) => part == 0 ? path :
+        Path.ChangeExtension(path, null) + "_" + part.ToString("D4", CultureInfo.InvariantCulture) + DefaultFileExtension;
+
     private string CurrentPath(DateTime now)
     {
-        if (_cachedPath != null && now < _cachedUntil && now >= _cachedUntil - BoundarySpan(_logFmt, now))
+        if (_cachedPath != null && now < _cachedUntil && now >= _cachedFrom)
             return _cachedPath;
 
         _cachedPath = Path.Combine(_directory, BuildFileName(_fileNamePrefix, _logFmt, now));
+        _cachedFrom = PeriodStart(_logFmt, now);
         _cachedUntil = NextBoundary(_logFmt, now);
         return _cachedPath;
     }
@@ -336,14 +400,13 @@ public sealed class Log : IDisposable
         }
     }
 
-    // 시각이 거꾸로 가는 경우(시계 조정)를 걸러 내려는 최대 경계 길이. 캐시 구간 [until - span, until) 밖이면 다시 계산한다.
-    private static TimeSpan BoundarySpan(LogFileFormat format, DateTime now) => format switch
+    private static DateTime PeriodStart(LogFileFormat format, DateTime now) => format switch
     {
-        LogFileFormat.Sec => TimeSpan.FromSeconds(1),
-        LogFileFormat.Min => TimeSpan.FromMinutes(1),
-        LogFileFormat.Hours => TimeSpan.FromHours(1),
-        LogFileFormat.Monthly => TimeSpan.FromDays(31),
-        _ => TimeSpan.FromDays(1) + TimeSpan.FromHours(1),      // 일 경계(서머타임 25시간 포함)
+        LogFileFormat.Sec => new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerSecond, now.Kind),
+        LogFileFormat.Min => new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerMinute, now.Kind),
+        LogFileFormat.Hours => new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerHour, now.Kind),
+        LogFileFormat.Monthly => new DateTime(now.Year, now.Month, 1, 0, 0, 0, now.Kind),
+        _ => now.Date,
     };
 
     private static void WriteConsole(LogType type, string line)
@@ -380,7 +443,7 @@ public sealed class Log : IDisposable
     private void CloseWriter()
     {
         try { _writer?.Dispose(); }
-        catch (IOException) { }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ObjectDisposedException) { }
 
         _writer = null;
         _currentPath = null;
@@ -405,6 +468,10 @@ public sealed class LogManager
         new Lazy<LogManager>(() => new LogManager(), LazyThreadSafetyMode.ExecutionAndPublication);
 
     private readonly Log[] _logs = new Log[(int)LogType.MaxNum]; // 로그 타입별 Log 인스턴스 배열
+    private LogRetentionManager? _retention;
+    public LogFileStatus[] GetFileStatus() => Array.ConvertAll(_logs, log => log.GetStatus());
+    public LogCleanupStatus? CleanupStatus => _retention?.Status;
+    public void CleanupNow() => _retention?.Run();
     private int _minLevel;                                       // 이 레벨 미만은 서식 처리 전에 버린다(LogType 값)
 
     /// <summary>이 레벨 미만의 로그는 서식을 만들기 전에 버린다(예: 운영에서 Info 이상만). 기본 Debug(전부 기록).</summary>
@@ -447,15 +514,41 @@ public sealed class LogManager
     // @brief 로그 매니저를 생성하고 하위 로그 객체들을 초기화합니다.
     // @param directory 로그 파일을 저장할 디렉토리 경로
     // @param output 출력 대상 (기본: 파일 + 콘솔)
-    // @detail 파일명은 "1_DEBUG/1_TRACE/1_INFO/1_WARNING/1_ERROR" + yyyyMMdd + ".log" 입니다.
+    // @detail 파일명은 "DEBUG-/TRACE-/INFO-/WARNING-/ERROR-" + yyyyMMdd + ".log" 입니다.
     //***************************************************************************
     public void Create(string directory, LogOutput output = LogOutput.File | LogOutput.Console)
     {
-        _logs[(int)LogType.Debug].Init(directory, "1_DEBUG", LogFileFormat.Daily, output);
-        _logs[(int)LogType.Trace].Init(directory, "1_TRACE", LogFileFormat.Daily, output);
-        _logs[(int)LogType.Info].Init(directory, "1_INFO", LogFileFormat.Daily, output);
-        _logs[(int)LogType.Warning].Init(directory, "1_WARNING", LogFileFormat.Daily, output);
-        _logs[(int)LogType.Error].Init(directory, "1_ERROR", LogFileFormat.Daily, output);
+        _retention?.Dispose();
+        _retention = null;
+        for (int i = 0; i < _logs.Length; i++)
+            _logs[i].Init(directory, CoreLogFileName.Prefix((LogType)i), LogFileFormat.Daily, output);
+    }
+
+    /// <summary>Configure at startup, before producers begin logging.</summary>
+    public void Create(LogSettings settings, string? baseDirectory = null, params string[] instanceSegments)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        settings.Validate();
+        LogOutput output = settings.GetOutput();
+        string directory = string.Empty;
+        string? fallback = null;
+        if ((output & LogOutput.File) != 0)
+        {
+            directory = LogPathResolver.ForInstance(LogPathResolver.Resolve(settings.Directory, baseDirectory), instanceSegments);
+            if (!string.IsNullOrWhiteSpace(settings.FallbackDirectory))
+                fallback = LogPathResolver.ForInstance(LogPathResolver.Resolve(settings.FallbackDirectory!, baseDirectory), instanceSegments);
+        }
+        _retention?.Dispose();
+        _retention = null;
+        LogPump.Flush();
+        for (int i = 0; i < _logs.Length; i++)
+        {
+            _logs[i].Init(directory, CoreLogFileName.Prefix((LogType)i), settings.FileFormat, output, (long)settings.MaxFileSizeMB * 1024 * 1024, fallback);
+            _logs[i].Async = settings.Async;
+        }
+        MinLevel = settings.Enabled ? settings.MinimumLevel : LogType.MaxNum;
+        if ((output & LogOutput.File) != 0 && settings.AutoCleanup)
+            _retention = new LogRetentionManager(directory, fallback, settings, GetFileStatus);
     }
 
     //***************************************************************************
@@ -480,6 +573,8 @@ public sealed class LogManager
     /// </summary>
     public void Shutdown()
     {
+        _retention?.Dispose();
+        _retention = null;
         LogPump.Flush();
         foreach (Log log in _logs)
             log.Close();
@@ -559,13 +654,17 @@ internal sealed class LogPump
 
     public void Enqueue(Log log, LogType type, DateTime time, string line, LogOutput parts)
     {
-        if (Volatile.Read(ref _count) >= MaxQueued)
+        int limit = type == LogType.Error ? MaxQueued : MaxQueued - 1024;
+        while (true)
         {
-            Interlocked.Increment(ref _dropped);
-            return;             // 버렸다(호출 스레드에서 동기로 쓰면 막히므로 동기 쓰기로 돌리지 않는다)
+            int count = Volatile.Read(ref _count);
+            if (count >= limit)
+            {
+                Interlocked.Increment(ref _dropped);
+                return;
+            }
+            if (Interlocked.CompareExchange(ref _count, count + 1, count) == count) break;
         }
-
-        Interlocked.Increment(ref _count);
         _queue.Enqueue(new Entry(log, type, time, line, parts));
         EnsureStarted();
         _signal.Set();

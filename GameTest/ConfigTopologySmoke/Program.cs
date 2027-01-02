@@ -35,9 +35,9 @@ try
         defs["GatewayServer"]!["Options"]!["PlayerJournalPath"] = "";
         defs["GatewayServer"]!["Features"]!["Session"]!["SingleAccountSession"] = true;
         defs["GatewayServer"]!["Features"]!["Account"]!["TicketOnly"] = true;
-        infra["MySql"]!["AccountDB"]!["Database"] = "account";
-        infra["MySql"]!["GameDB01"]!["Database"] = "game01";
-        infra["MySql"]!["GameDB02"]!["Database"] = "game02";
+        infra["MySql"]!["GlobalDB"]!["Database"] = "GlobalDB";
+        infra["MySql"]!["GameDB01"]!["Database"] = "GameDB01";
+        infra["MySql"]!["GameDB02"]!["Database"] = "GameDB02";
         foreach (var item in infra["MySql"]!.AsObject())
         {
             item.Value!["Host"] = "127.0.0.1";
@@ -63,7 +63,7 @@ try
         defs["Development"]!["EnableSplitAccountDatabase"]=true;
         infra["MySql"]!["GameDB02"]!["Database"]="other"; Save();
         Assert(!ManagedRun(true), "wrong disabled group DB rejected");
-        infra["MySql"]!["GameDB02"]!["Database"]="game02";
+        infra["MySql"]!["GameDB02"]!["Database"]="GameDB02";
         infra["MySql"]!["GameDB01"]!["Host"]="192.0.2.1"; Save();
         Assert(!ManagedRun(true), "non-loopback managed target rejected");
         infra["MySql"]!["GameDB01"]!["Host"]="127.0.0.1";
@@ -82,7 +82,7 @@ try
         var snapshot=JsonNode.Parse(TopologyRuntime.Read(isAccount?"AccountServer.appsettings.json":"gatewayserver_config.json")!)!;
         string conn=(isAccount?snapshot["Account"]!["GameDB"]:snapshot["GameDB"])!.GetValue<string>();
         var builder=new System.Data.Common.DbConnectionStringBuilder { ConnectionString=conn };
-        Assert((string)builder["Database"]==(isAccount?"account":"game01") && (string)builder["SslMode"]=="Required","managed target and TLS");
+        Assert((string)builder["Database"]==(isAccount?"GlobalDB":"GameDB01") && (string)builder["SslMode"]=="Required","managed target and TLS");
         Console.WriteLine($"All {count} managed configuration checks passed (offline).");
         return;
     }
@@ -90,7 +90,7 @@ try
     {
         string infraPath = Path.Combine(temp, "Infrastructure.json");
         var infra = JsonNode.Parse(File.ReadAllText(infraPath))!;
-        infra["MySql"]!["AccountDB"]!["Database"] = "account_cfg05_dev";
+        infra["MySql"]!["GlobalDB"]!["Database"] = "account_cfg05_dev";
         infra["MySql"]!["GameDB01"]!["Database"] = "game01_cfg05_dev";
         File.WriteAllText(infraPath, infra.ToJsonString());
         string defaultsPath = Path.Combine(temp, "ServerDefaults.json");

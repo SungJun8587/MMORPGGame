@@ -37,16 +37,18 @@ internal static class ProjectBuildService
         {
             try
             {
-                string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MMORPGGame", "GameTool", "ExecutionLogs");
-                Directory.CreateDirectory(folder);
-                string file = Path.Combine(folder, $"unified-build-{DateTime.UtcNow:yyyyMMdd-HHmmss-fffffff}-{Guid.NewGuid():N}.log");
+                if (!ToolLogPaths.WriteFiles) return;
+                string name = $"unified-build-{DateTime.UtcNow:yyyyMMdd-HHmmss-fffffff}-{Guid.NewGuid():N}.log";
+                using var writer = ToolLogPaths.OpenNew("Execution", name, new UTF8Encoding(true));
+                if (writer == null) { output("[경고] 실패 로그 저장 위치 없음"); return; }
                 string[] tail; lock (gate) tail = recent.ToArray();
                 var header = new[] { $"{DateTimeOffset.Now:O} [START] dotnet", $"{DateTimeOffset.Now:O} [META] project={Path.GetFileName(path)};config={config};operation={operation}" };
                 var footer = new List<string>();
                 if (reason != null) footer.Add("[ERROR] " + IncidentAnalysisService.Redact(reason));
                 footer.Add($"{DateTimeOffset.Now:O} [END] exit={code ?? -1}, elapsed={watch.Elapsed}");
-                File.WriteAllLines(file, header.Concat(tail).Concat(footer), new UTF8Encoding(true));
-                output("[INFO] 실패 로그 저장: " + file);
+                foreach (string line in header.Concat(tail).Concat(footer)) writer.WriteLine(line);
+                writer.Flush();
+                output("[INFO] 실패 로그 저장: " + (writer.BaseStream as FileStream)?.Name);
             }
             catch (Exception ex) { output("[경고] 실패 로그 저장 실패: " + ex.Message); }
         }

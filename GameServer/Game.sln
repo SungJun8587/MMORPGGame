@@ -34,12 +34,24 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Redis", "..\Library\Co
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.PatchServer", "PatchServer\Game.PatchServer.csproj", "{9A617F45-39D3-4C62-8B1C-7629E06B0D44}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.EventLog", "..\Library\Core\EventLog\Core.EventLog.csproj", "{68472BA9-3C1B-4A46-86BC-D738069A2AAF}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.LogServer", "LogServer\Game.LogServer.csproj", "{CE587DC5-2290-49D1-933F-C58C0901C4B2}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
 		Release|Any CPU = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{CE587DC5-2290-49D1-933F-C58C0901C4B2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{CE587DC5-2290-49D1-933F-C58C0901C4B2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{CE587DC5-2290-49D1-933F-C58C0901C4B2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{CE587DC5-2290-49D1-933F-C58C0901C4B2}.Release|Any CPU.Build.0 = Release|Any CPU
+		{68472BA9-3C1B-4A46-86BC-D738069A2AAF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{68472BA9-3C1B-4A46-86BC-D738069A2AAF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{68472BA9-3C1B-4A46-86BC-D738069A2AAF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{68472BA9-3C1B-4A46-86BC-D738069A2AAF}.Release|Any CPU.Build.0 = Release|Any CPU
 		{9A617F45-39D3-4C62-8B1C-7629E06B0D44}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{9A617F45-39D3-4C62-8B1C-7629E06B0D44}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{9A617F45-39D3-4C62-8B1C-7629E06B0D44}.Release|Any CPU.ActiveCfg = Release|Any CPU

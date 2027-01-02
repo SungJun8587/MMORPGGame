@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import stat
 
-ROLES = ('AccountServer', 'GatewayServer', 'ZoneServer', 'PatchServer')
+ROLES = ('AccountServer', 'GatewayServer', 'ZoneServer', 'PatchServer', 'LogServer')
 RIDS = ('win-x64', 'linux-x64', 'linux-arm64')
 
 def verify(root, role, rid):

@@ -13,9 +13,7 @@ namespace Game.Tool;
 /// <summary>Read-only browser for GT19 execution logs; never modifies the log files.</summary>
 internal sealed class ExecutionLogDashboardDialog : Form
 {
-    private static string LogDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "MMORPGGame", "GameTool", "ExecutionLogs");
+    private static string LogDirectory => ToolLogPaths.Execution;
 
     private readonly DataGridView grid = new()
     {
@@ -103,9 +101,8 @@ internal sealed class ExecutionLogDashboardDialog : Form
         {
             var items = await Task.Run(() =>
             {
-                if (!Directory.Exists(LogDirectory)) return new List<LogEntry>();
                 var list = new List<LogEntry>();
-                foreach (var path in Directory.EnumerateFiles(LogDirectory, "*.log", SearchOption.TopDirectoryOnly)
+                foreach (var path in ToolLogPaths.ExecutionFiles()
                                               .OrderByDescending(File.GetLastWriteTimeUtc).Take(1000))
                 {
                     try
@@ -172,27 +169,32 @@ internal sealed class ExecutionLogDashboardDialog : Form
     }
 
 
+    private static bool ManagedExecution(string name) => System.Text.RegularExpressions.Regex.IsMatch(name,
+        @"\A(?:\d{8}_\d{6}_\d{7}_[a-f0-9]{8}|unified-build-\d{8}-\d{6}-\d{7}-[a-f0-9]{32})\.log\z");
+    private static bool Completed(string tail) => System.Text.RegularExpressions.Regex.IsMatch(
+        tail.TrimEnd().Split('\n').LastOrDefault() ?? "",
+        @"^\d{4}-\d{2}-\d{2}T\S+ \[END\] (?:exit=-?\d+|canceled|failed)");
+
     private async Task CleanupAsync()
     {
         int days = (int)retentionDays.Value;
         DateTime cutoff = DateTime.UtcNow.AddDays(-days);
-        List<(string Path, long Size)> candidates;
+        List<(string Path, long Size, DateTime Modified)> candidates;
         try
         {
             candidates = await Task.Run(() =>
             {
-                var result = new List<(string Path, long Size)>();
-                if (!Directory.Exists(LogDirectory)) return result;
-                foreach (var path in Directory.EnumerateFiles(LogDirectory, "*.log", SearchOption.TopDirectoryOnly))
+                var result = new List<(string Path, long Size, DateTime Modified)>();
+                foreach (var path in ToolLogPaths.ExecutionFiles())
                 {
                     try
                     {
                         var info = new FileInfo(path);
-                        if (info.LastWriteTimeUtc >= cutoff) continue;
+                        if (info.LastWriteTimeUtc >= cutoff || !ManagedExecution(info.Name) || (info.Attributes & FileAttributes.ReparsePoint) != 0) continue;
                         // Never remove a running or unfinished process log.
                         var tail = ReadTail(path, 8192);
-                        if (!tail.Contains("[END]", StringComparison.Ordinal)) continue;
-                        result.Add((path, info.Length));
+                        if (!Completed(tail)) continue;
+                        result.Add((path, info.Length, info.LastWriteTimeUtc));
                     }
                     catch (IOException) { }
                     catch (UnauthorizedAccessException) { }
@@ -212,9 +214,9 @@ internal sealed class ExecutionLogDashboardDialog : Form
             return;
         }
         var confirmation = MessageBox.Show(this,
-            $"{days}일 이전의 완료된 로그 {candidates.Count}개 ({bytes / 1048576.0:F1} MiB)를 삭제합니다.\n"
+            $"{days}일 이전의 완료된 로그 {candidates.Count}개 ({bytes / 1048576.0:F1} MiB)를 격리합니다. (영구 삭제하지 않음)\n"
             + "진행 중이거나 종료 기록이 없는 로그는 제외합니다. 계속할까요?",
-            "로그 삭제 확인", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            "로그 격리 확인", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
         if (confirmation != DialogResult.Yes) return;
         int deleted = 0, skipped = 0;
         await Task.Run(() =>
@@ -224,11 +226,19 @@ internal sealed class ExecutionLogDashboardDialog : Form
                 try
                 {
                     var info = new FileInfo(item.Path);
-                    if (!info.Exists || info.LastWriteTimeUtc >= cutoff || !ReadTail(item.Path, 8192).Contains("[END]", StringComparison.Ordinal))
+                    if (!info.Exists || info.LastWriteTimeUtc >= cutoff || info.LastWriteTimeUtc != item.Modified || info.Length != item.Size ||
+                        !ManagedExecution(info.Name) || (info.Attributes & FileAttributes.ReparsePoint) != 0 || !Completed(ReadTail(item.Path, 8192)))
                     { skipped++; continue; }
                     // Exclusive access prevents deleting a log still held by the writer.
-                    using (var exclusive = new FileStream(item.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
-                    File.Delete(item.Path);
+                    string folder = info.DirectoryName!;
+                    LogStorageService.CheckNoLinks(folder);
+                    if (new DriveInfo(Path.GetPathRoot(folder)!).DriveType != DriveType.Fixed) { skipped++; continue; }
+                    string target = Path.Combine(folder, "_LG09_Quarantine", Guid.NewGuid().ToString("N"));
+                    LogStorageService.CheckNoLinks(target);
+                    Directory.CreateDirectory(target);
+                    using (var exclusive = new FileStream(item.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                        if (exclusive.Length != item.Size || File.GetLastWriteTimeUtc(item.Path) != item.Modified) { skipped++; continue; }
+                    File.Move(item.Path, Path.Combine(target, info.Name));
                     deleted++;
                 }
                 catch (IOException) { skipped++; }
@@ -237,7 +247,7 @@ internal sealed class ExecutionLogDashboardDialog : Form
         });
         if (!IsDisposed)
         {
-            MessageBox.Show(this, $"삭제 {deleted}개, 건너뜀 {skipped}개");
+            MessageBox.Show(this, $"격리 {deleted}개, 건너뜀 {skipped}개");
             await RefreshAsync();
         }
     }

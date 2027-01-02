@@ -1,0 +1,6 @@
+FROM mcr.microsoft.com/dotnet/aspnet:8.0
+ARG SERVER
+WORKDIR /app
+COPY ${SERVER}Server/ ./
+RUN test -f Game.${SERVER}Server.dll && test -f Game.${SERVER}Server.runtimeconfig.json
+USER app

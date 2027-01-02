@@ -10,11 +10,12 @@ internal static class ErrorLog
     {
         try
         {
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameTool", "Logs");
-            Directory.CreateDirectory(dir);
-            string path = Path.Combine(dir, $"GameTool-{DateTime.UtcNow:yyyyMMdd-HHmmss-fffffff}-{Guid.NewGuid():N}.error.log");
-            File.WriteAllText(path, DateTimeOffset.Now.ToString("O") + Environment.NewLine + error, new UTF8Encoding(true));
-            return path;
+            if (!Game.Tool.ToolLogPaths.WriteFiles) return null;
+            string name = $"GameTool-{DateTime.UtcNow:yyyyMMdd-HHmmss-fffffff}-{Guid.NewGuid():N}.error.log";
+            using var writer = Game.Tool.ToolLogPaths.OpenNew("Error", name, new UTF8Encoding(true));
+            if (writer == null) return null;
+            writer.WriteLine(DateTimeOffset.Now.ToString("O") + Environment.NewLine + error);
+            return (writer.BaseStream as FileStream)?.Name;
         }
         catch { return null; }
     }

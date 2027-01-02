@@ -3,6 +3,7 @@
 // 장착한 판다 한 마리만 영웅 능력치(MaxHp/Defense)를 보정하고 경험치를 얻는다. 판다 공격력은 영웅 공격력에 더해지지 않고, 영웅이 싸우는 몬스터를 판다가 따로 때린다(피해 출처는 영웅).
 // 먹이: 먹이 표(PetFood)의 아이템이 지면에 생기면 DropSystem.Tracked 에 올라가고, PetRules.FeedIntervalMs 마다 그 목록만 훑는다.
 //   소유권 시간 중에는 처치자의 판다만(OwnerEatRange 안), 지난 뒤에는 EatRange 안의 가장 가까운 플레이어(무적 포함)의 판다가 먹는다. 영웅은 먹이를 줍지 못한다(줍기 요청은 NotFound 로 거부).
+using Core.EventLog;
 using System;
 using Game.Generated;
 using Game.ZoneCommon;
@@ -173,6 +174,7 @@ public sealed partial class BattleZone
         if (sc != SpendCheck.Ok)
             return sc == SpendCheck.PaidOnly ? PetOpResult.PaidOnly : sc == SpendCheck.NotEnough ? PetOpResult.NotEnough : PetOpResult.Unknown;
 
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.PetPurchase, tier, AuditAssets.Currency);
         SpendCurrency(player, t.PriceCurrencyId, t.Price);
         player.Pets.Add(tier);
         if (player.Pets.Equipped == 0)

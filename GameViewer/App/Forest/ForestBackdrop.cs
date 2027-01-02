@@ -2,7 +2,7 @@
 // ForestBackdrop.cs : 3D 숲 배경을 GDI+ 화면에 깔아 주는 창구.
 //   - 첫 호출 때 백그라운드 스레드에서 숲 재료를 만들고(1~2초), 끝나면 UI 스레드에서 GL 로 올린다.
 //     그동안은 Pending 을 돌려줘서 호출하는 쪽이 어두운 배경으로 버틴다.
-//   - GL 을 쓸 수 없으면(드라이버 3.3 미만, 원격 데스크톱 등) 원인을 ForestGL.log 에 남기고 Unavailable 을 돌려준다. 그러면 예전 2D 화면 그대로다.
+//   - GL 을 쓸 수 없으면(드라이버 3.3 미만, 원격 데스크톱 등) 원인을 configured runtime logs 에 남기고 Unavailable 을 돌려준다. 그러면 예전 2D 화면 그대로다.
 //   - 그리기는 최대 약 30fps 로 제한하고, 그 사이에는 마지막 프레임을 다시 찍는다.
 //   GL 은 UI 스레드에서만 쓴다(호출하는 쪽이 UI 스레드의 OnPaint 이다).
 //***************************************************************************
@@ -218,7 +218,7 @@ namespace GameViewer.App.Forest
 
         private static void Log(string text)
         {
-            try { File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ForestGL.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + text + "\r\n"); }
+            try { global::Core.Util.LogManager.Error("[ForestGL] {0}", text); }
             catch (Exception) { /* 로그를 못 남겨도 화면은 예전 방식으로 계속된다 */ }
         }
 

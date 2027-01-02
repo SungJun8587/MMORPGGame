@@ -2,6 +2,7 @@
 // 패키지는 캐릭터마다 한 번 산다. 보상은 재화/소모품이며 Level 이 0이면 구매 즉시, 아니면 영웅이 그 레벨 이상일 때 직접 받는다(받은 보상은 비트 마스크로 기록).
 // 규칙: 요청 -> 패키지/사망/소유/레벨/재화 검사 -> 보상 전체가 들어갈 가방 공간 검사(모자라면 아무것도 바꾸지 않는다) -> 재화 차감 -> 보상 지급 -> 기록 -> 결과/재화/가방 통지 -> 즉시 저장.
 // 재화, 가방, 패키지 기록은 같은 PlayerState 로 저장되므로 롤백되어도 함께 되돌아간다. 재화 보상이 보유 상한을 넘는 만큼은 버려진다(몬스터 보상과 같다).
+using Core.EventLog;
 using System;
 using System.Collections.Generic;
 using Core.Util;
@@ -136,6 +137,7 @@ public sealed partial class BattleZone
         if (!CanGrantRewards(player, now))
             return PackageResult.BagFull;
 
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.PackagePurchase, pkg.Id, AuditAssets.Currency | AuditAssets.Items);
         SpendCurrency(player, pkg.CurrencyId, pkg.Price);
         SendCurrency(player, pkg.CurrencyId, 0);
         player.Packages.Add(new PackageRecord(pkg.Id, 0));
@@ -177,6 +179,7 @@ public sealed partial class BattleZone
 
         if (!CanGrantRewards(player, todo))
             return PackageResult.BagFull;
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.PackageClaim, pkg.Id, AuditAssets.Currency | AuditAssets.Items);
         granted = GrantRewards(player, pkg, todo);
         player.SaveDirty = true;
         return PackageResult.Ok;

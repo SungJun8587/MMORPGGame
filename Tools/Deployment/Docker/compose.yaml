@@ -1,0 +1,29 @@
+services:
+  log-global:
+    image: mcr.microsoft.com/dotnet/aspnet:8.0
+    profiles: [checks]
+    working_dir: /app
+    command: [dotnet, Game.LogServer.dll, --config, /config/LogServer.Global.json, --check]
+    environment:
+      MMORPG_LOGDB_GLOBAL_CONNECTION: ${MMORPG_LOGDB_GLOBAL_CONNECTION:-}
+    volumes:
+      - ${LOGSERVER_PUBLISH_DIR:?Set LOGSERVER_PUBLISH_DIR}:/app:ro
+      - ${DOCKER_CONFIG_DIR:?Set DOCKER_CONFIG_DIR}:/config:ro
+      - ${AUDIT_LOG_DIR:?Set AUDIT_LOG_DIR}:/audit:ro
+    init: true
+    restart: 'no'
+    stop_grace_period: 45s
+  log-group01:
+    image: mcr.microsoft.com/dotnet/aspnet:8.0
+    profiles: [checks]
+    working_dir: /app
+    command: [dotnet, Game.LogServer.dll, --config, /config/LogServer.Group01.json, --check]
+    environment:
+      MMORPG_LOGDB_GROUP01_CONNECTION: ${MMORPG_LOGDB_GROUP01_CONNECTION:-}
+    volumes:
+      - ${LOGSERVER_PUBLISH_DIR:?Set LOGSERVER_PUBLISH_DIR}:/app:ro
+      - ${DOCKER_CONFIG_DIR:?Set DOCKER_CONFIG_DIR}:/config:ro
+      - ${AUDIT_LOG_DIR:?Set AUDIT_LOG_DIR}:/audit:ro
+    init: true
+    restart: 'no'
+    stop_grace_period: 45s

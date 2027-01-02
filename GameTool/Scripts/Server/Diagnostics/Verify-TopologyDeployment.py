@@ -10,7 +10,7 @@ def inspect(config, binary, tcp=False):
     def check(name, ok, detail=''):
         checks.append(dict(check=name, ok=bool(ok), detail=detail))
     active=[]; ports=set(); ids=set(); scopes=set()
-    refs=[('MySql',t['Global']['AccountDB']),('Redis',t['Global']['Redis'])]
+    refs=[('MySql',t['Global']['GlobalDB']),('Redis',t['Global']['Redis'])]
     for g in t['Groups']:
         refs.extend([('MySql',g['GameDB']),('Redis',g['Redis'])])
         for c in g['Channels']:

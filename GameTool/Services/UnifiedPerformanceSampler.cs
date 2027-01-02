@@ -26,7 +26,7 @@ internal sealed class UnifiedPerformanceSampler
         ("Game.ZoneServer", "ZoneServer", "GameServer"), ("Game.PatchServer", "PatchServer", "GameServer"),
         ("GameViewer.App", "GameViewer", "GameViewer"), ("GameTool", "GameTool", "GameTool")
     };
-    private static readonly Regex FrameName = new(@"^frame-(?<stamp>\d{8}-\d{6}-\d{3})-(?<pid>\d+)\.log$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex FrameName = new(@"^frame-(?<stamp>\d{8}-\d{6}-\d{3})-(?<pid>\d+)(?:_\d{4,})?\.log$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     internal UnifiedPerformanceSampler(string repositoryRoot) { root = Path.GetFullPath(repositoryRoot); }
     private static T? TryValue<T>(Func<T> read) where T : struct { try { return read(); } catch { return null; } }
 
@@ -92,18 +92,16 @@ internal sealed class UnifiedPerformanceSampler
 
     private static FrameSample Empty(int pid, string status, string path = "", DateTime? write = null) =>
         new(pid, path, write, status, null, null, null, null, null, null, null);
-    private static FrameSample[] ReadFrames(ProcessSample[] viewers, CancellationToken token, List<string> notes)
+    private FrameSample[] ReadFrames(ProcessSample[] viewers, CancellationToken token, List<string> notes)
     {
-        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameViewer", "Logs");
         if (viewers.Length == 0) return Array.Empty<FrameSample>();
-        if (!Directory.Exists(dir)) return viewers.Select(v => Empty(v.Pid, "프레임 로그 폴더 없음")).ToArray();
         var result = new List<FrameSample>();
         try
         {
             var ids = viewers.Select(v => v.Pid).ToHashSet();
             var files = new List<(string Path, int Pid, DateTime Stamp, DateTime Write)>();
             int count = 0;
-            foreach (string file in Directory.EnumerateFiles(dir, "frame-*.log"))
+            foreach (string file in UnifiedLogPaths.FrameFiles(root))
             {
                 token.ThrowIfCancellationRequested();
                 if (++count > 4096) { notes.Add("프레임 로그 탐색 한도(4096개): 결과 일부 누락 가능"); break; }

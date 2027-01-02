@@ -3,6 +3,7 @@
 // 규칙: 사건 훅은 진행을 세고 표시만 한다(QuestDirty) -> 존 틱의 QuestUpdate 가 상태 목표 동기화, 위치 판정, 자동 시작/완료, 알림을 한 곳에서 처리한다.
 //       받기/완료는 요청 -> 사망/NPC/거리/선행/레벨 검사 -> 보상이 들어갈 자리 검사(가방이 차면 우편으로, 우편함도 차면 아무것도 바꾸지 않는다) -> 완료 기록 -> 보상 지급 -> 알림 -> 즉시 저장.
 // 퀘스트 표가 비어 있는 서버는 저장된 퀘스트 기록을 건드리지 않고 그대로 들고 있다가 다시 저장한다(설정 실수로 표가 잠깐 빠져도 진행이 지워지지 않게).
+using Core.EventLog;
 using System;
 using System.Collections.Generic;
 using Core.Util;
@@ -480,6 +481,7 @@ public sealed partial class BattleZone
         if (done != QuestBook.Result.Ok)
             return (QuestResult)(byte)done;
 
+        using var gameplayAudit = BeginGameplayAudit(p, GameplayActionReason.QuestReward, q.Id, AuditAssets.All);
         // 여기부터는 실패하지 않는다.
         bool equipChanged = false, accChanged = false;
         Dictionary<uint, uint> gained = new Dictionary<uint, uint>();

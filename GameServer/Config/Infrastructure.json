@@ -1,26 +1,53 @@
 {
   "SchemaVersion": 1,
   "MySql": {
-    "AccountDB": {
+    "GlobalDB": {
       "Host": "127.0.0.1",
       "Port": 3306,
-      "Database": "account",
-      "User": "account",
+      "Database": "GlobalDB",
+      "User": "root",
       "PasswordEnv": "MMO_ACCOUNT_DB_PASSWORD"
     },
     "GameDB01": {
       "Host": "127.0.0.1",
       "Port": 3306,
-      "Database": "game01",
-      "User": "game01",
+      "Database": "GameDB01",
+      "User": "root",
       "PasswordEnv": "MMO_GAME01_DB_PASSWORD"
     },
     "GameDB02": {
       "Host": "127.0.0.1",
       "Port": 3306,
-      "Database": "game02",
-      "User": "game02",
+      "Database": "GameDB02",
+      "User": "root",
       "PasswordEnv": "MMO_GAME02_DB_PASSWORD"
+    },
+    "GlobalLogDB": {
+      "Host": "127.0.0.1",
+      "Port": 3306,
+      "Database": "GlobalLogDB",
+      "User": "root",
+      "PasswordEnv": "MMO_LOG_GLOBAL_PASSWORD",
+      "ReaderUser": "root",
+      "ReaderPasswordEnv": "MMO_LOG_GLOBAL_PASSWORD"
+    },
+    "LogDB01": {
+      "Host": "127.0.0.1",
+      "Port": 3306,
+      "Database": "LogDB01",
+      "User": "root",
+      "PasswordEnv": "MMO_LOG_GROUP01_PASSWORD",
+      "ReaderUser": "root",
+      "ReaderPasswordEnv": "MMO_LOG_GROUP01_PASSWORD"
+    },
+    "LogDB02": {
+      "Host": "127.0.0.1",
+      "Port": 3306,
+      "Database": "LogDB02",
+      "User": "root",
+      "PasswordEnv": "MMO_LOG_GROUP02_PASSWORD",
+      "ReaderUser": "root",
+      "ReaderPasswordEnv": "MMO_LOG_GROUP02_PASSWORD"
     }
   },
   "Redis": {

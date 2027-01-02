@@ -3,6 +3,7 @@
 // 획득 효과(경험치/공적치)는 몬스터 처치 보상에만 곱해지고 전투력에는 들어가지 않는다(OnEntityDied, GrantMerit).
 // 이 파일은 장신구 데이터, 처치 보상(드롭), 플레이어의 장착 요청(전투 중에는 바꿀 수 없다)과 저장한 장신구의 복원을 둔다.
 // 낀 종류/단계와 갖고 있는 단계는 PlayerState 로 저장되며 players 표의 acc_worn/acc_owned 열에 들어간다.
+using Core.EventLog;
 using System;
 using System.Collections.Generic;
 using Game.ZoneCommon;
@@ -77,6 +78,7 @@ public sealed partial class BattleZone
     {
         if (!Accessories.Enabled || player.IsLeaving)
             return;
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.MonsterReward, slain.Template.Id, AuditAssets.Equipment);
         IReadOnlyList<AccessoryDropRow>? rows = AccessoryDrops.Find(slain.Template.Id);
         Span<byte> gainKind = stackalloc byte[AccessoryDropRow.MaxPerKill];
         Span<byte> gainTier = stackalloc byte[AccessoryDropRow.MaxPerKill];
@@ -97,6 +99,7 @@ public sealed partial class BattleZone
         SendAccessory(player);
         for (int i = 0; i < gained; ++i)
             SendPacket(player, new ZcAccessoryGainNotify { Kind = gainKind[i], Tier = gainTier[i] });
+        gameplayAudit?.Dispose();
         SaveNow(player);
     }
 
@@ -125,6 +128,7 @@ public sealed partial class BattleZone
         if (InCombat(player))
             return AccessoryWearResult.InCombat;
 
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.AccessoryWear, kind, AuditAssets.Equipment);
         player.AccKind = (byte)kind;
         player.AccTier = (byte)tier;
         player.SaveDirty = true;

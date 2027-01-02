@@ -1,6 +1,7 @@
 ﻿// BattleZone.Bag.cs : 가방 확장. 재화(GameConsts.BagExpandCurrencyId)를 내고 가방을 한 단계(BagExpandSlots 칸) 늘린다.
 // 규칙: 요청 -> 사망/단계 한도/재화 검사 -> 재화 차감 -> 단계 올림(칸 수 반영) -> 저장 -> 결과/재화/가방 통지. 비용은 BagRules.CostToNext(n 번째 확장 = 기본 비용 x n)다.
 // 단계는 PlayerState.BagStep 으로 캐릭터와 함께 저장되므로 재접속/존 이동 뒤에도 유지된다. 한 번 늘린 칸은 줄지 않는다.
+using Core.EventLog;
 using System;
 using Game.Generated;
 using Game.ZoneCommon;
@@ -49,6 +50,7 @@ public sealed partial class BattleZone
         if (sc != SpendCheck.Ok)
             return BagExpandResult.Unknown;
 
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.BagExpand, (ulong)step, AuditAssets.Currency);
         SpendCurrency(player, GameConsts.BagExpandCurrencyId, cost);
         player.SetBagStep(step + 1);
         return BagExpandResult.Ok;

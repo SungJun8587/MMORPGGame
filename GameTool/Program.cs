@@ -25,7 +25,13 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        try { return Run(args); }
+        try
+        {
+            var settings = Game.Tool.ToolLogPaths.Settings;
+            Core.Util.LogManager.Instance.Create(settings, AppContext.BaseDirectory, "Runtime", $"Run-{DateTime.UtcNow:yyyyMMdd-HHmmss-fffffff}-{Environment.ProcessId}");
+            Core.Util.LogManager.Info("GameTool started.");
+            return Run(args);
+        }
         catch (Exception ex)
         {
             string? log = ErrorLog.Write(ex);
@@ -35,6 +41,7 @@ public static class Program
                 try { System.Windows.Forms.MessageBox.Show(ex.Message + (log == null ? "" : "\n" + log), "GameTool error"); } catch { }
             return 1;
         }
+        finally { Core.Util.LogManager.Instance.Shutdown(); }
     }
 
     private static int Run(string[] args)

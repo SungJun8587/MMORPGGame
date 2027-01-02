@@ -40,6 +40,12 @@ internal static class UnifiedSettingsService
                     entries.Add(new("서버", Path.GetRelativePath(root, file), "syntax", false));
         }
         catch { /* independent groups remain available */ }
+        foreach (string profile in new[] { "Local", "Docker", "Production" })
+        {
+            string relative = "GameServer/Config/Environments/" + profile + ".json";
+            if (File.Exists(Path.Combine(root, relative)))
+                entries.Add(new("서버 환경", relative, "environment-" + profile, true));
+        }
         return entries.ToArray();
     }
 
@@ -125,13 +131,30 @@ internal static class UnifiedSettingsService
             }
         }
         else if (entry.Kind == "redis") ServerHeartbeatProbe.ParseOptions(text);
+        else if (entry.Kind.StartsWith("environment-", StringComparison.Ordinal))
+        {
+            using var doc = JsonDocument.Parse(text);
+            var profile = doc.RootElement;
+            if (profile.EnumerateObject().Count() != 4 || profile.GetProperty("SchemaVersion").GetInt32() != 1 ||
+                profile.GetProperty("RecoveryRoot").GetString() != "Runtime/ScopedRecovery")
+                throw new InvalidDataException("환경 설정 스키마 또는 복구 경로 오류");
+            foreach (string key in new[] { "MySqlEndpoint", "RedisEndpoint" })
+            {
+                var endpoint = profile.GetProperty(key);
+                if (entry.Kind == "environment-Production" && endpoint.ValueKind == JsonValueKind.Null) continue;
+                if (endpoint.ValueKind != JsonValueKind.Object || endpoint.EnumerateObject().Count() != 2 ||
+                    string.IsNullOrWhiteSpace(endpoint.GetProperty("Host").GetString()) ||
+                    endpoint.GetProperty("Port").GetInt32() is < 1 or > 65535)
+                    throw new InvalidDataException("환경 접속 주소 오류: " + key);
+            }
+        }
         else if (entry.Kind != "syntax") ClientSettingsStore.Validate(entry.Kind, obj);
     }
 
     internal static string BackupFolder(string root, Entry entry)
     {
         string path = PathFor(root, entry);
-        if (entry.Kind != "health" && entry.Kind != "redis" && entry.Kind != "syntax")
+        if (entry.Kind != "health" && entry.Kind != "redis" && entry.Kind != "syntax" && !entry.Kind.StartsWith("environment-", StringComparison.Ordinal))
             return ClientSettingsStore.BackupFolder(Path.GetDirectoryName(path)!, Path.GetFileName(path));
         return Path.Combine(DevelopmentWorkspaceService.StateDirectory(root, "UnifiedSettingsBackups"), entry.Kind);
     }

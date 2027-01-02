@@ -1,0 +1,12 @@
+{
+  "SchemaVersion": 1,
+  "MySqlEndpoint": {
+    "Host": "host.docker.internal",
+    "Port": 3306
+  },
+  "RedisEndpoint": {
+    "Host": "host.docker.internal",
+    "Port": 16379
+  },
+  "RecoveryRoot": "Runtime/ScopedRecovery"
+}

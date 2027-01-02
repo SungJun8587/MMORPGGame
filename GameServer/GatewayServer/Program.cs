@@ -11,12 +11,14 @@ public static class Program
     {
         if (!TopologyRuntime.TryPrepare("GatewayServer", ref argv, out bool preview)) return -1;
         if (preview) return 0;
-        return ServerMain.Run<GatewayOptions>(
+        if (!ServerLogging.TryInitialize("GatewayServer", out _)) return -1;
+        try { return ServerMain.Run<GatewayOptions>(
             argv,
             System.IO.Path.Combine("Config", "gatewayserver_config.json"),
             () => new GatewayServerConfig(),
             ReadArgs,
-            Start, readyRole: "gateway");
+            Start, readyRole: "gateway"); }
+        finally { ServerEventLogging.Stop(); }
     }
 
     private static bool ReadArgs(MainArgs args, GatewayOptions o)
@@ -39,11 +41,13 @@ public static class Program
     private static IServerHost? Start(GatewayOptions o)
     {
         o.GameDataDir = GameDataPath.Resolve(o.GameDataDir);
+        ServerEventLogging.Start("GatewayServer");
         GatewayServerMain server = new GatewayServerMain();
         if (!server.Start(o))
         {
             LogManager.Error("GatewayServerMain.Start failed.");
-            server.Dispose();
+            try { server.Dispose(); }
+            catch (Exception ex) { LogManager.Error("[StartupCleanup] failed: {0}; inspect persistence and recovery before restart.", ex.GetType().Name); }
             return null;
         }
         server.StartTtlHeartbeat(TopologyRuntime.Instance ?? "01");

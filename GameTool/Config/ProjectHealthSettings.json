@@ -1,4 +1,4 @@
-{
+﻿{
   "SchemaVersion": 1,
   "BuildSettings": {
     "DefaultConfiguration": "Release",
@@ -149,6 +149,23 @@
       "DefaultSelected": true,
       "ParentId": "GameServer",
       "PreferredTarget": "Game.ZoneServer.csproj"
+    },
+    {
+      "Id": "LogServer",
+      "Name": "LogServer",
+      "Enabled": true,
+      "Path": "GameServer/LogServer",
+      "Recursive": true,
+      "AutoDiscover": true,
+      "ExplicitTargets": [
+        "Game.LogServer.csproj"
+      ],
+      "PublishProject": "Game.LogServer.csproj",
+      "DisplayOrder": 80,
+      "BuildOrder": 80,
+      "DefaultSelected": true,
+      "ParentId": "GameServer",
+      "PreferredTarget": "Game.LogServer.csproj"
     }
   ],
   "Groups": [
@@ -237,6 +254,14 @@
           "Type": "Directory",
           "Path": ".",
           "BuildTargetId": "ZoneServer"
+        },
+        {
+          "Name": "LogServer",
+          "Enabled": true,
+          "Root": "Repository",
+          "Type": "Directory",
+          "Path": ".",
+          "BuildTargetId": "LogServer"
         }
       ]
     },

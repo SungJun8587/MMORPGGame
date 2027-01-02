@@ -301,19 +301,14 @@ namespace GameViewer.App.Render
             return true;
         }
 
-        /// <summary>계정 화면의 배경과 제목. 로그인/가입에서는 별도의 2D 일러스트를 사용한다.</summary>
-        public void DrawAccountBackdrop(IGfx g, int w, int h, bool showForest = true)
+        /// <summary>로그인/가입/캐릭터 선택 및 생성 화면의 공통 2D 배경과 제목.</summary>
+        public void DrawAccountBackdrop(IGfx g, int w, int h)
         {
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            if (showForest)
-                Background(g, w, h, 90);
-            else
-            {
-                // 로그인 전용 2D 이미지. 파일이 없거나 손상된 경우에도 로그인은 계속할 수 있다.
-                _forestDrawn = false;
-                if (!DrawLoginBackground(g, w, h)) g.Clear(Color.FromArgb(12, 20, 18));
-            }
+            // 기존 로그인 이미지를 재사용한다. 이미지 오류 시에도 계정 UI는 유지한다.
+            _forestDrawn = false;
+            if (!DrawLoginBackground(g, w, h)) g.Clear(Color.FromArgb(12, 20, 18));
             long now = Environment.TickCount64;
             LoadingShade(g, w, h);
             LoadingMotes(g, w, h, now);
@@ -338,7 +333,7 @@ namespace GameViewer.App.Render
         {
             string st = ForestBackdrop.Status;
             if (!ForestBackdrop.Enabled || ForestBackdrop.IsReady || st == null || !st.StartsWith("사용 안 함", StringComparison.Ordinal)) return;
-            g.DrawString("3D 숲 " + st + " (ForestGL.log)", _res.Small, _res.Brush(Color.FromArgb(220, 255, 190, 150)), 10, h - 22);
+            g.DrawString("3D 숲 " + st + " (runtime log)", _res.Small, _res.Brush(Color.FromArgb(220, 255, 190, 150)), 10, h - 22);
         }
 
         private StringFormat _titleFmt;

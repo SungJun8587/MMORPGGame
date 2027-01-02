@@ -2,6 +2,7 @@
 // 우편은 PlayerState 의 한 구역(Mails)으로 재화/가방과 함께 저장된다. 받기는 "가방 공간 검사 -> 지급 -> 받은 때 기록 -> 즉시 저장" 순서라 아이템과 우편 기록이 같이 저장된다.
 // 단품 우편은 가방에 아이템을 넣고(보상 번호에 CurrencyFlag 가 있으면 재화를 지갑에 더한다), 패키지 우편은 그 패키지를 구매한 것과 같이 얻는다(구매 즉시 보상은 바로 받고 레벨 보상은 상점에서 받는다). 이미 가진 패키지는 건너뛴다.
 // 기한이 지난 우편은 우편함을 읽거나 바꿀 때 지운다. 보내기는 AdminEnabled 가 켜져 있을 때만 하고, 받는 캐릭터는 이 존에 접속해 있어야 한다.
+using Core.EventLog;
 using System;
 using System.Collections.Generic;
 using Core.Util;
@@ -162,6 +163,7 @@ public sealed partial class BattleZone
         if (m.IsExpired(now))
             return MailResult.Expired;
 
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.MailClaim, m.MailId, AuditAssets.Currency | AuditAssets.Items);
         if (m.Kind == MailKind.Item)
         {
             // 보상은 아이템과 재화(번호에 CurrencyFlag)가 섞여 있다. 가방 공간을 먼저 보고(재화는 가방을 쓰지 않는다) 전부 주거나 아무것도 주지 않는다.

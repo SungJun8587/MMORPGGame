@@ -5,7 +5,7 @@
 //   - 모델은 첫 요청 때 백그라운드 스레드에서 읽고(glTF 파싱), 끝나면 UI 스레드에서 GL 로 올린다. 그동안과 GL 을 쓸 수 없을 때는 null 을 돌려줘서 기존 이미지 시트로 그려진다.
 //   - 개체마다 애니메이션 상태/방향(부드럽게 돌아봄)/마지막 그림을 쥔다. 33ms 마다 다시 그리고 그 사이는 마지막 그림을 쓴다. 한 프레임에 그리는 수는 제한한다.
 //   - 칸 크기는 화면에 찍히는 크기에 맞춰 정해져(16 단위, 64..512) 늘려 찍어 흐려지지 않는다.
-//   GL 은 UI 스레드에서만 쓴다. 실패하면 원인을 ForestGL.log 에 남기고 이후는 계속 null(기존 그림)이다.
+//   GL 은 UI 스레드에서만 쓴다. 실패하면 원인을 configured runtime logs 에 남기고 이후는 계속 null(기존 그림)이다.
 //***************************************************************************
 using System;
 using System.Collections.Generic;
@@ -1007,7 +1007,7 @@ namespace GameViewer.App.Forest
 
         private static void Log(string text)
         {
-            try { File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ForestGL.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + text + "\r\n"); }
+            try { global::Core.Util.LogManager.Error("[ForestGL] {0}", text); }
             catch (Exception) { /* 로그를 못 남겨도 기존 그림으로 계속된다 */ }
         }
     }

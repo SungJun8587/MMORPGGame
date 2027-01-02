@@ -9,8 +9,8 @@ if (!(Test-Path -LiteralPath $project -PathType Leaf)) { throw 'SplitStoreSmoke 
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if ($Check) {
     # Run in a child process because the shared bridge uses exit.
-    $bridge = Join-Path $PSScriptRoot 'Validate-Database.ps1'
-    $cli = @('-NoProfile','-ExecutionPolicy','Bypass','-File',$bridge)
+    $bridge = Join-Path $PSScriptRoot 'Invoke-DatabaseManager.ps1'
+    $cli = @('-NoProfile','-ExecutionPolicy','Bypass','-File',$bridge,'-Mode','Validate','-Scope','Data')
     if ($ConfigDir) { $cli += @('-ConfigDir',$ConfigDir) }
     & powershell.exe @cli
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

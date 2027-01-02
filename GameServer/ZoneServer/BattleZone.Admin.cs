@@ -2,6 +2,7 @@
 // 모든 치트는 이 파일에만 둔다. 클라이언트 관리 창이 ZcAdminReq 를 보내고, 존의 AdminEnabled(설정 AdminCommands, 기본 꺼짐)가 켜져 있을 때만 처리한다.
 // 꺼져 있으면 아무것도 바꾸지 않고 Disabled 로 답한다. 결과(ZcAdminRes)는 요청자에게만 가며, 바뀐 값은 해당 통지(재화/가방/경험치/판다 등)를 다시 보내고 즉시 저장한다.
 // 값: Set 이면 지정, 아니면 더하기(음수 가능). 재화/아이템은 0 미만이 되지 않고 상한(재화 MaxAmount, 아이템 MaxItemStack)에서 멈춘다. 저장은 성공한 명령마다 한 번. 존 스레드에서만 부른다.
+using Core.EventLog;
 using System;
 using Core.Util;
 using Game.Generated;
@@ -69,6 +70,7 @@ public sealed partial class BattleZone
         if (!player.Wallet.ContainsKey(id) && player.Wallet.Count >= PlayerState.MaxCurrencies)
             return AdminResult.Full;
         long next = AdminTarget(have, set, v, _currencies.MaxOf(id));
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.AdminCurrency, id, AuditAssets.Currency);
         player.Wallet[id] = (uint)next;
         player.SaveDirty = true;
         SendCurrency(player, id, next > have ? (uint)(next - have) : 0u);
@@ -83,6 +85,7 @@ public sealed partial class BattleZone
             return AdminResult.BadArg;
         uint have = player.Inventory.GetCount(id);
         long next = AdminTarget(have, set, v, GameConsts.MaxItemStack);
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.AdminItem, id, AuditAssets.Items);
         if (next > have && !player.Inventory.TryAdd(id, (uint)(next - have), out _))
             return AdminResult.Full;
         if (next < have)

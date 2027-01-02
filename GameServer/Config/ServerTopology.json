@@ -1,14 +1,15 @@
 {
   "SchemaVersion": 1,
   "Global": {
-    "AccountDB": "AccountDB",
+    "GlobalDB": "GlobalDB",
     "Redis": "GlobalRedis",
     "AccountServer": {
       "Endpoint": "https://localhost:7443"
     },
     "PatchServer": {
       "Endpoint": "http://127.0.0.1:5080"
-    }
+    },
+    "LogDB": "GlobalLogDB"
   },
   "Groups": [
     {
@@ -60,7 +61,8 @@
             }
           ]
         }
-      ]
+      ],
+      "LogDB": "LogDB01"
     },
     {
       "GroupId": 2,
@@ -90,7 +92,8 @@
             }
           ]
         }
-      ]
+      ],
+      "LogDB": "LogDB02"
     }
   ]
 }

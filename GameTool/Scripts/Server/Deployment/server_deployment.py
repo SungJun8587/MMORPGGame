@@ -15,8 +15,8 @@ import manage_asset_manifest as A
 import manage_game_data_manifest as D
 from create_patch_release import digest
 from server_config_bundle import load, require
-V = runpy.run_path(str(_scripts / 'Deployment' / 'Patch' / 'Verify-ServerPackage.py'))
-ROLES = V['ROLES']
+V = runpy.run_path(str(_scripts / 'Client' / 'Deployment' / 'Patch' / 'Verify-ServerPackage.py'))
+ROLES = tuple(role for role in V['ROLES'] if role != 'LogServer')
 
 def inventory(root):
     B.no_links(root)
@@ -66,6 +66,8 @@ def assemble(binary, data, store, output, key, rid):
     versions=B.verify(data); release_id=load(data/'PatchServer/appsettings.json')['Patch']['Release']
     m=release(store,release_id,key,versions['ExpectedClientVersion'])
     for role in ROLES: V['verify'](binary/role,role,rid)
+    include_log = (binary/'LogServer').exists()
+    if include_log: V['verify'](binary/'LogServer','LogServer',rid)
     output.mkdir(mode=0o700)
     try:
         for role in ROLES:
@@ -74,6 +76,7 @@ def assemble(binary, data, store, output, key, rid):
                 if p.is_file():
                     target=output/role/p.relative_to(data/role); target.parent.mkdir(parents=True,exist_ok=True)
                     require(not target.exists(),'Config collision'); shutil.copy2(p,target)
+        if include_log: shutil.copytree(binary/'LogServer',output/'LogServer')
         # Only selected signed release and referenced blobs; no private keys or unrelated releases.
         dest=output/'PatchStore'; (dest/'blobs').mkdir(parents=True)
         folder=dest/'releases'/release_id; folder.mkdir(parents=True)

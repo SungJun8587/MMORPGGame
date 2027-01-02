@@ -1,0 +1,11 @@
+{
+  "Logging": {
+    "Enabled": true,
+    "FileEnabled": true,
+    "ConsoleEnabled": false,
+    "Directory": "%LOCALAPPDATA%/MMORPGGame/GameTool/Logs",
+    "MinimumLevel": "Info",
+    "AutoCleanup": false,
+    "MaxFileSizeMB": 100
+  }
+}

@@ -14,13 +14,15 @@ public static class Program
         if (argv.Length != 0 && argv[0] == "multi-gateway-probe") return MultiGatewayProbe.Run(argv);
         if (!TopologyRuntime.TryPrepare("ZoneServer", ref argv, out bool preview)) return -1;
         if (preview) return 0;
-        return ServerMain.Run<ZoneServerOptions>(
+        if (!ServerLogging.TryInitialize("ZoneServer", out _)) return -1;
+        try { return ServerMain.Run<ZoneServerOptions>(
         argv,
         System.IO.Path.Combine("Config", "zoneserver_config.json"),
         () => new ZoneServerConfig(),
         ReadArgs,
         Start,
-        PollAbort, host => ((ZoneServerMain)host).IsRegistered, readyRole: "zone");
+        PollAbort, host => ((ZoneServerMain)host).IsRegistered, readyRole: "zone"); }
+        finally { ServerEventLogging.Stop(); }
     }
 
     private static bool ReadArgs(MainArgs args, ZoneServerOptions o)
@@ -57,6 +59,7 @@ public static class Program
     private static IServerHost? Start(ZoneServerOptions o)
     {
         o.GameDataDir = GameDataPath.Resolve(o.GameDataDir);
+        ServerEventLogging.Start("ZoneServer", o.ZoneId);
         ZoneServerMain server = new ZoneServerMain();
         if (!server.Start(o))
         {

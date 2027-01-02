@@ -190,11 +190,10 @@ namespace GameViewer.App
             _perfAsyncCopy = Forest.MonsterGl.AsyncCopyMilliseconds;
         }
         private double _perfModelTrimMs;
-        private static readonly bool PerfLog = GameViewer.Core.Config.EngineConfig.Current.Diagnostics.EnablePerformanceLog;
+        private static readonly bool PerfLog = GameViewer.Core.Config.EngineConfig.Current.Diagnostics.EnablePerformanceLog && GameViewer.Core.Config.ViewerLoggingSettings.Current.WriteFrames;
         private static readonly string PerformanceLogName = "frame-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + "-" + Environment.ProcessId + ".log";
         private static readonly Lazy<FrameLogWriter> PerformanceWriter = new(() =>
-            new FrameLogWriter(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "GameViewer", "Logs", PerformanceLogName)));
+            new FrameLogWriter(System.IO.Path.Combine(GameViewer.Core.Config.ViewerLoggingSettings.Current.FrameDirectory, PerformanceLogName), GameViewer.Core.Config.ViewerLoggingSettings.Current));
         private static bool _performanceLogWriteFailed;
         internal static void WritePerformanceLog(string message)
         {
@@ -704,10 +703,8 @@ namespace GameViewer.App
         /// <summary>시작 화면 배경 + (로그인/캐릭터 선택 | 접속/입장 진행 안내).</summary>
         private void DrawAccountFrame(IGfx g)
         {
-            // 로그인/회원가입/접속 중에는 숲을 렌더링하지 않는다.
-            // 인증 후 캐릭터 선택/생성 화면의 기존 3D 배경은 유지한다.
-            bool showForest = _session.State == SessionState.CharSelect;
-            _start.DrawAccountBackdrop(g, _view.Width, _view.Height, showForest);
+            // 로그인/회원가입/캐릭터 선택 및 생성 화면은 동일한 2D 배경을 사용한다.
+            _start.DrawAccountBackdrop(g, _view.Width, _view.Height);
             if (_session.AccountUi) _acct.Draw(g, _session, _data, _view.Width, _view.Height, Now);
             else _renderer.DrawConnectionOverlay(g, _session, _view, Now);
         }
@@ -1276,7 +1273,7 @@ namespace GameViewer.App
                 _preparedMap = null; _groundShown = false; _readyFrameCount = 0; _resourceWaitExpired = false;
                 _worldLoadProgress = 0f; _worldLoadProgressAt = 0; _worldLoadCompleteShown = false; _gpuRevealDeadline = 0; _gpuReadyStreak = 0; _groundRevealAt = 0;
                 try { using (GdiGfx g = GdiGfx.FromImage(_frame)) { if (_phase != Phase.Playing) DrawStart(g); else DrawAccountFrame(g); } }
-                catch (Exception ex) { if (!_paintFailed) { _paintFailed = true; RenderDiagnostic("Start/account paint failed", ex); Console.Error.WriteLine(ex); } e.Graphics.Clear(Color.Black); e.Graphics.DrawString("Start render failed. See GameViewer/Logs/render-diagnostic.log", SystemFonts.DefaultFont, Brushes.White, 12, 12); return; }
+                catch (Exception ex) { if (!_paintFailed) { _paintFailed = true; RenderDiagnostic("Start/account paint failed", ex); Console.Error.WriteLine(ex); } e.Graphics.Clear(Color.Black); e.Graphics.DrawString("Start render failed. See configured runtime logs", SystemFonts.DefaultFont, Brushes.White, 12, 12); return; }
                 _view.Cam3D = null;
                 if (PresentGl(false)) ++_diagnosticGl;
                 else { e.Graphics.DrawImageUnscaled(_frame, 0, 0); ++_diagnosticGdi; }
@@ -1464,10 +1461,7 @@ namespace GameViewer.App
             if (ex == null) return;
             try
             {
-                string dir = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "GameViewer", "Logs");
-                System.IO.Directory.CreateDirectory(dir);
-                System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "render-diagnostic.log"),
-                    DateTime.Now.ToString("O") + " " + stage + (ex == null ? "" : " " + ex.ToString()) + System.Environment.NewLine);
+                global::Core.Util.LogManager.Error("[Render] {0}: {1}", stage, ex);
             }
             catch { }
         }

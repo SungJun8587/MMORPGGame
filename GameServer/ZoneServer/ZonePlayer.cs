@@ -20,6 +20,7 @@ public sealed class ZonePlayer : ZoneEntity
     internal ulong OwnershipEpoch { get; set; }
     internal System.Guid TransferId { get; set; }
     internal ulong SaveRevision { get; set; }
+    internal ZoneSaveReasonTracker? SaveReasonTracker;
 
     public ZonePlayer(ulong charId, ulong clientSessionId, BattleZone zone, uint heroId)
         : base(charId, EntityType.Player)

@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <ItemGroup><Compile Include="../../GameServer/LogServer/LogDbPartitionPlan.cs" Link="LogDbPartitionPlan.cs" /><Compile Include="../../GameServer/LogServer/NumericPartitionPolicy.cs" Link="NumericPartitionPolicy.cs" /></ItemGroup>
+</Project>

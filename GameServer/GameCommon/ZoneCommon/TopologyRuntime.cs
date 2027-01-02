@@ -14,6 +14,7 @@ public static class TopologyRuntime
 {
     private static IReadOnlyDictionary<string, string>? _snapshot;
     public static bool Enabled => _snapshot != null;
+    public static bool DockerDevelopmentEnabled { get; private set; }
     public static bool SplitAccountEnabled { get; private set; }
     public static bool ManagedDatabaseNamesEnabled { get; private set; }
     public static bool GroupClaimDiagnosticEnabled { get; private set; }
@@ -22,6 +23,8 @@ public static class TopologyRuntime
     public static IReadOnlyList<TopologyScope> AccountTicketRoutes { get; private set; } = Array.Empty<TopologyScope>();
     public static TopologyScope? Scope { get; private set; }
     public static string? Instance { get; private set; }
+    internal static Core.Util.LogSettings? LoggingSettings { get; private set; }
+    internal static Core.EventLog.EventLogOptions? EventLoggingSettings { get; private set; }
     public static string? Read(string path)
         => _snapshot != null && _snapshot.TryGetValue(Path.GetFileName(path), out var value) ? value : null;
 
@@ -79,13 +82,28 @@ public static class TopologyRuntime
         Num(redis["Database"], "Redis.Database", 0, 15);
         if (redis["PasswordEnv"] != null) Str(redis["PasswordEnv"], "Redis.PasswordEnv");
     }
-    private static void RequireDevDatabase(JsonObject db, bool managed, string expected)
+    // Docker Desktop development only. No arbitrary remote endpoints or production opt-in.
+    private static bool DockerDevelopment(JsonObject? development, bool split, bool managed)
+    {
+        if (development?["EnableDockerDevelopment"] == null ||
+            !Bool(development["EnableDockerDevelopment"], "EnableDockerDevelopment")) return false;
+        if (!OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable("MMORPG_DOCKER_DEVELOPMENT") != "1" ||
+            !split || !managed ||
+            (development["EnableProcessRehearsal"] != null && Bool(development["EnableProcessRehearsal"], "EnableProcessRehearsal")) ||
+            (development["EnableConcurrentProcessRehearsal"] != null && Bool(development["EnableConcurrentProcessRehearsal"], "EnableConcurrentProcessRehearsal")))
+            throw Bad("Docker development requires Linux, explicit opt-in, managed split databases and no process rehearsal");
+        return true;
+    }
+    private static bool DevelopmentStoreHost(string host, bool docker)
+        => host == "127.0.0.1" || (docker && host == "host.docker.internal");
+
+    private static void RequireDevDatabase(JsonObject db, bool managed, string expected, bool docker)
     {
         if (managed)
         {
-            if (Str(db["Host"], "MySql.Host") != "127.0.0.1" ||
+            if (!DevelopmentStoreHost(Str(db["Host"], "MySql.Host"), docker) ||
                 Str(db["Database"], "MySql.Database") != expected)
-                throw Bad("managed database requires loopback and exact name " + expected);
+                throw Bad("managed database requires approved development host and exact name " + expected);
             return;
         }
         // Naming is a deliberate extra tripwire, not proof of physical isolation.
@@ -121,7 +139,7 @@ public static class TopologyRuntime
                 Num(db["Database"], "Database", 0, 15) != index || db["PasswordEnv"] != null)
                 throw Bad("process rehearsal Redis must be the disposable test endpoint");
         }
-        Db(Reference(mysql, global["AccountDB"], "AccountDB"), "cfg32_process_account_cfg05_dev", "CFG32_PROCESS_ACCOUNT_PASSWORD");
+        Db(Reference(mysql, global["GlobalDB"], "GlobalDB"), "cfg32_process_account_cfg05_dev", "CFG32_PROCESS_ACCOUNT_PASSWORD");
         Rd(Reference(redis, global["Redis"], "GlobalRedis"), 0);
         if (Str(Obj(global["AccountServer"], "AccountServer")["Endpoint"], "Endpoint") != "https://localhost:17443" ||
             Str(Obj(global["PatchServer"], "PatchServer")["Endpoint"], "Endpoint") != "http://127.0.0.1:15080" ||
@@ -262,14 +280,16 @@ public static class TopologyRuntime
             var defaults = Load(dir, "ServerDefaults.json");
             var secrets = Load(dir, "ServerSecrets.json");
             var global = Obj(topology["Global"], "Global");
-            var accountDb = Reference(Obj(infra["MySql"], "MySql"), global["AccountDB"], "Global.AccountDB");
+            var accountDb = Reference(Obj(infra["MySql"], "MySql"), global["GlobalDB"], "Global.GlobalDB");
             var redis = Reference(Obj(infra["Redis"], "Redis"), global["Redis"], "Global.Redis");
             var accountDefaults = Obj(defaults["AccountServer"], "AccountServer");
+            var logging = ServerLogging.Read(defaults, "AccountServer");
             bool split = defaults["Development"] != null && Bool(Obj(defaults["Development"], "Development")["EnableSplitAccountDatabase"], "EnableSplitAccountDatabase");
             var development = defaults["Development"] as JsonObject;
             bool managed = development?["EnableManagedDatabaseNames"] != null &&
                 Bool(development["EnableManagedDatabaseNames"], "EnableManagedDatabaseNames");
             if (managed && !split) throw Bad("managed database names require split development");
+            bool docker = DockerDevelopment(development, split, managed);
             bool claimDiagnostic = development?["EnableGroupClaimDiagnostic"] != null &&
                 Bool(development["EnableGroupClaimDiagnostic"], "EnableGroupClaimDiagnostic");
             string scopedRoot = development?["ScopedRecoveryRoot"]?.GetValue<string>() ?? "";
@@ -302,8 +322,8 @@ public static class TopologyRuntime
             int ttl = Num(accountDefaults["TokenTtlSec"], "TokenTtlSec", 1, 30 * 24 * 3600);
             if (!preview)
             {
-                RequireDevDatabase(accountDb, managed, "account");
-                if (Str(redis["Host"], "Redis.Host") != "127.0.0.1") throw Bad("split development Redis must be loopback");
+                RequireDevDatabase(accountDb, managed, "GlobalDB", docker);
+                if (!DevelopmentStoreHost(Str(redis["Host"], "Redis.Host"), docker)) throw Bad("split development Redis requires approved development host");
             }
             string conn = MySql(accountDb, Obj(infra["MySqlDefaults"], "MySqlDefaults"), preview, managed);
             string ticketRedis = Redis(redis, preview);
@@ -336,7 +356,10 @@ public static class TopologyRuntime
             AccountTicketRoutes = candidates.Select(x => new TopologyScope(x.Group, x.Channel, x.Gateway)).ToArray();
             SplitAccountEnabled = true;
             ManagedDatabaseNamesEnabled = managed;
+            DockerDevelopmentEnabled = docker;
             GroupClaimDiagnosticEnabled = claimDiagnostic;
+            LoggingSettings = logging;
+            EventLoggingSettings = ServerEventLogging.Read(defaults, "AccountServer");
             argv = controls;
             return true;
         }
@@ -376,6 +399,7 @@ public static class TopologyRuntime
                 uri.AbsolutePath != "/" || uri.Query.Length != 0 || uri.Fragment.Length != 0 || uri.UserInfo.Length != 0)
                 throw Bad("PatchServer.Endpoint");
             var patch = Obj(Obj(defaults["PatchServer"], "PatchServer")["Patch"], "Patch");
+            var logging = ServerLogging.Read(defaults, "PatchServer");
             string root = Path.GetFullPath(Str(patch["Root"], "Patch.Root"), Path.GetDirectoryName(dir)!);
             string release = Str(patch["Release"], "Patch.Release");
             if (release.Length != 64 || release.Any(c => !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f')))
@@ -395,6 +419,7 @@ public static class TopologyRuntime
             {
                 ["PatchServer.appsettings.json"] = settings.ToJsonString()
             };
+            LoggingSettings = logging;
             argv = Array.Empty<string>();
             return true;
         }
@@ -444,11 +469,13 @@ public static class TopologyRuntime
             var topology = Load(dir, "ServerTopology.json");
             var defaults = Load(dir, "ServerDefaults.json");
             var secrets = Load(dir, "ServerSecrets.json");
+            var logging = ServerLogging.Read(defaults, role);
             bool split = defaults["Development"] != null && Bool(Obj(defaults["Development"], "Development")["EnableSplitAccountDatabase"], "Development.EnableSplitAccountDatabase");
             var development = defaults["Development"] as JsonObject;
             bool managed = development?["EnableManagedDatabaseNames"] != null &&
                 Bool(development["EnableManagedDatabaseNames"], "EnableManagedDatabaseNames");
             if (managed && !split) throw Bad("managed database names require split development");
+            bool docker = DockerDevelopment(development, split, managed);
             bool claimDiagnostic = development?["EnableGroupClaimDiagnostic"] != null &&
                 Bool(development["EnableGroupClaimDiagnostic"], "EnableGroupClaimDiagnostic");
             string scopedRoot = development?["ScopedRecoveryRoot"]?.GetValue<string>() ?? "";
@@ -460,10 +487,10 @@ public static class TopologyRuntime
             var mysql = Obj(infra["MySql"], "MySql");
             var redis = Obj(infra["Redis"], "Redis");
             var global = Obj(topology["Global"], "Global");
-            var accountDb = Reference(mysql, global["AccountDB"], "Global.AccountDB");
+            var accountDb = Reference(mysql, global["GlobalDB"], "Global.GlobalDB");
             var globalRedis = Reference(redis, global["Redis"], "Global.Redis");
             CheckDb(accountDb); CheckRedis(globalRedis);
-            if (managed) RequireDevDatabase(accountDb, true, "account");
+            if (managed) RequireDevDatabase(accountDb, true, "GlobalDB", docker);
             string accountEndpoint = Str(Obj(global["AccountServer"], "AccountServer")["Endpoint"], "AccountServer.Endpoint");
             if (!Uri.TryCreate(accountEndpoint, UriKind.Absolute, out var accountUri) || accountUri.Scheme != Uri.UriSchemeHttps) throw Bad("AccountServer.Endpoint");
             string patchEndpoint = Str(Obj(global["PatchServer"], "PatchServer")["Endpoint"], "PatchServer.Endpoint");
@@ -487,7 +514,7 @@ public static class TopologyRuntime
                 bool ge = Bool(group["Enabled"], "Group.Enabled");
                 var db = Reference(mysql, group["GameDB"], "Group.GameDB");
                 CheckDb(db);
-                if (managed) RequireDevDatabase(db, true, FormattableString.Invariant($"game{gid:D2}"));
+                if (managed) RequireDevDatabase(db, true, FormattableString.Invariant($"GameDB{gid:D2}"), docker);
                 if (!dbNames.Add(Str(db["Host"], "MySql.Host") + ":" + Num(db["Port"], "MySql.Port", 1, 65535) + "/" + Str(db["Database"], "MySql.Database"))) throw Bad("database reused across groups/account");
                 var groupRedisTarget = Reference(redis, group["Redis"], "Group.Redis");
                 CheckRedis(groupRedisTarget);
@@ -545,12 +572,12 @@ public static class TopologyRuntime
             var groupRedis = Reference(redis, selectedGroup["Redis"], "Group.Redis");
             if (split && !preview)
             {
-                RequireDevDatabase(accountDb, managed, "account");
-                RequireDevDatabase(groupDb, managed, FormattableString.Invariant($"game{groupId:D2}"));
+                RequireDevDatabase(accountDb, managed, "GlobalDB", docker);
+                RequireDevDatabase(groupDb, managed, FormattableString.Invariant($"GameDB{groupId:D2}"), docker);
                 if (!accountUri.IsLoopback) throw Bad("split development AccountServer must be loopback");
-                if (Str(groupRedis["Host"], "Redis.Host") != "127.0.0.1" ||
-                    Str(globalRedis["Host"], "Redis.Host") != "127.0.0.1")
-                    throw Bad("split development Redis must be loopback");
+                if (!DevelopmentStoreHost(Str(groupRedis["Host"], "Redis.Host"), docker) ||
+                    !DevelopmentStoreHost(Str(globalRedis["Host"], "Redis.Host"), docker))
+                    throw Bad("split development Redis requires approved development host");
             }
             var roleDefaults = Obj(defaults[role], role);
             _ = Obj(Obj(defaults["GatewayServer"], "GatewayServer")["Options"], "GatewayServer.Options");
@@ -697,8 +724,11 @@ public static class TopologyRuntime
             ConcurrentAnchorOwner = concurrent ? anchors[groupId - 1] : Guid.Empty;
             SplitAccountEnabled = split;
             ManagedDatabaseNamesEnabled = managed;
+            DockerDevelopmentEnabled = docker;
             GroupClaimDiagnosticEnabled = claimDiagnostic;
             _snapshot = files;
+            LoggingSettings = logging;
+            EventLoggingSettings = ServerEventLogging.Read(defaults, role);
             argv = controls;
             return true;
         }

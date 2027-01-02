@@ -19,6 +19,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Tests", "Tests\Core.Te
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Graphics.Chunked", "Graphics\Chunked\Core.Graphics.Chunked.csproj", "{5786BDB3-119F-56F6-84AD-074FA6B68AB8}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.EventLog", "EventLog\Core.EventLog.csproj", "{68472BA9-3C1B-4A46-86BC-D738069A2AAF}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -28,6 +30,10 @@ Global
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{68472BA9-3C1B-4A46-86BC-D738069A2AAF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{68472BA9-3C1B-4A46-86BC-D738069A2AAF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{68472BA9-3C1B-4A46-86BC-D738069A2AAF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{68472BA9-3C1B-4A46-86BC-D738069A2AAF}.Release|Any CPU.Build.0 = Release|Any CPU
 		{5786BDB3-119F-56F6-84AD-074FA6B68AB8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{5786BDB3-119F-56F6-84AD-074FA6B68AB8}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{5786BDB3-119F-56F6-84AD-074FA6B68AB8}.Release|Any CPU.ActiveCfg = Release|Any CPU

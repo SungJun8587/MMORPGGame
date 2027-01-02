@@ -1,0 +1,79 @@
+# Local development only. Host ports restricted to IPv4 loopback.
+x-core: &core
+  platform: linux/amd64
+  init: true
+  restart: 'no'
+  stop_signal: SIGINT
+  stop_grace_period: 120s
+  env_file:
+    - path: ${MMORPG_STACK_ENV:?Set session env file}
+      format: raw
+  volumes:
+    - ${MMORPG_RUNTIME_CONFIG:?Set runtime config}:/config:ro
+    - ${MMORPG_GAMEDATA:?Set GameData}:/gamedata:ro
+    - ${MMORPG_CERT_DIR:?Set certificate directory}:/certs:ro
+    - ${MMORPG_STACK_DATA:?Set stack data}/recovery:/runtime/recovery
+    - ${MMORPG_STACK_DATA}/audit:/app/AuditLogs
+    - ${MMORPG_STACK_DATA}/logs:/app/Logs
+  tmpfs:
+    - /tmp:mode=1777
+services:
+  account:
+    <<: *core
+    ports:
+      - "127.0.0.1:7443:17443"
+      - "127.0.0.1:7000:17000"
+    image: mmorpg/account:candidate
+    entrypoint: [dotnet, Game.AccountServer.dll]
+    command: [--topology-dir, /config, --ready-status-file, /tmp/account.ready]
+    healthcheck:
+      test: [CMD-SHELL, 'test -s /tmp/account.ready']
+      interval: 3s
+      timeout: 2s
+      retries: 30
+  gateway:
+    <<: *core
+    image: mmorpg/gateway:candidate
+    network_mode: service:account
+    depends_on:
+      account: {condition: service_healthy}
+    entrypoint: [dotnet, Game.GatewayServer.dll]
+    command: [--topology-dir, /config, --group, '1', --channel, '1', --gateway, '101', --ready-status-file, /tmp/gateway.ready]
+    healthcheck:
+      test: [CMD-SHELL, 'test -s /tmp/gateway.ready']
+      interval: 3s
+      timeout: 2s
+      retries: 30
+  zone:
+    <<: *core
+    image: mmorpg/zone:candidate
+    network_mode: service:account
+    depends_on:
+      gateway: {condition: service_healthy}
+    entrypoint: [dotnet, Game.ZoneServer.dll]
+    command: [--topology-dir, /config, --group, '1', --channel, '1', --zone, '1', --ready-status-file, /tmp/zone.ready]
+    healthcheck:
+      test: [CMD-SHELL, 'test -s /tmp/zone.ready']
+      interval: 3s
+      timeout: 2s
+      retries: 30
+  client-proxy:
+    image: python:3.12-alpine
+    platform: linux/amd64
+    network_mode: service:account
+    depends_on:
+      zone: {condition: service_healthy}
+    init: true
+    restart: 'no'
+    read_only: true
+    user: '65534:65534'
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ./ClientProxy.py:/proxy.py:ro
+    command: [python, -B, /proxy.py]
+    healthcheck:
+      test: [CMD, python, -c, "import socket; [socket.create_connection(('127.0.0.1', p), 2).close() for p in (17443,17000)]"]
+      interval: 5s
+      timeout: 5s
+      retries: 5

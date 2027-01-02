@@ -2,6 +2,7 @@
 // 보상 한 줄이 목표 하나이며 직접 받는다: 요청 -> 이벤트/사망/기간/목표/받은 기록 검사 -> 아이템 보상이 가방에 안 들어가면 우편으로(우편함도 가득이면 아무것도 바꾸지 않고 MailFull)
 // -> 받은 기록 갱신, 보상 지급 -> 저장 -> 결과/재화/가방/우편/현황 통지. 기간이 끝난 이벤트는 받을 수 없고(Closed) 받지 못한 보상은 사라진다(늦게 접속해도 소급해 주지 않는다).
 // 기록은 PlayerState.Growth 로 캐릭터와 함께 저장된다. 성장 표가 없으면 기능이 꺼진다.
+using Core.EventLog;
 using System;
 using System.Collections.Generic;
 using Game.Generated;
@@ -202,6 +203,7 @@ public sealed partial class BattleZone
         if (!TryReserveItems(player, items, out mailed))
             return GrowthResult.MailFull;
 
+        using var gameplayAudit = BeginGameplayAudit(player, GameplayActionReason.GrowthReward, eventId, AuditAssets.Currency | AuditAssets.Items);
         // 여기부터는 실패하지 않는다.
         rec.ClaimedMask |= bits;
         player.Growth[idx] = rec;

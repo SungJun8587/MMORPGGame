@@ -7,6 +7,7 @@ using System.Data;
 using System.Threading;
 using System.Threading.Tasks;
 using Core.Data;
+using Core.EventLog;
 using Core.Util;
 using Dapper;
 using Game.ZoneCommon;
@@ -18,6 +19,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
 {
     private readonly MySqlDb _db;
     private readonly bool _ownsDb;
+    private readonly EconomySaveAudit? _economyAudit;
     private readonly SemaphoreSlim _saveGate = new SemaphoreSlim(1, 1);
 
     /// <summary>연결 문자열로 자기 MySqlDb 를 만들어 쓴다(닫을 때 함께 닫는다).</summary>
@@ -27,10 +29,23 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
     }
 
     /// <summary>이미 만든 MySqlDb 를 쓴다(서킷 브레이커, 지표 이름, 재시도 설정을 바꾸거나 다른 저장소와 연결 풀을 나눠 쓸 때). ownsDb 가 true 면 Dispose 에서 DB 도 닫는다.</summary>
-    public MySqlPlayerStore(MySqlDb db, bool ownsDb = false)
+    public MySqlPlayerStore(MySqlDb db, bool ownsDb = false, EventSource? economySource = null)
     {
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _ownsDb = ownsDb;
+        _economyAudit = economySource == null ? null : new EconomySaveAudit(economySource);
+    }
+
+    public static EventSource? EconomySource(EventServerRole role, uint zoneId = 0) => EconomySaveAudit.OptInSource(role,zoneId);
+
+    public async Task VerifyEconomyAuditAsync(CancellationToken ct)
+    {
+        if (_economyAudit == null) return;
+        await _db.QueryWithRetryAsync("economy.verify", async (conn,t) =>
+        {
+            await _economyAudit.VerifyAsync(conn,null,t).ConfigureAwait(false);
+            return true;
+        },ct).ConfigureAwait(false);
     }
 
     /// <summary>일시적 오류(교착, 락 대기 초과, 연결 끊김)로 다시 시도한 횟수.</summary>
@@ -888,6 +903,9 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
                     Interlocked.Increment(ref _skipped);
                     continue;
                 }
+                // Same transaction and existing ownership/version lock. A rollback also removes the audit rows.
+                if (_economyAudit != null)
+                    await _economyAudit.CaptureAsync(conn,tx,s,changed,version.OwnershipEpoch,version.SaveRevision,journalOperationId,payloadHash,t).ConfigureAwait(false);
                 results[s.CharId] = PlayerSaveResult.Applied;
                 if (h != null)
                     toCommit.Add(new KeyValuePair<ulong, ulong[]>(s.CharId, h));

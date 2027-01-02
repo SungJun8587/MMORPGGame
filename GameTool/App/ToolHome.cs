@@ -237,6 +237,10 @@ internal sealed class ToolHome : Form
             ["뷰어 실행"] = "GameViewer 클라이언트 실행 및 테스트",
             ["클라이언트 설정 관리"] = "GameViewer.json, EngineSettings.json 및 UserSettings.json 기본 설정 생성·편집·검증·백업",
             ["UI 편집"] = "GameViewer HUD 레이아웃 편집",
+            ["LogServer 운영 관리"] = "그룹별 실행 계획, 안전한 시작·종료, 수집 모니터링 및 LogDB 상태 조회",
+            ["게임 경제 통계 대시보드"] = "그룹별 재화·아이템 변동, 콘텐츠 사유, 캐릭터 및 거래 검토 후보",
+            ["게임 이벤트 · 경제 거래 조회"] = "그룹별 LogDB · 재화/아이템 · 거래 ID 및 콘텐츠 사유 추적",
+            ["통합 로그 관리"] = "JSON 로그 설정 · 경로 검사 · 조회 · 과거 로그 격리",
             ["통합 오류 분석"] = "서버·클라이언트·GameTool 로그 및 장애 보고서 분석",
             ["작업 자동화 / 예약"] = "읽기 전용 검사 구성·순서·예약·이력",
             ["리소스 통합 검사"] = "정적 리소스 경로·후보 참조 및 기존 매니페스트 검증",
@@ -333,6 +337,7 @@ internal sealed class ToolHome : Form
         Add("아틀라스 자동 제작", () => { using var dialog = new AtlasStudioDialog(data.Text); dialog.ShowDialog(this); });
         Add("리소스 통합 검사", () => { using var dialog = new ResourceIntegrityDialog(FindRepositoryRoot(), loadedRoot); dialog.ShowDialog(this); }, requiresGameData: false);
         Group("서버 관리");
+        Add("LogServer 운영 관리", () => { using var dialog = new LogServerOperationsDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
         Add("로컬 서버 관리", () => { using var dialog = new ServerManagerDialog(data.Text, FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
         Add("원격 서버 관리 (ServerFleet)", () => { using var dialog = new ServerFleetDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
         Add("MySQL · Redis 관리 센터", () => { using var dialog = new DatabaseDiagnosticsDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
@@ -369,7 +374,10 @@ internal sealed class ToolHome : Form
         };
         Add("통합 진단 센터", () => { using var dialog = new DiagnosticCenterDialog(diagnosticActions, () => loadedRoot != null); dialog.ShowDialog(this); }, requiresGameData: false);
         Group("성능·로그");
-        Add("클라이언트 프레임 분석", () => { using var dialog = new ClientFrameAnalysisDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("게임 경제 통계 대시보드", () => { using var dialog = new EconomyDashboardDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("게임 이벤트 · 경제 거래 조회", () => { using var dialog = new EventLogBrowserDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("통합 로그 관리", () => { using var dialog = new UnifiedLogDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
+        Add("클라이언트 프레임 분석", () => { using var dialog = new ClientFrameAnalysisDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
         Add("통합 성능 모니터", () => { using var dialog = new UnifiedPerformanceDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
         Add("통합 오류 분석", () => { using var dialog = new IntegratedIncidentDialog(FindRepositoryRoot()); dialog.ShowDialog(this); }, requiresGameData: false);
         Add("GameTool 실행 로그", () => { using var dialog = new ExecutionLogDashboardDialog(); dialog.ShowDialog(this); }, requiresGameData: false);
